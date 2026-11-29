@@ -1,0 +1,192 @@
+using System.ClientModel;
+using System.ClientModel.Primitives;
+using System.Diagnostics;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using OpenAI;
+using OpenAI.Chat;
+using OpenAI.Embeddings;
+using StudentLabor.Application;
+using StudentLabor.Application.Features.AI;
+namespace StudentLabor.Infrastructure.AI;
+
+public sealed class OpenAiOptions
+{
+    public string ApiKey { get; set; } = "";
+    public string Endpoint { get; set; } = "https://api.openai.com/v1";
+    public string? EmbeddingEndpoint { get; set; }
+    public string? EmbeddingApiKey { get; set; }
+    public string? ModerationEndpoint { get; set; }
+    public string? ModerationApiKey { get; set; }
+    public string ChatModel { get; set; } = "";
+    public string EmbeddingModel { get; set; } = "";
+    public string ModerationModel { get; set; } = "";
+    public int EmbeddingDimensions { get; set; } = 1536;
+    public int MaxOutputTokens { get; set; } = 800;
+    public bool UseJsonResponseFormat { get; set; } = true;
+    public bool RequireInitialToolCall { get; set; }
+
+    public Uri EndpointUri(string? endpoint = null)
+    {
+        if (!Uri.TryCreate(endpoint ?? Endpoint, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback) ||
+            uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
+            throw new InvalidOperationException("OpenAI:Endpoint must be HTTPS or loopback HTTP, without credentials, query or fragment.");
+        return uri;
+    }
+
+    public string KeyFor(string operation) => operation switch
+    {
+        "embedding" => EmbeddingApiKey ?? (EmbeddingEndpoint is null ? ApiKey : ""),
+        "moderation" => ModerationApiKey ?? (ModerationEndpoint is null ? ApiKey : ""),
+        _ => ApiKey
+    };
+
+    public Uri EndpointFor(string operation) => EndpointUri(operation switch
+    {
+        "embedding" => EmbeddingEndpoint,
+        "moderation" => ModerationEndpoint,
+        _ => null
+    });
+}
+
+public static class OpenAiErrors
+{
+    public static bool IsQuotaExhausted(string? response)
+    {
+        if (string.IsNullOrWhiteSpace(response) || response.Length > 16384) return false;
+        try
+        {
+            using var json = JsonDocument.Parse(response);
+            if (json.RootElement.ValueKind != JsonValueKind.Object ||
+                !json.RootElement.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.Object)
+                return false;
+            return IsQuotaField(error, "code") || IsQuotaField(error, "type");
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private static bool IsQuotaField(JsonElement error, string name) =>
+        error.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String &&
+        value.GetString() is "credit_balance_exhausted" or "insufficient_quota";
+}
+
+public sealed class OpenAiAdapter(IOptions<OpenAiOptions> options, ILogger<OpenAiAdapter> log, AiUsageWriter usage) : IAiProvider, IAiDiagnostics
+{
+    public void Recommendation(Guid requestId, string status) =>
+        log.LogInformation("AI recommendations {RequestId} {Status}", requestId, status);
+
+    private OpenAIClient Client(string operation)
+    {
+        var key = options.Value.KeyFor(operation);
+        if (string.IsNullOrWhiteSpace(key))
+            throw new AppException("AI_NOT_CONFIGURED", "Trợ lý AI chưa được cấu hình.", 503);
+        return new OpenAIClient(new ApiKeyCredential(key), new OpenAIClientOptions
+        {
+            Endpoint = options.Value.EndpointFor(operation),
+            NetworkTimeout = TimeSpan.FromSeconds(30),
+            RetryPolicy = new ClientRetryPolicy(maxRetries: 0)
+        });
+    }
+    public Task<AiReply> ChatAsync(IReadOnlyList<AiMessage> messages, IReadOnlyList<AiTool> tools,
+        Guid requestId, CancellationToken ct) => RunAsync("chat", options.Value.ChatModel, requestId, async () =>
+    {
+        var converted = new List<ChatMessage>();
+        foreach (var message in messages)
+        {
+            converted.Add(message.Role switch
+            {
+                "system" => new SystemChatMessage(message.Text),
+                "user" => new UserChatMessage(message.Text),
+                "tool" => new ToolChatMessage(message.CallId, message.Text),
+                "assistant" when message.Calls?.Count > 0 => new AssistantChatMessage(
+                    message.Calls.Select(x => ChatToolCall.CreateFunctionToolCall(x.Id, x.Name, BinaryData.FromString(x.Arguments)))),
+                "assistant" => new AssistantChatMessage(message.Text),
+                _ => throw new InvalidOperationException("Unsupported server message role.")
+            });
+        }
+        var config = new ChatCompletionOptions
+        {
+            MaxOutputTokenCount = options.Value.MaxOutputTokens,
+            ToolChoice = options.Value.RequireInitialToolCall && tools.Count > 0 && !messages.Any(x => x.Role == "tool")
+                ? ChatToolChoice.CreateRequiredChoice() : null,
+            ResponseFormat = tools.Count == 0 && options.Value.UseJsonResponseFormat ? ChatResponseFormat.CreateJsonObjectFormat() : null
+        };
+        foreach (var tool in tools)
+            config.Tools.Add(ChatTool.CreateFunctionTool(tool.Name, tool.Description, BinaryData.FromString(tool.Parameters)));
+        var completion = (await Client("chat").GetChatClient(options.Value.ChatModel).CompleteChatAsync(converted, config, ct)).Value;
+        log.LogInformation("AI usage {RequestId} {Model} input={Input} output={Output}", requestId,
+            options.Value.ChatModel, completion.Usage?.InputTokenCount, completion.Usage?.OutputTokenCount);
+        var reply = new AiReply(string.Concat(completion.Content.Select(x => x.Text)),
+            completion.ToolCalls.Select(x => new AiCall(x.Id, x.FunctionName, x.FunctionArguments.ToString())).ToArray());
+        return new ProviderResult<AiReply>(reply, completion.Usage?.InputTokenCount, completion.Usage?.OutputTokenCount);
+    }, ct);
+    public Task<bool> FlaggedAsync(string text, Guid requestId, CancellationToken ct) =>
+        RunAsync("moderation", options.Value.ModerationModel, requestId, async () =>
+            new ProviderResult<bool>((await Client("moderation").GetModerationClient(options.Value.ModerationModel).ClassifyTextAsync(text, ct)).Value.Flagged), ct);
+    public Task<float[]> EmbedAsync(string text, Guid requestId, CancellationToken ct) =>
+        RunAsync("embedding", options.Value.EmbeddingModel, requestId, async () =>
+        {
+            var result = (await Client("embedding").GetEmbeddingClient(options.Value.EmbeddingModel).GenerateEmbeddingsAsync(
+                new[] { text }, new EmbeddingGenerationOptions { Dimensions = options.Value.EmbeddingDimensions }, ct)).Value;
+            return new ProviderResult<float[]>(result[0].ToFloats().ToArray(), result.Usage?.InputTokenCount);
+        }, ct);
+
+    private sealed record ProviderResult<T>(T Value, int? Input = null, int? Output = null);
+    private async Task<T> RunAsync<T>(string operation, string model, Guid requestId, Func<Task<ProviderResult<T>>> action, CancellationToken ct)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var entry = new AiUsage { RequestId = requestId, Model = model, Operation = operation,
+            Status = "error", CreatedAt = DateTimeOffset.UtcNow };
+        try
+        {
+            var result = await action();
+            entry.Status = "ok";
+            entry.InputTokens = result.Input;
+            entry.OutputTokens = result.Output;
+            log.LogInformation("AI {RequestId} {Operation} {Model} ok {LatencyMs}", requestId, operation, model, stopwatch.ElapsedMilliseconds);
+            return result.Value;
+        }
+        catch (ClientResultException error)
+        {
+            entry.Status = "http_" + error.Status;
+            log.LogWarning("AI {RequestId} {Operation} {Model} HTTP {Status} {LatencyMs}",
+                requestId, operation, model, error.Status, stopwatch.ElapsedMilliseconds);
+            if (error.Status == 429 && OpenAiErrors.IsQuotaExhausted(error.GetRawResponse()?.Content?.ToString()))
+            {
+                entry.Status = "quota_exhausted";
+                throw new AppException("AI_QUOTA_EXHAUSTED", "Dịch vụ AI đã hết credits hoặc quota. Vui lòng kiểm tra số dư API của provider.", 503);
+            }
+            if (error.Status == 429)
+                throw new AppException("AI_RATE_LIMITED", "Provider AI đang giới hạn lượt gọi. Vui lòng thử lại sau.", 503);
+            throw new AppException("AI_PROVIDER_UNAVAILABLE", operation switch
+            {
+                "moderation" => "Dịch vụ kiểm duyệt AI chưa khả dụng. Vui lòng kiểm tra cấu hình provider.",
+                "embedding" => "Dịch vụ embedding chưa khả dụng. Vui lòng kiểm tra cấu hình provider.",
+                _ => "Dịch vụ AI đang gặp sự cố. Vui lòng thử lại sau."
+            }, 503);
+        }
+        catch (HttpRequestException)
+        {
+            throw new AppException("AI_PROVIDER_UNAVAILABLE", "Không thể kết nối dịch vụ AI. Vui lòng thử lại sau.", 503);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            entry.Status = "timeout";
+            throw new AppException("AI_TIMEOUT", "Dịch vụ AI phản hồi quá lâu. Vui lòng thử lại.", 503);
+        }
+        catch (OperationCanceledException)
+        {
+            entry.Status = "cancelled";
+            throw;
+        }
+        finally
+        {
+            entry.LatencyMs = stopwatch.ElapsedMilliseconds;
+            await usage.WriteAsync(entry);
+        }
+    }
+    public void Tool(Guid requestId, string name, string status) =>
+        log.LogInformation("AI tool {RequestId} {Tool} {Status}", requestId, name, status);
+}

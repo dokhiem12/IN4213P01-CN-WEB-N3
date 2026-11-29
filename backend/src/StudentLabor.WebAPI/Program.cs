@@ -1,0 +1,142 @@
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.IdentityModel.Tokens;
+using Scalar.AspNetCore;
+using StudentLabor.Application;
+using StudentLabor.Application.Features.AI;
+using StudentLabor.Infrastructure;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+var signingKey = builder.Configuration["Jwt:SigningKey"] ?? "";
+if (Encoding.UTF8.GetByteCount(signingKey) < 32)
+    throw new InvalidOperationException("Jwt:SigningKey must contain at least 32 UTF-8 bytes.");
+builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
+    options.JsonSerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+});
+builder.Services.AddOpenApi();
+builder.Services.Configure<ApiBehaviorOptions>(options => options.InvalidModelStateResponseFactory = context =>
+    new BadRequestObjectResult(new { code = "VALIDATION_ERROR", message = "Dữ liệu yêu cầu không hợp lệ.",
+        traceId = context.HttpContext.TraceIdentifier,
+        fieldErrors = context.ModelState.Where(x => x.Value?.Errors.Count > 0)
+            .ToDictionary(x => x.Key, _ => new[] { "Kiểm tra kiểu dữ liệu, trường bắt buộc và định dạng." }) }));
+builder.Services.AddProblemDetails();
+var protection = builder.Services.AddDataProtection();
+var developmentKeyDirectory = Path.Combine(builder.Environment.ContentRootPath, ".local", "data-protection", Environment.UserName);
+if (builder.Environment.IsDevelopment())
+{
+    protection.PersistKeysToFileSystem(new DirectoryInfo(developmentKeyDirectory));
+    if (OperatingSystem.IsWindows()) protection.ProtectKeysWithDpapi();
+}
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+{
+    options.MapInboundClaims = false;
+    options.TokenValidationParameters = new()
+    {
+        ValidateIssuer = true,
+        ValidIssuer = builder.Configuration["Jwt:Issuer"],
+        ValidateAudience = true,
+        ValidAudience = builder.Configuration["Jwt:Audience"],
+        ValidateLifetime = true,
+        ClockSkew = TimeSpan.FromSeconds(10),
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)),
+        RoleClaimType = ClaimTypes.Role,
+        NameClaimType = "sub"
+    };
+});
+builder.Services.AddAuthorization();
+builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
+    .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3000"])
+    .AllowAnyHeader().AllowAnyMethod()));
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = 429;
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(_ =>
+        RateLimitPartition.GetFixedWindowLimiter("global", _ => new() { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("chat", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirstValue("sub") ?? "anonymous",
+        _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
+});
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 32_768);
+var app = builder.Build();
+if (args.Contains("--encrypt-dev-keys"))
+{
+    if (!app.Environment.IsDevelopment() || !OperatingSystem.IsWindows())
+        throw new InvalidOperationException("Key encryption requires Windows Development.");
+    var count = StudentLabor.Infrastructure.Authentication.DevelopmentKeyProtection.EncryptExistingKeys(developmentKeyDirectory);
+    app.Logger.LogInformation("Encrypted {Count} existing development key files with current-user DPAPI.", count);
+    return;
+}
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    try { await next(context); }
+    catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { }
+    catch (Exception error)
+    {
+        var known = error as AppException;
+        if (known is null) app.Logger.LogError("Unhandled request failure {TraceId} {ErrorType}", context.TraceIdentifier, error.GetType().Name);
+        context.Response.StatusCode = known?.Status ?? 500;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            type = "about:blank",
+            title = known?.Message ?? "Có lỗi hệ thống. Vui lòng thử lại.",
+            status = context.Response.StatusCode,
+            code = known?.Code ?? "INTERNAL_ERROR",
+            message = known?.Message ?? "Có lỗi hệ thống. Vui lòng thử lại.",
+            traceId = context.TraceIdentifier,
+            fieldErrors = known?.FieldErrors
+        });
+    }
+});
+app.UseCors();
+app.UseStatusCodePages(async context =>
+{
+    var status = context.HttpContext.Response.StatusCode;
+    await context.HttpContext.Response.WriteAsJsonAsync(new {
+        code = status switch { 401 => "UNAUTHENTICATED", 403 => "FORBIDDEN", 429 => "RATE_LIMITED", _ => "REQUEST_FAILED" },
+        message = status switch { 401 => "Vui lòng đăng nhập.", 403 => "Bạn không có quyền truy cập.",
+            429 => "Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.", _ => "Yêu cầu chưa thể xử lý." },
+        traceId = context.HttpContext.TraceIdentifier
+    });
+});
+app.UseAuthentication();
+app.UseRateLimiter();
+app.UseAuthorization();
+app.MapControllers();
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference();
+}
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+if (args.Contains("--migrate") || args.Contains("--seed"))
+{
+    if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Demo commands require Development.");
+    await DependencyInjection.InitializeAsync(app.Services, args.Contains("--migrate"), args.Contains("--seed"), CancellationToken.None);
+    return;
+}
+if (args.Contains("--ingest"))
+{
+    if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Ingest requires Development.");
+    using var scope = app.Services.CreateScope();
+    var path = builder.Configuration["KnowledgeFile"] ?? throw new InvalidOperationException("Configure KnowledgeFile.");
+    var count = await scope.ServiceProvider.GetRequiredService<KnowledgeService>().IngestAsync(
+        new("demo-process", "Quy trình lao động DEMO", "1.0", true, await File.ReadAllTextAsync(path)), CancellationToken.None);
+    app.Logger.LogInformation("Indexed {Count} chunks", count);
+    return;
+}
+await app.RunAsync();
+
+public partial class Program { }

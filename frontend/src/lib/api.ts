@@ -1,0 +1,143 @@
+export type Account = {
+  id: string;
+  username: string;
+  role: "Student" | "Admin";
+};
+export type Session = {
+  accessToken: string;
+  expiresAt: string;
+  account: Account;
+};
+export type Page<T> = { items: T[]; pageNumber: number; hasMore: boolean };
+export type Activity = {
+  id: string;
+  title: string;
+  description: string;
+  location: string;
+  startAt: string;
+  endAt: string;
+  creditHours: number;
+  capacity: number;
+  registeredCount: number;
+  remainingSlots: number;
+  status: string;
+  registrationBlockCode: string | null;
+};
+export type Student = {
+  id: string;
+  studentCode: string;
+  fullName: string;
+  className: string;
+  faculty: string;
+  totalRecognizedHours: number;
+};
+export type History = {
+  id: string;
+  activityId: string;
+  title: string;
+  location: string;
+  startAt: string;
+  endAt: string;
+  registeredAt: string;
+  status: string;
+  attendance: string | null;
+  recognizedHours: number | null;
+  studentCode?: string;
+  fullName?: string;
+  className?: string;
+};
+export type Pending = {
+  id: string;
+  state: string;
+  expiresAt: string;
+  activity: Activity;
+};
+export type Chat = {
+  messageId: string;
+  question: string;
+  answer: string | null;
+  errorCode: string | null;
+  pendingAction: Pending | null;
+  cardsJson: string | null;
+  citations: {
+    chunkId: string;
+    title: string;
+    section: string;
+    version: string;
+    isDemo: boolean;
+  }[];
+  createdAt: string;
+};
+export const labels: Record<string, string> = {
+  Draft: "Bản nháp",
+  Open: "Đang mở",
+  Closed: "Đã đóng",
+  Completed: "Hoàn thành",
+  Registered: "Đã đăng ký",
+  Absent: "Vắng mặt",
+  Present: "Có mặt",
+  Pending: "Chờ xác nhận",
+  Confirmed: "Đã xác nhận",
+  Declined: "Đã từ chối",
+  Expired: "Hết hạn",
+  ALREADY_REGISTERED: "Bạn đã đăng ký",
+  SCHEDULE_CONFLICT: "Trùng lịch",
+  ACTIVITY_FULL: "Đã hết chỗ",
+  ACTIVITY_STARTED: "Đã bắt đầu",
+  REGISTRATION_CLOSED: "Đã đóng đăng ký",
+};
+export function time(value: string) {
+  return new Intl.DateTimeFormat("vi-VN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(new Date(value));
+}
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code: string | undefined,
+    public readonly fieldErrors: Record<string, string[]> = {},
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+export async function api<T>(
+  path: string,
+  session: Session | null,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const response = await fetch(
+    (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5080") +
+      "/api/" +
+      path,
+    {
+      method,
+      headers: {
+        ...(session ? { Authorization: "Bearer " + session.accessToken } : {}),
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    if (response.status === 401 && session)
+      window.dispatchEvent(new Event("session-expired"));
+    const problem = await response.json().catch(() => null);
+    throw new ApiError(
+      problem?.message ??
+        problem?.title ??
+        (response.status === 403
+          ? "Bạn không có quyền truy cập."
+          : "Yêu cầu thất bại (" + response.status + ")."),
+      response.status,
+      problem?.code,
+      problem?.fieldErrors ?? {},
+    );
+  }
+  return response.status === 204 ? (undefined as T) : response.json();
+}

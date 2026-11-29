@@ -1,0 +1,76 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using StudentLabor.Application;
+using StudentLabor.Application.Features.Identity;
+using StudentLabor.Domain;
+
+namespace StudentLabor.Infrastructure.Persistence;
+
+public sealed class IdentityRepository(LaborDbContext db) : IIdentityRepository
+{
+    public Task<UserAccount?> FindAccountAsync(string username, CancellationToken ct) =>
+        db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Username == username, ct);
+
+    public Task<UserAccount?> FindAccountAsync(Guid id, CancellationToken ct) =>
+        db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+
+    public Task<Student?> FindStudentByUserAsync(Guid userId, CancellationToken ct) =>
+        (from student in db.Students.AsNoTracking()
+         join account in db.Users on student.UserId equals account.Id
+         where student.UserId == userId && account.Role == UserRole.Student
+         select student).SingleOrDefaultAsync(ct);
+
+    public Task<Student?> FindStudentAsync(Guid id, CancellationToken ct) =>
+        db.Students.SingleOrDefaultAsync(x => x.Id == id, ct);
+
+    public async Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct)
+    {
+        if (search?.Length > 150)
+            throw AppException.Invalid(new() { ["search"] = ["Tìm kiếm tối đa 150 ký tự."] });
+        var query = db.Students.AsNoTracking();
+        if (!string.IsNullOrEmpty(search))
+        {
+            var pattern = PostgresSearch.Pattern(search);
+            query = query.Where(x => EF.Functions.ILike(x.StudentCode, pattern, "\\") ||
+                EF.Functions.ILike(x.FullName, pattern, "\\"));
+        }
+        var rows = await (from student in query
+                          orderby student.StudentCode
+                          select new StudentDto(student.Id, student.StudentCode, student.FullName,
+                              student.ClassName, student.Faculty,
+                              (from registration in db.Registrations
+                               join result in db.Results on registration.Id equals result.RegistrationId
+                               where registration.StudentId == student.Id && registration.Status == RegistrationStatus.Completed
+                               select (decimal?)result.RecognizedHours).Sum() ?? 0))
+            .Skip(Page<StudentDto>.Offset(page)).Take(Page<StudentDto>.Size + 1).ToListAsync(ct);
+        return Page<StudentDto>.From(rows, page);
+    }
+
+    public async Task AddStudentAsync(UserAccount account, Student student, CancellationToken ct)
+    {
+        db.Users.Add(account);
+        db.Students.Add(student);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException error) when (error.InnerException is PostgresException
+        { SqlState: PostgresErrorCodes.UniqueViolation } postgres)
+        {
+            throw postgres.ConstraintName switch
+            {
+                "ux_users_username" => new AppException("USERNAME_EXISTS", "Tên đăng nhập đã được sử dụng."),
+                "ux_students_code" => new AppException("STUDENT_CODE_EXISTS", "Mã sinh viên đã tồn tại."),
+                _ => error
+            };
+        }
+    }
+
+    public async Task SaveStudentAsync(CancellationToken ct) => await db.SaveChangesAsync(ct);
+}
+
+internal static class PostgresSearch
+{
+    public static string Pattern(string text) =>
+        "%" + text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+}

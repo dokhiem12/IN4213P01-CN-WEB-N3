@@ -1,0 +1,93 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+// UI regression tests with explicitly mocked APIs. No real records are created.
+async function loginAdmin(page: Page, handle: (route: Route, path: string) => Promise<boolean>) {
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.replace("/api/", "");
+    if (await handle(route, path)) return;
+    let data: unknown = { items: [], pageNumber: 1, hasMore: false };
+    const account = { id: "test-admin", username: "TEST DEMO", role: "Admin" };
+    if (path === "auth/login")
+      data = { accessToken: "test-only-token", expiresAt: "2030-01-01T00:00:00Z", account };
+    if (path === "auth/me") data = account;
+    if (path === "admin/dashboard")
+      data = { studentCount: 0, activityCount: 0, registrationCount: 0, completedCount: 0, recentActivities: [] };
+    await route.fulfill({ json: data });
+  });
+  await page.goto("/login");
+  await page.getByLabel("Tên đăng nhập").fill("test.demo");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("test-only-password");
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Tổng quan", exact: true })).toBeVisible();
+}
+
+test("Student form shows field errors, preserves input and supports retry", async ({ page }) => {
+  let attempts = 0;
+  await loginAdmin(page, async (route, path) => {
+    if (path !== "admin/students" || route.request().method() !== "POST") return false;
+    attempts++;
+    await route.fulfill(attempts === 1 ? {
+      status: 400,
+      json: { code: "VALIDATION_ERROR", message: "Vui lòng kiểm tra dữ liệu đã nhập.",
+        fieldErrors: { faculty: ["Khoa không hợp lệ TEST DEMO."] } },
+    } : { status: 201, json: { id: "test-only-student" } });
+    return true;
+  });
+  await page.getByRole("navigation").getByRole("link", { name: "Sinh viên", exact: true }).click();
+  await page.getByRole("link", { name: "Thêm sinh viên", exact: true }).click();
+  await expect(page.getByLabel("Mã sinh viên")).toHaveAttribute("maxlength", "40");
+  await expect(page.getByLabel("Tên đăng nhập")).toHaveAttribute("maxlength", "100");
+  await expect(page.getByLabel("Mật khẩu ban đầu")).toHaveAttribute("maxlength", "256");
+  await expect(page.getByLabel("Lớp", { exact: true })).toHaveAttribute("maxlength", "100");
+  await expect(page.getByLabel("Khoa", { exact: true })).toHaveAttribute("maxlength", "120");
+  for (const [name, value] of Object.entries({ studentCode: "TESTDEMO", username: "test.demo",
+    initialPassword: "test-only-password", fullName: "Sinh viên TEST DEMO", className: "TEST", faculty: "DEMO" }))
+    await page.locator("#" + name).fill(value);
+  await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
+  await expect(page.locator("#faculty")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#faculty")).toHaveAttribute("aria-describedby", "faculty-error");
+  await expect(page.locator("#faculty-error")).toHaveText("Khoa không hợp lệ TEST DEMO.");
+  await expect(page.locator("#fullName")).toHaveValue("Sinh viên TEST DEMO");
+  await expect(page.getByRole("button", { name: "Lưu thông tin", exact: true })).toBeEnabled();
+  await page.locator("#faculty").fill("Khoa TEST DEMO");
+  await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/students$/);
+  expect(attempts).toBe(2);
+});
+
+test("Activity form converts Vietnam time and displays backend validation", async ({ page }) => {
+  let submitted: Record<string, unknown> | undefined;
+  await loginAdmin(page, async (route, path) => {
+    if (path !== "admin/activities" || route.request().method() !== "POST") return false;
+    submitted = route.request().postDataJSON();
+    await route.fulfill({ status: 400,
+      json: { code: "VALIDATION_ERROR", message: "Vui lòng kiểm tra dữ liệu đã nhập.",
+        fieldErrors: { creditHours: ["Số giờ vượt thời lượng đợt TEST DEMO."] } } });
+    return true;
+  });
+  await page.getByRole("navigation").getByRole("link", { name: "Đợt lao động", exact: true }).click();
+  await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
+  await expect(page.locator("#capacity")).toHaveAttribute("min", "1");
+  await expect(page.locator("#capacity")).toHaveAttribute("step", "1");
+  for (const [name, value] of Object.entries({ title: "TEST DEMO", description: "Công việc TEST DEMO",
+    location: "Địa điểm DEMO", startAt: "2030-01-01T08:00", endAt: "2030-01-01T10:00", capacity: "2", creditHours: "3" }))
+    await page.locator("#" + name).fill(value);
+  await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
+  await expect(page.locator("#creditHours-error")).toHaveText("Số giờ vượt thời lượng đợt TEST DEMO.");
+  expect(submitted).toMatchObject({ startAt: "2030-01-01T01:00:00.000Z", endAt: "2030-01-01T03:00:00.000Z",
+    capacity: 2, creditHours: 3 });
+  await expect(page.locator("#creditHours")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#title")).toHaveValue("TEST DEMO");
+});
+
+test("API 401 clears the session and returns the user to login", async ({ page }) => {
+  await loginAdmin(page, async (route, path) => {
+    if (path !== "admin/students") return false;
+    await route.fulfill({ status: 401, json: { code: "UNAUTHENTICATED", message: "Phiên đăng nhập hết hạn TEST DEMO." } });
+    return true;
+  });
+  await page.getByRole("navigation").getByRole("link", { name: "Sinh viên", exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("button", { name: "Đăng nhập", exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+});

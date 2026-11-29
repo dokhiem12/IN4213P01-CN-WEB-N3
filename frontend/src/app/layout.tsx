@@ -1,0 +1,16 @@
+import type { Metadata } from "next";
+import "./globals.css";
+import { AuthProvider } from "@/features/auth-context";
+export const metadata: Metadata = {
+  title: "Lao động sinh viên",
+  description: "Hệ thống đăng ký và quản lý lao động sinh viên DEMO",
+};
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="vi">
+      <body><AuthProvider>{children}</AuthProvider></body>
+    </html>
+  );
+}

@@ -1,0 +1,149 @@
+using StudentLabor.Application;
+using StudentLabor.Application.Features.Activities;
+using StudentLabor.Application.Features.AI;
+using StudentLabor.Application.Features.Identity;
+using StudentLabor.Application.Features.Registrations;
+using StudentLabor.Domain;
+
+namespace StudentLabor.Tests.Unit;
+
+// Typed fake ports for Application unit tests only. No EF, DB, HTTP or provider calls.
+// Pass-through transactions do not simulate rollback/locking/concurrency; those
+// guarantees remain covered separately by real PostgreSQL integration tests.
+internal sealed class ApplicationScenario
+{
+    public ControlledClock Clock { get; } = new();
+    public MemoryPorts Store { get; } = new();
+    public UnitAiProvider Provider { get; } = new();
+    public UnitDiagnostics Diagnostics { get; } = new();
+    public AiSettings Settings { get; set; } = new(true, "test-embedding", 3, 5, .45, 5, 1, 4, 4000);
+    public IdentityService Identity { get; }
+    public ActivityService Activities { get; }
+    public RegistrationService Registrations { get; }
+    public ParticipationService Participation { get; }
+    public AiActions Actions => new(Store, Registrations, Store, Clock, Settings);
+    public KnowledgeService Knowledge => new(Provider, Store, Settings);
+    public ChatService Chat => new(Store, Provider, new(Activities, Registrations, Actions, Knowledge),
+        Actions, Diagnostics, Identity, Settings, Clock);
+
+    public ApplicationScenario()
+    {
+        Identity = new(Store, Store, new UnusedIdentityAdapter(), new UnusedIdentityAdapter(), Clock);
+        Activities = new(Store, Store, Clock);
+        Registrations = new(Activities, Store, Store, Store, Identity, Store, Clock);
+        Participation = new(Activities, Store, Store, Store, Clock);
+    }
+}
+
+internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IRegistrationRepository,
+    ILaborResultsReader, ITransaction, IAiRepository, IKnowledgeRepository
+{
+    public Student Student { get; } = new() { UserId = Guid.NewGuid(), StudentCode = "UNIT-DEMO", FullName = "UNIT DEMO", ClassName = "UNIT", Faculty = "DEMO" };
+    public LaborActivity Activity { get; } = new() { Title = "UNIT DEMO", Description = "UNIT DEMO", Location = "DEMO",
+        StartAt = new(2030, 1, 2, 1, 0, 0, TimeSpan.Zero), EndAt = new(2030, 1, 2, 4, 0, 0, TimeSpan.Zero),
+        Capacity = 2, CreditHours = 3, Status = ActivityStatus.Open };
+    public List<LaborRegistration> Registrations { get; } = [];
+    public List<LaborActivity> ExtraActivities { get; } = [];
+    public List<Attendance> Attendances { get; } = [];
+    public List<LaborResult> Results { get; } = [];
+    public List<PendingAction> Actions { get; } = [];
+    public List<Conversation> Conversations { get; } = [];
+    public List<ChatTurn> Turns { get; } = [];
+    public List<string> LockOrder { get; } = [];
+    public bool StudentLockSucceeds { get; set; } = true;
+    public bool Conflict { get; set; }
+    public KnowledgeIndex? PublishedIndex { get; private set; }
+    public List<EmbeddedPiece> PublishedPieces { get; private set; } = [];
+    public IReadOnlyList<KnowledgeHit> SearchHits { get; set; } = [];
+    public int PublishCalls { get; private set; }
+
+    public Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken ct) => operation(ct);
+    public Task<UserAccount?> FindAccountAsync(string username, CancellationToken ct) => throw Unused();
+    public Task<UserAccount?> FindAccountAsync(Guid id, CancellationToken ct) => throw Unused();
+    public Task<Student?> FindStudentByUserAsync(Guid userId, CancellationToken ct) => Task.FromResult(userId == Student.UserId ? Student : null);
+    public Task<Student?> FindStudentAsync(Guid id, CancellationToken ct) => Task.FromResult(id == Student.Id ? Student : null);
+    public Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct) => throw Unused();
+    public Task AddStudentAsync(UserAccount account, Student student, CancellationToken ct) => throw Unused();
+    public Task SaveStudentAsync(CancellationToken ct) => Task.CompletedTask;
+    public Task<LaborActivity?> FindActivityAsync(Guid id, bool lockRow, CancellationToken ct)
+    {
+        if (lockRow) LockOrder.Add("activity");
+        return Task.FromResult(id == Activity.Id ? Activity : ExtraActivities.FirstOrDefault(x => x.Id == id));
+    }
+    public Task<Page<ActivityDto>> ListActivitiesAsync(ActivityFilter filter, bool publishedOnly, bool availableOnly,
+        DateTimeOffset now, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct) =>
+        Task.FromResult(new Page<ActivityDto>([ActivityService.Describe(Activity, Registrations.Count, now)], 1, false));
+    public Task AddActivityAsync(LaborActivity activity, CancellationToken ct) => throw Unused();
+    public Task<int> CountRegistrationsAsync(Guid id, CancellationToken ct) => Task.FromResult(Registrations.Count(x => x.ActivityId == id));
+    public Task<int> CountUnresolvedAsync(Guid id, CancellationToken ct) => Task.FromResult(Registrations.Count(x => x.ActivityId == id && x.Status == RegistrationStatus.Registered));
+    public Task<bool> LockStudentAsync(Guid id, CancellationToken ct) { LockOrder.Add("student"); return Task.FromResult(StudentLockSucceeds); }
+    public Task<bool> AlreadyRegisteredAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
+        Task.FromResult(Registrations.Any(x => x.ActivityId == activityId && x.StudentId == studentId));
+    public Task<bool> ScheduleConflictAsync(Guid studentId, DateTimeOffset start, DateTimeOffset end, DateTimeOffset now, CancellationToken ct) => Task.FromResult(Conflict);
+    public Task AddRegistrationAsync(LaborRegistration item, CancellationToken ct) { Registrations.Add(item); return Task.CompletedTask; }
+    public Task<Page<HistoryItem>> HistoryAsync(Guid studentId, RegistrationStatus? status, int page, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct) => throw Unused();
+    public Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page, CancellationToken ct) => throw Unused();
+    public Task<LaborRegistration?> FindRegistrationAsync(Guid activityId, Guid id, CancellationToken ct) =>
+        Task.FromResult(Registrations.SingleOrDefault(x => x.ActivityId == activityId && x.Id == id));
+    public Task<Attendance?> FindAttendanceAsync(Guid id, CancellationToken ct) => Task.FromResult(Attendances.SingleOrDefault(x => x.RegistrationId == id));
+    public Task<LaborResult?> FindResultAsync(Guid id, CancellationToken ct) => Task.FromResult(Results.SingleOrDefault(x => x.RegistrationId == id));
+    public Task AddAttendanceAsync(Attendance item, CancellationToken ct) { Attendances.Add(item); return Task.CompletedTask; }
+    public Task AddResultAsync(LaborResult item, CancellationToken ct) { Results.Add(item); return Task.CompletedTask; }
+    public Task<LaborTotals> GetTotalsAsync(Guid id, CancellationToken ct) => Task.FromResult(new LaborTotals(Results.Sum(x => x.RecognizedHours), Results.Count));
+    public Task<StudentDashboard> StudentDashboardAsync(Guid id, DateTimeOffset now, CancellationToken ct) => throw Unused();
+    public Task<AdminDashboard> AdminDashboardAsync(DateTimeOffset now, CancellationToken ct) => throw Unused();
+    public Task<Conversation?> GetConversationAsync(Guid userId, Guid id, CancellationToken ct) => Task.FromResult(Conversations.SingleOrDefault(x => x.Id == id && x.UserId == userId));
+    public Task<Page<ConversationDto>> ListConversationsAsync(Guid userId, int page, CancellationToken ct) => throw Unused();
+    public Task AddConversationAsync(Conversation conversation, CancellationToken ct) { Conversations.Add(conversation); return Task.CompletedTask; }
+    public Task<Page<ChatTurn>> ListTurnsAsync(Guid id, int page, CancellationToken ct) => Task.FromResult(new Page<ChatTurn>(Turns.Where(x => x.ConversationId == id).OrderByDescending(x => x.CreatedAt).ToArray(), page, false));
+    public Task<IReadOnlyList<ChatTurn>> GetContextAsync(Guid id, Guid excluded, CancellationToken ct) => Task.FromResult<IReadOnlyList<ChatTurn>>(
+        Turns.Where(x => x.ConversationId == id && x.Id != excluded && x.Answer is not null).OrderByDescending(x => x.CreatedAt).ToArray());
+    public Task AddTurnAsync(ChatTurn turn, CancellationToken ct) { Turns.Add(turn); return Task.CompletedTask; }
+    public Task<PendingAction?> GetActionAsync(Guid userId, Guid id, bool lockRow, CancellationToken ct) => Task.FromResult(Actions.SingleOrDefault(x => x.UserId == userId && x.Id == id));
+    public Task<IReadOnlyDictionary<Guid, PendingAction>> GetActionsAsync(Guid userId, IReadOnlyList<Guid> ids, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, PendingAction>>(Actions.Where(x => x.UserId == userId && ids.Contains(x.Id)).ToDictionary(x => x.Id));
+    public Task AddActionAsync(PendingAction item, CancellationToken ct) { Actions.Add(item); return Task.CompletedTask; }
+    public Task SaveAsync(CancellationToken ct) => Task.CompletedTask;
+    public Task<bool> IsActiveAsync(KnowledgeIndex index, CancellationToken ct) => Task.FromResult(PublishedIndex is { } active &&
+        active.ContentHash == index.ContentHash && active.Model == index.Model && active.Dimensions == index.Dimensions &&
+        (active.Input with { Markdown = "" }) == (index.Input with { Markdown = "" }));
+    public Task PublishAsync(KnowledgeIndex index, IReadOnlyList<EmbeddedPiece> pieces, CancellationToken ct)
+    { PublishCalls++; PublishedIndex = index; PublishedPieces = pieces.ToList(); return Task.CompletedTask; }
+    public Task<IReadOnlyList<KnowledgeHit>> SearchAsync(string model, float[] vector, int topK, CancellationToken ct) => Task.FromResult(SearchHits);
+    private static NotSupportedException Unused() => new("This port is outside the current unit scenario.");
+}
+
+internal sealed class UnusedIdentityAdapter : IPasswordAdapter, ITokenIssuer
+{
+    public string Hash(UserAccount account, string password) => throw new NotSupportedException();
+    public bool Verify(UserAccount? account, string password) => throw new NotSupportedException();
+    public LoginDto Issue(UserAccount account) => throw new NotSupportedException();
+}
+internal sealed class UnitDiagnostics : IAiDiagnostics
+{
+    public List<string> Names { get; } = [];
+    public List<string> RecommendationStatuses { get; } = [];
+    public void Tool(Guid requestId, string name, string status) => Names.Add(name);
+    public void Recommendation(Guid requestId, string status) => RecommendationStatuses.Add(status);
+}
+internal sealed class UnitAiProvider : IAiProvider
+{
+    public Queue<AiReply> Replies { get; } = new();
+    public List<(AiMessage[] Messages, AiTool[] Tools)> Requests { get; } = [];
+    public Func<string, float[]> Embedding { get; set; } = _ => [1, 0, 0];
+    public bool BlockInput { get; set; }
+    public int BlockAt { get; set; }
+    public int Moderations { get; private set; }
+    public bool Timeout { get; set; }
+    public Func<AiReply>? OnChat { get; set; }
+    public async Task<AiReply> ChatAsync(IReadOnlyList<AiMessage> messages, IReadOnlyList<AiTool> tools, Guid requestId, CancellationToken ct)
+    {
+        Requests.Add((messages.ToArray(), tools.ToArray()));
+        if (Timeout) await Task.Delay(System.Threading.Timeout.Infinite, ct);
+        if (OnChat is not null) return OnChat();
+        return Replies.Count > 0 ? Replies.Dequeue() : new("""{"answer":"UNIT DEMO","citationChunkIds":[]}""", []);
+    }
+    public Task<bool> FlaggedAsync(string text, Guid requestId, CancellationToken ct)
+    { Moderations++; return Task.FromResult(BlockInput || Moderations == BlockAt); }
+    public Task<float[]> EmbedAsync(string text, Guid requestId, CancellationToken ct) => Task.FromResult(Embedding(text));
+}

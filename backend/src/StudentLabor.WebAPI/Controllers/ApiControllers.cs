@@ -1,0 +1,116 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using StudentLabor.Application.Features.Identity;
+using StudentLabor.Application.Features.Activities;
+using StudentLabor.Application.Features.Registrations;
+using StudentLabor.Application.Features.AI;
+using StudentLabor.Application.Features.Recommendations;
+using StudentLabor.Domain;
+namespace StudentLabor.WebAPI.Controllers;
+
+[ApiController]
+public abstract class AuthenticatedController : ControllerBase
+{
+    protected Guid UserId => Guid.Parse(User.FindFirstValue("sub")!);
+}
+
+[Route("api/auth")]
+public sealed class AuthController(IdentityService service) : AuthenticatedController
+{
+    [HttpPost("login"), EnableRateLimiting("login")]
+    public Task<LoginDto> Login(LoginInput input, CancellationToken ct) => service.LoginAsync(input, ct);
+    [HttpGet("me"), Authorize]
+    public Task<AccountDto> Me(CancellationToken ct) => service.MeAsync(UserId, ct);
+    [HttpPost("logout"), Authorize]
+    public IActionResult Logout() => NoContent();
+}
+[Authorize(Roles = "Admin"), Route("api/admin/students")]
+public sealed class StudentsAdminController(IdentityService service) : AuthenticatedController
+{
+    [HttpGet]
+    public Task<StudentLabor.Application.Page<StudentDto>> List(string? search, int page = 1, CancellationToken ct = default) =>
+        service.ListAsync(search, page, ct);
+    [HttpGet("{id:guid}")] public Task<StudentDto> Get(Guid id, CancellationToken ct) => service.FindAsync(id, ct);
+    [HttpPost] public Task<StudentDto> Create(StudentInput input, CancellationToken ct) => service.CreateAsync(input, ct);
+    [HttpPut("{id:guid}")] public Task<StudentDto> Update(Guid id, StudentUpdate input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
+}
+[Authorize(Roles = "Student"), Route("api/students/me")]
+public sealed class StudentController(IdentityService identity, RegistrationService registrations) : AuthenticatedController
+{
+    [HttpGet] public Task<StudentDto> Profile(CancellationToken ct) => identity.MyProfileAsync(UserId, ct);
+    [HttpGet("registrations")]
+    public Task<StudentLabor.Application.Page<HistoryItem>> History(RegistrationStatus? status,
+        int page = 1, DateOnly? from = null, DateOnly? to = null, CancellationToken ct = default) =>
+        registrations.MyHistoryAsync(UserId, status, page, from, to, ct);
+    [HttpGet("labor-results")] public Task<ResultsDto> Results(int page = 1, CancellationToken ct = default) => registrations.MyResultsAsync(UserId, page, ct);
+    [HttpGet("dashboard")] public Task<StudentDashboard> Dashboard(CancellationToken ct) => registrations.StudentDashboardAsync(UserId, ct);
+}
+[Authorize(Roles = "Admin"), Route("api/admin/activities")]
+public sealed class ActivitiesAdminController(ActivityService service, RegistrationService registrations,
+    ParticipationService participation) : AuthenticatedController
+{
+    [HttpGet]
+    public Task<StudentLabor.Application.Page<ActivityDto>> List([FromQuery] ActivityFilter filter, CancellationToken ct) =>
+        service.ListAsync(filter, false, false, ct);
+    [HttpGet("{id:guid}")] public Task<ActivityDto> Get(Guid id, CancellationToken ct) => service.GetAsync(id, false, ct);
+    [HttpPost] public Task<ActivityDto> Create(ActivityInput input, CancellationToken ct) => service.CreateAsync(UserId, input, ct);
+    [HttpPut("{id:guid}")] public Task<ActivityDto> Update(Guid id, ActivityInput input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
+    [HttpPost("{id:guid}/open")] public Task<ActivityDto> Open(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Open, ct);
+    [HttpPost("{id:guid}/close")] public Task<ActivityDto> Close(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Closed, ct);
+    [HttpPost("{id:guid}/complete")] public Task<ActivityDto> Complete(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Completed, ct);
+    [HttpGet("{id:guid}/registrations")]
+    public Task<StudentLabor.Application.Page<ActivityRegistration>> Registrations(Guid id, int page = 1, CancellationToken ct = default) =>
+        registrations.ForActivityAsync(id, page, ct);
+    [HttpPut("{id:guid}/registrations/{registrationId:guid}/attendance")]
+    public Task<AttendanceDto> Mark(Guid id, Guid registrationId, AttendanceInput input, CancellationToken ct) =>
+        participation.MarkAsync(UserId, id, registrationId, input.Status, ct);
+    [HttpPost("{id:guid}/registrations/{registrationId:guid}/confirm")]
+    public Task<ResultDto> Confirm(Guid id, Guid registrationId, CancellationToken ct) => participation.ConfirmAsync(UserId, id, registrationId, ct);
+}
+public sealed record AttendanceInput(AttendanceStatus Status);
+
+[Authorize(Roles = "Student"), Route("api/activities")]
+public sealed class ActivitiesController(ActivityService activities, RegistrationService registrations) : AuthenticatedController
+{
+    [HttpGet]
+    public Task<StudentLabor.Application.Page<ActivityDto>> List([FromQuery] ActivityFilter filter, CancellationToken ct) =>
+        activities.ListAsync(filter, true, false, ct);
+    [HttpGet("{id:guid}")] public Task<ActivityDto> Get(Guid id, CancellationToken ct) => registrations.GetDetailsAsync(UserId, id, ct);
+    [HttpPost("{id:guid}/registrations")] public Task<RegistrationDto> Register(Guid id, CancellationToken ct) => registrations.RegisterAsync(UserId, id, ct);
+}
+[Authorize(Roles = "Admin"), Route("api/admin/dashboard")]
+public sealed class DashboardController(RegistrationService service) : ControllerBase
+{
+    [HttpGet] public Task<AdminDashboard> Get(CancellationToken ct) => service.AdminDashboardAsync(ct);
+}
+[Authorize(Roles = "Student"), Route("api/ai")]
+public sealed class AiController(ChatService chat, AiActions actions, AiSettings settings) : AuthenticatedController
+{
+    [HttpGet("status")] public object Status() => new { configured = settings.Configured };
+    [HttpGet("conversations")] public Task<StudentLabor.Application.Page<ConversationDto>> List(int page = 1, CancellationToken ct = default) => chat.ListAsync(UserId, page, ct);
+    [HttpPost("conversations")] public Task<ConversationDto> Create(CancellationToken ct) => chat.CreateAsync(UserId, ct);
+    [HttpGet("conversations/{id:guid}/messages")]
+    public Task<StudentLabor.Application.Page<ChatDto>> History(Guid id, int page = 1, CancellationToken ct = default) =>
+        chat.HistoryAsync(UserId, id, page, ct);
+    [HttpPost("conversations/{id:guid}/messages"), EnableRateLimiting("chat")]
+    public Task<ChatDto> Send(Guid id, ChatInput input, CancellationToken ct) => chat.SendAsync(UserId, id, input, ct);
+    [HttpPost("actions/{id:guid}/confirm")] public Task<RegistrationDto> Confirm(Guid id, CancellationToken ct) => actions.ConfirmAsync(UserId, id, ct);
+    [HttpPost("actions/{id:guid}/decline")] public Task<PendingDto> Decline(Guid id, CancellationToken ct) => actions.DeclineAsync(UserId, id, ct);
+}
+
+[Authorize(Roles = "Student"), Route("api/ai/recommendations")]
+public sealed class RecommendationsController(RecommendationService service) : AuthenticatedController
+{
+    [HttpPost, EnableRateLimiting("chat")]
+    public Task<RecommendationResult> Recommend(RecommendationInput input, CancellationToken ct) =>
+        service.RecommendAsync(UserId, input, ct);
+}
+
+[ApiController, Authorize(Roles = "Admin"), Route("api/admin/ai/usage")]
+public sealed class AiUsageController(AiUsageReportService service) : ControllerBase
+{
+    [HttpGet]
+    public Task<AiUsageReport> Get(DateOnly? from, DateOnly? to, CancellationToken ct) => service.GetAsync(from, to, ct);
+}

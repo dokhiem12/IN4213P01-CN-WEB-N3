@@ -1,0 +1,25 @@
+using Microsoft.EntityFrameworkCore;
+using StudentLabor.Application.Features.Activities;
+using StudentLabor.Application.Features.Recommendations;
+using StudentLabor.Domain;
+
+namespace StudentLabor.Infrastructure.Persistence;
+
+public sealed class RecommendationRepository(LaborDbContext db) : IRecommendationRepository
+{
+    public async Task<IReadOnlyList<ActivityDto>> CandidatesAsync(Guid studentId, DateTimeOffset from,
+        DateTimeOffset to, DateTimeOffset now, int limit, CancellationToken ct)
+    {
+        var activities = db.Activities.AsNoTracking().Where(activity =>
+            activity.Status == ActivityStatus.Open && activity.StartAt > now &&
+            activity.StartAt >= from && activity.EndAt <= to &&
+            !db.Registrations.Any(r => r.StudentId == studentId && r.ActivityId == activity.Id) &&
+            !db.Registrations.Any(r => r.StudentId == studentId && r.Status == RegistrationStatus.Registered &&
+                db.Activities.Any(booked => booked.Id == r.ActivityId && booked.EndAt > now &&
+                    booked.StartAt < activity.EndAt && activity.StartAt < booked.EndAt)));
+        var rows = await ActivityRepository.WithCounts(activities, db).Where(x => x.Count < x.Activity.Capacity)
+            .OrderBy(x => x.Activity.StartAt).ThenBy(x => x.Activity.Id)
+            .Take(Math.Clamp(limit, 1, RecommendationService.CandidateLimit)).ToListAsync(ct);
+        return rows.Select(x => ActivityService.Describe(x.Activity, x.Count, now)).ToArray();
+    }
+}
