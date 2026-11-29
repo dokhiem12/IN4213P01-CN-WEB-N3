@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@fontsource-variable/inter";
 import "./globals.css";
 import { AuthProvider } from "@/features/auth-context";
 export const metadata: Metadata = {

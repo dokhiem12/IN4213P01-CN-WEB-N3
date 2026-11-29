@@ -1,6 +1,14 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import {
+  Activity as ActivityIcon,
+  AlertCircle,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  CheckCircle2,
+  Info,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, ApiError, time, type Session } from "@/lib/api";
 
@@ -30,11 +38,37 @@ function defaultRange() {
   return { from, to };
 }
 
-function Tokens({ value, reported, requests }: { value: number | null; reported: number; requests: number }) {
-  return <>
-    <span>{value === null ? "Chưa có số liệu" : number(value)}</span>
-    <small style={{ display: "block" }}>Có số liệu: {number(reported)}/{number(requests)} lượt</small>
-  </>;
+function Tokens({
+  value,
+  reported,
+  requests,
+  prominent = false,
+}: {
+  value: number | null;
+  reported: number;
+  requests: number;
+  prominent?: boolean;
+}) {
+  if (prominent) {
+    return (
+      <>
+        {value === null ? (
+          <span className="stat-muted-val">Chưa có số liệu</span>
+        ) : (
+          <strong>{number(value)}</strong>
+        )}
+        <small className="stat-sub">
+          Có số liệu: {number(reported)}/{number(requests)} lượt
+        </small>
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="num">{value === null ? "Chưa có số liệu" : number(value)}</span>
+      <small style={{ display: "block" }}>Có số liệu: {number(reported)}/{number(requests)} lượt</small>
+    </>
+  );
 }
 
 export function AiUsagePanel({ session }: { session: Session }) {
@@ -68,50 +102,81 @@ export function AiUsagePanel({ session }: { session: Session }) {
   return <>
     <h1>Thống kê AI</h1>
     <p>Theo dõi các lượt gọi provider đã ghi nhận và token được provider trả về.</p>
-    <form className="filter" onSubmit={submit} aria-busy={loading}>
-      {([ ["from", "Từ ngày"], ["to", "Đến ngày"] ] as const).map(([name, label]) =>
-        <div key={name}>
-          <label htmlFor={"usage-" + name}>{label}</label>
-          <input id={"usage-" + name} type="date" required disabled={loading} value={range[name]}
-            onChange={event => setRange(value => ({ ...value, [name]: event.target.value }))}
-            aria-invalid={!!fieldErrors[name]} aria-describedby={fieldErrors[name] ? "usage-" + name + "-error" : undefined} />
-          {fieldErrors[name] && <span className="error" id={"usage-" + name + "-error"}>{fieldErrors[name].join(" ")}</span>}
-        </div>)}
-      <Button disabled={loading}>{loading ? "Đang tải thống kê…" : "Xem thống kê"}</Button>
-    </form>
-    <p><small>Ngày theo giờ Việt Nam, bao gồm cả ngày kết thúc; mỗi lần xem tối đa 366 ngày. Mặc định 7 ngày gần nhất.</small></p>
-    {loading && <p role="status">Đang tải thống kê AI…</p>}
+    <div className="filter-card">
+      <form className="filter" onSubmit={submit} aria-busy={loading}>
+        {([ ["from", "Từ ngày"], ["to", "Đến ngày"] ] as const).map(([name, label]) =>
+          <div key={name}>
+            <label htmlFor={"usage-" + name}>{label}</label>
+            <input id={"usage-" + name} type="date" required disabled={loading} value={range[name]}
+              onChange={event => setRange(value => ({ ...value, [name]: event.target.value }))}
+              aria-invalid={!!fieldErrors[name]} aria-describedby={fieldErrors[name] ? "usage-" + name + "-error" : undefined} />
+            {fieldErrors[name] && <span className="error" id={"usage-" + name + "-error"}>{fieldErrors[name].join(" ")}</span>}
+          </div>)}
+        <Button disabled={loading}>{loading ? "Đang tải thống kê…" : "Xem thống kê"}</Button>
+      </form>
+      <p><small>Ngày theo giờ Việt Nam, bao gồm cả ngày kết thúc; mỗi lần xem tối đa 366 ngày. Mặc định 7 ngày gần nhất.</small></p>
+    </div>
+    {loading && <p role="status" className="status-line">Đang tải thống kê AI…</p>}
     {current?.error && <p role="alert" className="error">{current.error}</p>}
     {data && <>
-      <p role="status">Dữ liệu từ {data.from} đến {data.to}. Cập nhật lúc {time(data.observedAt)}.</p>
+      <p role="status" className="status-line">Dữ liệu từ {data.from} đến {data.to}. Cập nhật lúc {time(data.observedAt)}.</p>
       <div className="stats">
-        {([ ["Lượt gọi đã ghi nhận", data.totals.requestCount], ["Thành công", data.totals.successfulRequests],
-          ["Lỗi / hủy", data.totals.failedRequests] ] as const).map(([label, value]) =>
-          <article className="card stat" key={label}><span>{label}</span><strong>{number(value)}</strong></article>)}
-        <article className="card stat"><span>Token đầu vào đã biết</span>
-          <Tokens value={data.totals.inputTokens} reported={data.totals.inputReportedRequests} requests={data.totals.requestCount} />
+        {([
+          ["Lượt gọi đã ghi nhận", data.totals.requestCount, ActivityIcon],
+          ["Thành công", data.totals.successfulRequests, CheckCircle2],
+          ["Lỗi / hủy", data.totals.failedRequests, AlertCircle],
+        ] as const).map(([label, value, Icon]) =>
+          <article className="card stat" key={label}>
+            <div className="stat-head">
+              <span>{label}</span>
+              <span className="stat-icon" aria-hidden="true"><Icon size={16} strokeWidth={1.75} /></span>
+            </div>
+            <strong>{number(value)}</strong>
+          </article>)}
+        <article className="card stat">
+          <div className="stat-head">
+            <span>Token đầu vào đã biết</span>
+            <span className="stat-icon" aria-hidden="true"><ArrowDownToLine size={16} strokeWidth={1.75} /></span>
+          </div>
+          <Tokens prominent value={data.totals.inputTokens} reported={data.totals.inputReportedRequests} requests={data.totals.requestCount} />
         </article>
-        <article className="card stat"><span>Token đầu ra đã biết</span>
-          <Tokens value={data.totals.outputTokens} reported={data.totals.outputReportedRequests} requests={data.totals.requestCount} />
+        <article className="card stat">
+          <div className="stat-head">
+            <span>Token đầu ra đã biết</span>
+            <span className="stat-icon" aria-hidden="true"><ArrowUpFromLine size={16} strokeWidth={1.75} /></span>
+          </div>
+          <Tokens prominent value={data.totals.outputTokens} reported={data.totals.outputReportedRequests} requests={data.totals.requestCount} />
         </article>
       </div>
-      <p>Một yêu cầu của sinh viên có thể tạo nhiều lượt gọi chat, embedding và kiểm duyệt. Thành công là trạng thái gọi provider, không phải kết quả đăng ký hay kết luận kiểm duyệt.</p>
-      <p>Token là tổng phần đã được dịch vụ AI cung cấp; lượt thiếu số liệu không được tính là 0. Token đầu vào bao gồm cả embedding phục vụ RAG.</p>
-      {data.groups.length === 0 ? <p>Chưa có lượt gọi AI được ghi nhận trong khoảng ngày này.</p> :
-        <div className="scroll" role="region" aria-label="Bảng thống kê AI" tabIndex={0}>
+      <div className="note-box">
+        <Info size={16} strokeWidth={1.75} aria-hidden="true" />
+        <div>
+          <p>Một yêu cầu của sinh viên có thể tạo nhiều lượt gọi chat, embedding và kiểm duyệt. Thành công là trạng thái gọi provider, không phải kết quả đăng ký hay kết luận kiểm duyệt.</p>
+          <p>Token là tổng phần đã được dịch vụ AI cung cấp; lượt thiếu số liệu không được tính là 0. Token đầu vào bao gồm cả embedding phục vụ RAG.</p>
+        </div>
+      </div>
+      {data.groups.length === 0 ? (
+        <div className="card scroll">
+          <p>Chưa có lượt gọi AI được ghi nhận trong khoảng ngày này.</p>
+        </div>
+      ) : (
+        <div className="card scroll" role="region" aria-label="Bảng thống kê AI" tabIndex={0}>
           <table>
             <caption>Thống kê theo chức năng và model</caption>
             <thead><tr><th scope="col">Chức năng</th><th scope="col">Model</th><th scope="col">Lượt gọi</th>
               <th scope="col">Thành công</th><th scope="col">Lỗi / hủy</th><th scope="col">Token đầu vào đã biết</th><th scope="col">Token đầu ra đã biết</th></tr></thead>
             <tbody>{data.groups.map(group => <tr key={group.operation + "/" + group.model}>
-              <td>{operations[group.operation] ?? group.operation}</td>
+              <td><span className="badge pill">{operations[group.operation] ?? group.operation}</span></td>
               <td style={{ overflowWrap: "anywhere", maxWidth: "16rem" }}>{group.model}</td>
-              <td>{number(group.metrics.requestCount)}</td><td>{number(group.metrics.successfulRequests)}</td><td>{number(group.metrics.failedRequests)}</td>
+              <td className="num">{number(group.metrics.requestCount)}</td>
+              <td className="num">{number(group.metrics.successfulRequests)}</td>
+              <td className="num">{number(group.metrics.failedRequests)}</td>
               <td><Tokens value={group.metrics.inputTokens} reported={group.metrics.inputReportedRequests} requests={group.metrics.requestCount} /></td>
               <td><Tokens value={group.metrics.outputTokens} reported={group.metrics.outputReportedRequests} requests={group.metrics.requestCount} /></td>
             </tr>)}</tbody>
           </table>
-        </div>}
+        </div>
+      )}
     </>}
   </>;
 }
