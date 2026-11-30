@@ -62,7 +62,7 @@ test("Activity form converts Vietnam time and displays backend validation", asyn
     submitted = route.request().postDataJSON();
     await route.fulfill({ status: 400,
       json: { code: "VALIDATION_ERROR", message: "Vui lòng kiểm tra dữ liệu đã nhập.",
-        fieldErrors: { creditHours: ["Số giờ vượt thời lượng đợt TEST DEMO."] } } });
+        fieldErrors: { creditSessions: ["Kiểm tra số buổi công nhận TEST DEMO."] } } });
     return true;
   });
   await page.getByRole("navigation").getByRole("link", { name: "Đợt lao động", exact: true }).click();
@@ -70,13 +70,13 @@ test("Activity form converts Vietnam time and displays backend validation", asyn
   await expect(page.locator("#capacity")).toHaveAttribute("min", "1");
   await expect(page.locator("#capacity")).toHaveAttribute("step", "1");
   for (const [name, value] of Object.entries({ title: "TEST DEMO", description: "Công việc TEST DEMO",
-    location: "Địa điểm DEMO", startAt: "2030-01-01T08:00", endAt: "2030-01-01T10:00", capacity: "2", creditHours: "3" }))
+    location: "Địa điểm DEMO", startAt: "2030-01-01T08:00", endAt: "2030-01-01T10:00", capacity: "2", creditSessions: "3" }))
     await page.locator("#" + name).fill(value);
   await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
-  await expect(page.locator("#creditHours-error")).toHaveText("Số giờ vượt thời lượng đợt TEST DEMO.");
+  await expect(page.locator("#creditSessions-error")).toHaveText("Kiểm tra số buổi công nhận TEST DEMO.");
   expect(submitted).toMatchObject({ startAt: "2030-01-01T01:00:00.000Z", endAt: "2030-01-01T03:00:00.000Z",
-    capacity: 2, creditHours: 3 });
-  await expect(page.locator("#creditHours")).toHaveAttribute("aria-invalid", "true");
+    capacity: 2, creditSessions: 3 });
+  await expect(page.locator("#creditSessions")).toHaveAttribute("aria-invalid", "true");
   await expect(page.locator("#title")).toHaveValue("TEST DEMO");
 });
 

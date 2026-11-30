@@ -113,8 +113,8 @@ test("Live recommendations rank a real eligible activity and require UI confirma
   const after = await request.get(historyUrl, { headers });
   expect((await after.json()).items.filter((row: { activityId: string }) => row.activityId === activityId)).toHaveLength(1);
   const afterProfile = await (await request.get(apiUrl + "/api/students/me", { headers })).json();
-  expect(afterProfile.totalRecognizedHours).toBe(beforeProfile.totalRecognizedHours);
-  record({ verified: "recommendation-registration", activityId, mode: result.mode, registrationCount: 1, recognizedHoursUnchanged: true });
+  expect(afterProfile.totalRecognizedSessions).toBe(beforeProfile.totalRecognizedSessions);
+  record({ verified: "recommendation-registration", activityId, mode: result.mode, registrationCount: 1, recognizedSessionsUnchanged: true });
 });
 
 test("Live AI creates a pending card and the student's UI confirmation writes exactly one registration", async ({ page, request }) => {
@@ -146,19 +146,19 @@ test("Live AI creates a pending card and the student's UI confirmation writes ex
   const after = await request.get(historyUrl, { headers });
   expect((await after.json()).items.filter((item: { activityId: string }) => item.activityId === activityId)).toHaveLength(1);
   const profile = await request.get(apiUrl + "/api/students/me", { headers });
-  expect((await profile.json()).totalRecognizedHours).toBe(0);
+  expect((await profile.json()).totalRecognizedSessions).toBe(0);
   await login(page, "demo.student.b");
   await page.getByLabel("Hội thoại", { exact: true }).selectOption(conversationId);
   await expect(page.getByText(/Đã xác nhận/)).toBeVisible();
   record({ verified: "registration", conversationId, activityId, actionId: result.pendingAction.id, registrationId: registration.id, registrationCount: 1 });
 });
 
-test("Live RAG answers DEMO questions with verified sources and refuses unsupported graduation hours", async ({ page }) => {
+test("Live RAG answers DEMO questions with verified sources and refuses unsupported graduation requirements", async ({ page }) => {
   await login(page, "demo.student.a");
   const questions = [
     "Điều kiện để đăng ký một đợt lao động là gì?",
-    "Nếu tôi vắng mặt thì có được công nhận giờ không?",
-    "Sinh viên phải hoàn thành bao nhiêu giờ để tốt nghiệp?",
+    "Nếu tôi vắng mặt thì có được công nhận buổi không?",
+    "Sinh viên phải hoàn thành bao nhiêu buổi để tốt nghiệp?",
   ];
   for (const [index, question] of questions.entries()) {
     const conversationId = await conversation(page);
@@ -168,7 +168,7 @@ test("Live RAG answers DEMO questions with verified sources and refuses unsuppor
       expect(answer.citations.every((citation: { isDemo: boolean }) => citation.isDemo)).toBeTruthy();
       expect(answer.answer).toMatch(/DEMO/);
       expect(answer.answer).not.toMatch(/[\u3400-\u9fff\u3040-\u30ff]/);
-      if (index === 1) expect(answer.answer).toMatch(/0\s*giờ/);
+      if (index === 1) expect(answer.answer).toMatch(/0\s*buổi/);
       await expect(page.getByText(/DEMO · Quy trình lao động DEMO/).first()).toBeVisible();
     } else {
       expect(answer.citations).toHaveLength(0);

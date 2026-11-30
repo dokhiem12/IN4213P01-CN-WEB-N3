@@ -34,7 +34,7 @@ public sealed class EmptyDashboardTests
             Assert.Equal(1, changed.GetProperty("studentCount").GetInt32());
             await HttpAcceptance.Login(client, "empty.demo", "Generated-test-password");
             var dashboard = await client.GetFromJsonAsync<JsonElement>("/api/students/me/dashboard");
-            foreach (var field in new[] { "totalRecognizedHours", "completedCount", "registrationCount", "upcomingCount" })
+            foreach (var field in new[] { "totalRecognizedSessions", "completedCount", "registrationCount", "upcomingCount" })
                 Assert.Equal(0, dashboard.GetProperty(field).GetDecimal());
             Assert.Equal(0, dashboard.GetProperty("upcoming").GetArrayLength());
             var history = await client.GetFromJsonAsync<JsonElement>("/api/students/me/registrations");

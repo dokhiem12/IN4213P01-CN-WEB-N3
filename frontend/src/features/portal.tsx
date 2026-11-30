@@ -1,31 +1,20 @@
 "use client";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  ArrowLeft,
-  BarChart3,
-  Bell,
-  BookOpen,
+  ArrowRight,
   Briefcase,
   CalendarDays,
   CheckCircle2,
   ChevronRight,
   Clock,
-  ClipboardCheck,
   ClipboardList,
-  Eye,
-  EyeOff,
   FileText,
-  Home,
-  Info,
-  Lock,
-  LogIn,
   MapPin,
   Plus,
   Send,
-  User,
+  Search,
   UserPlus,
   Users,
   GraduationCap,
@@ -37,13 +26,18 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
+import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeading } from "@/components/ui/page-heading";
 import { useSession } from "@/features/auth-context";
+import { Login } from "@/features/login";
 import { Recommendations } from "@/features/recommendations";
 import { AiUsagePanel } from "@/features/ai-usage";
 import {
   api,
   ApiError,
+  laborCreditLabel,
   labels,
   time,
   type Session,
@@ -52,6 +46,8 @@ import {
   type Student,
   type History,
   type Chat,
+  type StudentDashboard,
+  type AdminDashboard,
 } from "@/lib/api";
 
 const navIcons: Record<string, LucideIcon> = {
@@ -103,23 +99,27 @@ export function Portal() {
         ["chat", "Trợ lý AI"],
       ];
   const valid = path.startsWith("/" + role + "/");
+  const isChat = role === "student" && path === "/student/chat";
   return (
-    <div className="shell">
-      <aside>
+    <div className={isChat ? "shell shell--chat" : "shell"}>
+      <aside className="portal-sidebar">
         <Link className="brand" href={"/" + role + "/dashboard"}>
           <span className="brand-mark" aria-hidden="true">
-            <Briefcase size={14} strokeWidth={2} />
+            <GraduationCap size={19} />
           </span>
-          Lao động sinh viên
+          <span>Lao động sinh viên</span>
         </Link>
-        <nav>
+        <nav aria-label="Điều hướng chính" className={role === "admin" ? "portal-nav-admin" : undefined}>
           {links.map(([url, label]) => {
             const Icon = navIcons[url] ?? LayoutDashboard;
+            const href = "/" + role + "/" + url;
+            const selected = path === href || path.startsWith(href + "/");
             return (
               <Link
-                className={path.includes(url) ? "active" : ""}
+                className={selected ? "active" : undefined}
+                aria-current={selected ? "page" : undefined}
                 key={url}
-                href={"/" + role + "/" + url}
+                href={href}
               >
                 <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
                 {label}
@@ -127,11 +127,7 @@ export function Portal() {
             );
           })}
         </nav>
-        <p className="side-note">
-          <small>
-            Không gian {role === "admin" ? "quản trị viên" : "sinh viên"} · DEMO
-          </small>
-        </p>
+        <p className="side-note"><small>Hệ thống DEMO</small></p>
       </aside>
       <div className="workspace-col">
         <header className="topbar">
@@ -162,7 +158,7 @@ export function Portal() {
             </Button>
           </div>
         </header>
-        <main>
+        <main className={isChat ? "chat-workspace" : undefined}>
           {valid ? (
             <Workspace key={path} path={path} session={session} />
           ) : (
@@ -170,257 +166,6 @@ export function Portal() {
           )}
         </main>
       </div>
-    </div>
-  );
-}
-function Login({ onLogin }: { onLogin: (session: Session) => void }) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [infoTab, setInfoTab] = useState<"home" | "about" | "guide">("home");
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    const data = new FormData(event.currentTarget);
-    try {
-      onLogin(
-        await api<Session>(
-          "auth/login",
-          null,
-          "POST",
-          Object.fromEntries(data),
-        ),
-      );
-    } catch (error) {
-      setError((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="login-shell">
-      <header className="login-nav">
-        <div className="login-nav-inner">
-          <div className="login-nav-brand">
-            <span className="login-nav-logo" aria-hidden="true">
-              <GraduationCap size={20} strokeWidth={2} />
-            </span>
-            <span className="login-nav-divider" aria-hidden="true" />
-            <span className="login-nav-title">
-              Hệ thống Quản lý &amp; Đăng ký Lao động Sinh viên Số
-            </span>
-          </div>
-          <div className="login-nav-links" role="tablist" aria-label="Thông tin cổng">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={infoTab === "home"}
-              className={infoTab === "home" ? "active" : ""}
-              onClick={() => setInfoTab("home")}
-            >
-              <Home size={15} strokeWidth={1.75} aria-hidden="true" />
-              Trang chủ
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={infoTab === "about"}
-              className={infoTab === "about" ? "active" : ""}
-              onClick={() => setInfoTab("about")}
-            >
-              <Info size={15} strokeWidth={1.75} aria-hidden="true" />
-              Giới thiệu
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={infoTab === "guide"}
-              className={infoTab === "guide" ? "active" : ""}
-              onClick={() => setInfoTab("guide")}
-            >
-              <BookOpen size={15} strokeWidth={1.75} aria-hidden="true" />
-              Hướng dẫn
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div className="login-body">
-        <div className="login-grid">
-          <section className="login-showcase" aria-hidden={infoTab === "home"}>
-            <p className="welcome-eyebrow">Chào mừng đến với</p>
-            <span className="welcome-bar" aria-hidden="true" />
-            <h2 className="welcome-title">
-              Hệ thống Quản lý &amp; Đăng ký Lao động Sinh viên Số
-            </h2>
-            <p className="welcome-desc">
-              {infoTab === "about"
-                ? "Hệ thống DEMO phục vụ môn Công nghệ Web: quản lý danh sách sinh viên, mở đợt lao động, đăng ký chống trùng lịch, điểm danh, công nhận giờ và tích hợp Trợ lý AI."
-                : infoTab === "guide"
-                  ? "Đăng nhập bằng tài khoản sinh viên hoặc quản trị viên được cấp qua lệnh seed. Sinh viên có thể tra cứu đợt đang mở, đăng ký tham gia và hỏi đáp quy trình với Trợ lý AI."
-                  : "Nền tảng số hỗ trợ sinh viên đăng ký, tham gia và quản lý các hoạt động lao động, công tác phục vụ cộng đồng trong nhà trường một cách nhanh chóng, minh bạch và hiệu quả."}
-            </p>
-            <div className="showcase-lower">
-              <ul className="showcase-features">
-                <li>
-                  <span className="showcase-icon">
-                    <CalendarDays size={18} strokeWidth={1.75} />
-                  </span>
-                  <span>Đăng ký lao động trực tuyến</span>
-                </li>
-                <li>
-                  <span className="showcase-icon">
-                    <ClipboardCheck size={18} strokeWidth={1.75} />
-                  </span>
-                  <span>Quản lý nhiệm vụ và tiến độ</span>
-                </li>
-                <li>
-                  <span className="showcase-icon">
-                    <BarChart3 size={18} strokeWidth={1.75} />
-                  </span>
-                  <span>Theo dõi công lao động minh bạch</span>
-                </li>
-                <li>
-                  <span className="showcase-icon">
-                    <Bell size={18} strokeWidth={1.75} />
-                  </span>
-                  <span>Hỏi đáp &amp; cập nhật kịp thời</span>
-                </li>
-              </ul>
-              <div className="showcase-art-wrap">
-                <Image
-                  src="/login-hero.jpg"
-                  alt=""
-                  width={640}
-                  height={360}
-                  priority
-                  className="login-art"
-                />
-              </div>
-            </div>
-          </section>
-
-          <div className="login-card-col">
-            <form className="card login-card" onSubmit={submit}>
-              <div className="login-crest" aria-hidden="true">
-                <svg
-                  width="64"
-                  height="64"
-                  viewBox="0 0 64 64"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M15 30C12 37 14 46 21 52"
-                    stroke="#10b981"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M49 30C52 37 50 46 43 52"
-                    stroke="#10b981"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M32 8L48 14V31C48 42.5 41.2 51.2 32 55C22.8 51.2 16 42.5 16 31V14L32 8Z"
-                    fill="#1d63c6"
-                    stroke="#0f2952"
-                    strokeWidth="2"
-                  />
-                  <path
-                    d="M32 19L42 23.5L32 28L22 23.5L32 19Z"
-                    fill="#ffffff"
-                  />
-                  <circle cx="32" cy="34" r="4" fill="#ffffff" />
-                  <path
-                    d="M24 44.5C25.5 40.8 28.4 39 32 39C35.6 39 38.5 40.8 40 44.5"
-                    stroke="#ffffff"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </div>
-              <div className="login-head">
-                <h1>Đăng nhập hệ thống</h1>
-                <p>Hệ thống Quản lý &amp; Đăng ký Lao động Sinh viên Số</p>
-              </div>
-              <div className="field">
-                <label htmlFor="login-username">Tên đăng nhập</label>
-                <div className="input-icon">
-                  <User size={16} strokeWidth={1.75} aria-hidden="true" />
-                  <input
-                    id="login-username"
-                    name="username"
-                    required
-                    placeholder="Nhập tên đăng nhập"
-                    autoComplete="username"
-                    maxLength={100}
-                  />
-                </div>
-              </div>
-              <div className="field">
-                <label htmlFor="login-password">Mật khẩu</label>
-                <div className="input-icon has-action">
-                  <Lock size={16} strokeWidth={1.75} aria-hidden="true" />
-                  <input
-                    id="login-password"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    required
-                    placeholder="Nhập mật khẩu"
-                    autoComplete="current-password"
-                    maxLength={256}
-                  />
-                  <button
-                    type="button"
-                    className="pwd-toggle"
-                    aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                    onClick={() => setShowPassword((v) => !v)}
-                  >
-                    {showPassword ? (
-                      <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" />
-                    ) : (
-                      <Eye size={16} strokeWidth={1.75} aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-              </div>
-              {error && (
-                <p role="alert" className="error">
-                  {error}
-                </p>
-              )}
-              <Button disabled={busy}>
-                {!busy && (
-                  <LogIn size={16} strokeWidth={2} aria-hidden="true" />
-                )}
-                {busy ? "Đang đăng nhập…" : "Đăng nhập"}
-              </Button>
-              <div className="login-card-foot">
-                <span className="badge">HỆ THỐNG DEMO</span>
-                <small>
-                  Dành cho Sinh viên và Quản trị viên · Tài khoản mẫu được tạo
-                  bằng lệnh seed của dự án.
-                </small>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
-
-      <footer className="login-footer">
-        <div className="login-footer-inner">
-          <div className="login-footer-left">
-            <GraduationCap size={16} strokeWidth={2} aria-hidden="true" />
-            <strong>Hệ thống Quản lý &amp; Đăng ký Lao động Sinh viên Số</strong>
-            <span className="login-nav-divider" aria-hidden="true" />
-            <span>Hỗ trợ công tác quản lý lao động sinh viên trong nhà trường</span>
-          </div>
-          <small>Phiên bản DEMO · Môn Công nghệ Web</small>
-        </div>
-      </footer>
     </div>
   );
 }
@@ -521,17 +266,21 @@ function Pagination({
 function ActivityCard({
   activity,
   base,
+  showAvailability,
 }: {
   activity: Activity;
   base: string;
+  showAvailability: boolean;
 }) {
+  const block = showAvailability && activity.status === "Open" ? activity.registrationBlockCode : null;
+  const status = block ? labels[block] : labels[activity.status];
   return (
     <article className="card activity-card">
       <div className="activity-head">
-        <span className={"badge status-" + activity.status.toLowerCase()}>
-          {labels[activity.status]}
+        <span className={"badge status-" + (block ? "closed" : activity.status.toLowerCase())}>
+          {status}
         </span>
-        <span className="hours-chip">{activity.creditHours} giờ</span>
+        <span className="hours-chip">{laborCreditLabel(activity.creditSessions, activity.creditHours)}</span>
       </div>
       <h2>
         <Link href={base + "/" + activity.id}>{activity.title}</Link>
@@ -599,35 +348,37 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
   );
   return (
     <>
-      <div className="top">
-        <div>
-          <h1>Đợt lao động</h1>
-          <p>Tra cứu lịch, địa điểm và số chỗ hiện tại.</p>
-        </div>
-        {admin && (
+      <PageHeading
+        title="Đợt lao động"
+        description={admin ? "Quản lý lịch, sức chứa và trạng thái các đợt lao động." : "Tra cứu lịch, địa điểm và số chỗ hiện tại."}
+        icon={Briefcase}
+        actions={admin && (
           <Link className="btn primary" href="/admin/activities/new">
+            <Plus size={16} aria-hidden="true" />
             Tạo đợt
           </Link>
         )}
-      </div>
+      />
       <div className="filter-card">
         <form
-          className="filter"
-          style={{ marginBottom: 0 }}
+          className="filter activity-filter"
           onSubmit={(e) => {
             e.preventDefault();
             setQuery(search);
             setPage(1);
           }}
         >
-          <input
-            aria-label="Tìm tên đợt"
-            placeholder="Tìm tên đợt lao động"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <div className="input-icon activity-search">
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Tìm tên đợt"
+              placeholder="Tìm tên đợt lao động"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
           <select
-            style={{ width: "auto" }}
             aria-label="Trạng thái"
             value={status}
             onChange={(e) => {
@@ -654,12 +405,13 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
           <ActivityCard
             key={x.id}
             activity={x}
+            showAvailability={!admin}
             base={admin ? "/admin/activities" : "/student/activities"}
           />
         ))}
       </div>
-      {data && !data.items.length && <p>Chưa có đợt phù hợp.</p>}
-      {data && (
+      {data && !data.items.length && <EmptyState icon={Search}>Chưa có đợt phù hợp.</EmptyState>}
+      {data && (page > 1 || data.hasMore) && (
         <Pagination page={page} hasMore={data.hasMore} onChange={setPage} />
       )}
     </>
@@ -672,10 +424,12 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
   const [message, setMessage] = useState(""),
     [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
-  async function action(name: string) {
+  async function action(name: string, creditSessions?: number) {
     if (
       !window.confirm(
-        name === "registrations"
+        creditSessions !== undefined
+          ? `Áp dụng ${creditSessions} buổi cho toàn bộ kết quả đã duyệt của đợt này?`
+          : name === "registrations"
           ? "Xác nhận đăng ký đợt lao động này?"
           : "Xác nhận thay đổi trạng thái đợt?",
       )
@@ -685,7 +439,9 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
     setFailure("");
     setMessage("");
     try {
-      await api(base + "/" + id + "/" + name, session, "POST");
+      await api(base + "/" + id + "/" + name, session,
+        creditSessions === undefined ? "POST" : "PUT",
+        creditSessions === undefined ? undefined : { creditSessions });
       setMessage("Đã lưu thành công.");
       reload();
     } catch (error) {
@@ -696,107 +452,119 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
   }
   return (
     <>
+      <BackLink href={admin ? "/admin/activities" : "/student/activities"}>
+        Về danh sách đợt lao động
+      </BackLink>
       <Feedback error={error} loading={!data} />
       {data && (
         <>
-          <span
-            className={"badge status-" + data.status.toLowerCase()}
-            style={{ marginBottom: "10px" }}
-          >
-            {labels[data.status]}
-          </span>
-          <h1 style={{ marginBottom: "16px" }}>{data.title}</h1>
-          <div className="card">
-            <p className="message">{data.description}</p>
-            <div className="detail-grid">
-              <div className="detail-item">
-                <small>Địa điểm</small>
-                <strong>{data.location}</strong>
+          <PageHeading title={data.title} icon={Briefcase} actions={
+            <span className={"badge status-" + data.status.toLowerCase()}>{labels[data.status]}</span>
+          } />
+          <div className="activity-detail-layout">
+            <section className="card activity-detail-body">
+              <h2>Thông tin đợt lao động</h2>
+              <p className="message">{data.description}</p>
+              <div className="detail-grid">
+                <div className="detail-item">
+                  <span><MapPin size={16} aria-hidden="true" /> Địa điểm</span>
+                  <strong>{data.location}</strong>
+                </div>
+                <div className="detail-item">
+                  <span><CalendarDays size={16} aria-hidden="true" /> Bắt đầu</span>
+                  <strong>{time(data.startAt)}</strong>
+                </div>
+                <div className="detail-item">
+                  <span><Clock size={16} aria-hidden="true" /> Kết thúc</span>
+                  <strong>{time(data.endAt)}</strong>
+                </div>
               </div>
-              <div className="detail-item">
-                <small>Bắt đầu</small>
-                <strong>{time(data.startAt)}</strong>
+            </section>
+            <section className="card activity-detail-aside">
+              <h2>Thông tin đăng ký</h2>
+              <div className="detail-metrics">
+                <div><strong>{laborCreditLabel(data.creditSessions, data.creditHours)}</strong><small>Mức công nhận của đợt</small></div>
+                <div><strong>{data.remainingSlots} / {data.capacity}</strong><small>Chỗ còn lại</small></div>
               </div>
-              <div className="detail-item">
-                <small>Kết thúc</small>
-                <strong>{time(data.endAt)}</strong>
-              </div>
-              <div className="detail-item">
-                <small>Giờ công nhận & chỗ</small>
-                <strong>
-                  {data.creditHours} giờ · {data.remainingSlots} / {data.capacity} chỗ còn lại
-                </strong>
-                <small>{data.registeredCount} đã đăng ký</small>
-              </div>
-            </div>
-            <div className="row">
-              {admin ? (
-                <>
-                  <Link
-                    className="btn"
-                    href={"/admin/activities/" + id + "/edit"}
-                  >
-                    Sửa thông tin
-                  </Link>
-                  <Link
-                    className="btn"
-                    href={"/admin/activities/" + id + "/registrations"}
-                  >
-                    Điểm danh & kết quả
-                  </Link>
-                  {data.status === "Draft" || data.status === "Closed" ? (
-                    <Button disabled={busy} onClick={() => action("open")}>
-                      Mở đăng ký
-                    </Button>
-                  ) : null}
-                  {data.status === "Open" && (
-                    <Button disabled={busy} onClick={() => action("close")}>
-                      Đóng đăng ký
-                    </Button>
-                  )}
-                  {data.status === "Closed" && (
-                    <Button disabled={busy} onClick={() => action("complete")}>
-                      Hoàn tất đợt
-                    </Button>
-                  )}
-                </>
-              ) : (
-                <Button
-                  disabled={busy || !!data.registrationBlockCode}
-                  onClick={() => action("registrations")}
-                >
-                  {data.registrationBlockCode
-                    ? labels[data.registrationBlockCode]
-                    : "Đăng ký tham gia"}
-                </Button>
+              <p className="detail-registration-count">{data.registeredCount} đã đăng ký</p>
+              {admin && data.creditHours !== null && data.creditSessions !== null && (
+                <p><small>Số giờ gốc đã lưu của đợt: {data.creditHours} giờ.</small></p>
               )}
-            </div>
-            {failure && (
-              <p role="alert" className="error">
-                {failure}
-              </p>
-            )}
-            {message && (
-              <p role="status" className="success">
-                {message}
-              </p>
-            )}
+              {admin && data.creditSessions === null && data.creditHours !== null && (
+                <form className="legacy-session-form" onSubmit={event => {
+                  event.preventDefault();
+                  const sessions = Number(new FormData(event.currentTarget).get("creditSessions"));
+                  void action("session-credit", sessions);
+                }}>
+                  <div className="field">
+                    <label htmlFor="legacy-credit-sessions">Số buổi công nhận của đợt cũ</label>
+                    <input id="legacy-credit-sessions" name="creditSessions" type="number"
+                      required min={1} max={2147483647} step={1} disabled={busy}
+                      aria-describedby="legacy-credit-hint" />
+                    <small id="legacy-credit-hint">Mức này áp dụng cả cho kết quả đã duyệt của đợt.</small>
+                  </div>
+                  <Button disabled={busy}>Cài số buổi</Button>
+                </form>
+              )}
+              <div className="row detail-actions">
+                {admin ? (
+                  <>
+                    <Link
+                      className="btn primary"
+                      href={"/admin/activities/" + id + "/registrations"}
+                    >
+                      Điểm danh & kết quả
+                    </Link>
+                    <Link
+                      className="btn"
+                      href={"/admin/activities/" + id + "/edit"}
+                    >
+                      Sửa thông tin
+                    </Link>
+                    {data.status === "Draft" || data.status === "Closed" ? (
+                      <Button variant="outline" disabled={busy} onClick={() => action("open")}>
+                        Mở đăng ký
+                      </Button>
+                    ) : null}
+                    {data.status === "Open" && (
+                      <Button variant="outline" disabled={busy} onClick={() => action("close")}>
+                        Đóng đăng ký
+                      </Button>
+                    )}
+                    {data.status === "Closed" && (
+                      <Button variant="outline" disabled={busy} onClick={() => action("complete")}>
+                        Hoàn tất đợt
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <Button
+                    disabled={busy || !!data.registrationBlockCode}
+                    onClick={() => action("registrations")}
+                  >
+                    {data.registrationBlockCode
+                      ? labels[data.registrationBlockCode]
+                      : "Đăng ký tham gia"}
+                  </Button>
+                )}
+              </div>
+              {failure && (
+                <p role="alert" className="error">
+                  {failure}
+                </p>
+              )}
+              {message && (
+                <p role="status" className="success">
+                  {message}
+                </p>
+              )}
+            </section>
           </div>
         </>
       )}
     </>
   );
 }
-type DashboardData = {
-  totalRecognizedHours: number;
-  completedCount: number;
-  registrationCount: number;
-  upcomingCount: number;
-  studentCount: number;
-  activityCount: number;
-  upcoming: History[];
-  recentActivities: Activity[];
-};
 function dateParts(value: string) {
   const parts = new Intl.DateTimeFormat("vi-VN", {
     day: "2-digit",
@@ -810,18 +578,19 @@ function dateParts(value: string) {
 }
 function Dashboard({ session }: { session: Session }) {
   const admin = session.account.role === "Admin";
-  const { data, error } = useData<DashboardData>(
-    admin ? "admin/dashboard" : "students/me/dashboard",
-    session,
-  );
+  const adminResponse = useData<AdminDashboard>(admin ? "admin/dashboard" : null, session);
+  const studentResponse = useData<StudentDashboard>(admin ? null : "students/me/dashboard", session);
+  const adminData = adminResponse.data;
+  const studentData = studentResponse.data;
+  const { data, error } = admin ? adminResponse : studentResponse;
   const completionRate =
     data && data.registrationCount > 0
       ? Math.round((data.completedCount / data.registrationCount) * 100)
       : 0;
   const metrics: [string, number | undefined, LucideIcon, string][] = admin
     ? [
-      ["Sinh viên", data?.studentCount, Users, "Hồ sơ đang quản lý"],
-      ["Đợt lao động", data?.activityCount, Briefcase, "Tổng số đợt đã tạo"],
+      ["Sinh viên", adminData?.studentCount, Users, "Hồ sơ đang quản lý"],
+      ["Đợt lao động", adminData?.activityCount, Briefcase, "Tổng số đợt đã tạo"],
       ["Lượt đăng ký", data?.registrationCount, FileText, "Tổng lượt tham gia"],
       [
         "Lượt hoàn thành",
@@ -833,39 +602,44 @@ function Dashboard({ session }: { session: Session }) {
       ],
     ]
     : [
-      ["Giờ đã công nhận", data?.totalRecognizedHours, Clock, "Tổng giờ hợp lệ"],
+      ["Buổi đã công nhận", studentData?.totalRecognizedSessions, Clock,
+        studentData?.totalRecognizedHours ? `${studentData.totalRecognizedHours} giờ cũ chờ cài số buổi` : "Tổng số buổi hợp lệ"],
       ["Đợt đã đăng ký", data?.registrationCount, FileText, "Tổng số đợt tham gia"],
       ["Đã hoàn thành", data?.completedCount, CheckCircle2, "Đã xác nhận kết quả"],
-      ["Sắp tham gia", data?.upcomingCount, CalendarDays, "Lịch trong thời gian tới"],
+      ["Sắp tham gia", studentData?.upcomingCount, CalendarDays, "Lịch trong thời gian tới"],
     ];
-  const recentStatuses = ["Open", "Draft", "Closed", "Completed"].map((s) => ({
+  const recentStatuses = adminData ? ["Open", "Draft", "Closed", "Completed"].map((s) => ({
     code: s,
     label: labels[s],
-    count: data?.recentActivities.filter((a) => a.status === s).length ?? 0,
-  }));
+    count: adminData.recentActivities.filter((a) => a.status === s).length,
+  })) : [];
   return (
     <>
-      <div className="top">
-        <div>
-          <h1>Tổng quan</h1>
-          <p>
-            {admin
-              ? "Quản lý các đợt lao động và theo dõi kết quả."
-              : "Theo dõi lịch tham gia và số giờ đã được công nhận."}
-          </p>
-        </div>
-        {admin ? (
-          <div className="row">
-            <Link className="btn" href="/admin/students/new">
-              <UserPlus size={15} strokeWidth={1.75} aria-hidden="true" />
-              Thêm sinh viên
-            </Link>
-            <Link className="btn primary" href="/admin/activities/new">
-              <Plus size={15} strokeWidth={2} aria-hidden="true" />
-              Tạo đợt
-            </Link>
+      {admin ? (
+        <PageHeading
+          className="dashboard-heading-admin"
+          title="Tổng quan"
+          icon={LayoutDashboard}
+          description="Quản lý các đợt lao động và theo dõi kết quả."
+          actions={
+            <>
+              <Link className="btn" href="/admin/students/new">
+                <UserPlus size={15} strokeWidth={1.75} aria-hidden="true" />
+                Thêm sinh viên
+              </Link>
+              <Link className="btn primary" href="/admin/activities/new">
+                <Plus size={15} strokeWidth={2} aria-hidden="true" />
+                Tạo đợt
+              </Link>
+            </>
+          }
+        />
+      ) : (
+        <div className="top dashboard-heading-student">
+          <div>
+            <h1>Tổng quan</h1>
+            <p>Theo dõi lịch tham gia và số buổi đã được công nhận.</p>
           </div>
-        ) : (
           <div className="row">
             <Link className="btn" href="/student/chat">
               <MessageSquare size={15} strokeWidth={1.75} aria-hidden="true" />
@@ -876,33 +650,11 @@ function Dashboard({ session }: { session: Session }) {
               Tìm đợt lao động
             </Link>
           </div>
-        )}
-      </div>
+        </div>
+      )}
       <Feedback error={error} loading={!data} />
       {data && (
         <>
-          {!admin && (
-            <div className="dash-banner">
-              <div>
-                <strong>Xin chào, {session.account.username}</strong>
-                <p>
-                  Bạn đã tích lũy{" "}
-                  <span className="banner-highlight">
-                    {data.totalRecognizedHours} giờ
-                  </span>{" "}
-                  công nhận và hiện có{" "}
-                  <span className="banner-highlight">
-                    {data.upcomingCount} đợt
-                  </span>{" "}
-                  sắp tham gia.
-                </p>
-              </div>
-              <Link className="btn sm" href="/student/recommendations">
-                <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
-                Gợi ý đợt phù hợp
-              </Link>
-            </div>
-          )}
           <div className="stats">
             {metrics.map(([label, value, Icon, note], idx) => (
               <div className={"card stat stat-tone-" + (idx + 1)} key={label}>
@@ -917,6 +669,16 @@ function Dashboard({ session }: { session: Session }) {
               </div>
             ))}
           </div>
+          {studentData && (
+            <Link className="dash-banner" href="/student/recommendations">
+              <span className="dash-banner-icon"><Sparkles size={21} aria-hidden="true" /></span>
+              <span>
+                <strong>Gợi ý đợt phù hợp</strong>
+                <span className="dash-banner-description">Tìm hoạt động theo thời gian rảnh của bạn.</span>
+              </span>
+              <ArrowRight className="dash-banner-arrow" size={20} aria-hidden="true" />
+            </Link>
+          )}
           {admin ? (
             <div className="dash-grid">
               <div className="dash-main">
@@ -928,9 +690,9 @@ function Dashboard({ session }: { session: Session }) {
                       <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
                     </Link>
                   </div>
-                  {data.recentActivities.length ? (
+                  {adminData?.recentActivities.length ? (
                     <ul className="recent-list">
-                      {data.recentActivities.map((x) => {
+                      {adminData.recentActivities.map((x) => {
                         const pct = Math.min(
                           100,
                           Math.max(
@@ -955,7 +717,7 @@ function Dashboard({ session }: { session: Session }) {
                                   {labels[x.status]}
                                 </span>
                                 <span className="hours-chip">
-                                  {x.creditHours} giờ
+                                  {laborCreditLabel(x.creditSessions, x.creditHours)}
                                 </span>
                               </div>
                               <div className="recent-meta">
@@ -1018,6 +780,7 @@ function Dashboard({ session }: { session: Session }) {
                   <div className="meter" aria-hidden="true">
                     <span style={{ width: completionRate + "%" }} />
                   </div>
+                  <p className="stat-sub">Trạng thái các đợt được tạo gần đây</p>
                   <div className="status-breakdown">
                     {recentStatuses.map((item) => (
                       <div className="breakdown-item" key={item.code}>
@@ -1103,9 +866,9 @@ function Dashboard({ session }: { session: Session }) {
                       <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
                     </Link>
                   </div>
-                  {data.upcoming.length ? (
+                  {studentData?.upcoming.length ? (
                     <ul className="upcoming-list">
-                      {data.upcoming.map((x) => {
+                      {studentData.upcoming.map((x) => {
                         const d = dateParts(x.startAt);
                         return (
                           <li className="upcoming-item" key={x.id}>
@@ -1169,7 +932,7 @@ function Dashboard({ session }: { session: Session }) {
                     <span style={{ width: completionRate + "%" }} />
                   </div>
                   <small className="stat-sub">
-                    Tổng cộng {data.totalRecognizedHours} giờ đã được công nhận.
+                    Tổng cộng {studentData?.totalRecognizedSessions} buổi đã được công nhận.
                   </small>
                 </section>
                 <section className="card">
@@ -1178,23 +941,16 @@ function Dashboard({ session }: { session: Session }) {
                   </div>
                   <ul className="quick-links">
                     <li>
-                      <Link href="/student/activities">
-                        <Briefcase size={16} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Xem đợt đang mở</span>
+                      <Link href="/student/registrations">
+                        <ClipboardList size={16} strokeWidth={1.75} aria-hidden="true" />
+                        <span>Xem lịch sử lao động</span>
                         <ChevronRight size={15} className="quick-arrow" aria-hidden="true" />
                       </Link>
                     </li>
                     <li>
-                      <Link href="/student/recommendations">
-                        <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Gợi ý đợt phù hợp</span>
-                        <ChevronRight size={15} className="quick-arrow" aria-hidden="true" />
-                      </Link>
-                    </li>
-                    <li>
-                      <Link href="/student/chat">
-                        <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Hỏi đáp với Trợ lý AI</span>
+                      <Link href="/student/profile">
+                        <UserRound size={16} strokeWidth={1.75} aria-hidden="true" />
+                        <span>Xem hồ sơ sinh viên</span>
                         <ChevronRight size={15} className="quick-arrow" aria-hidden="true" />
                       </Link>
                     </li>
@@ -1212,23 +968,36 @@ function Profile({ session }: { session: Session }) {
   const { data, error } = useData<Student>("students/me", session);
   return (
     <>
-      <h1>Hồ sơ sinh viên</h1>
+      <PageHeading title="Hồ sơ sinh viên" icon={UserRound} />
       <Feedback error={error} loading={!data} />
       {data && (
-        <div className="card profile">
-          <span className="avatar large" aria-hidden="true">
-            {data.fullName.slice(0, 1).toUpperCase()}
-          </span>
-          <div>
-            <h2>{data.fullName}</h2>
-            <p>{data.studentCode}</p>
-            <p>
-              Lớp {data.className} · Khoa {data.faculty}
-            </p>
+        <div className="profile-layout">
+          <section className="card profile-card">
+            <div className="profile">
+              <span className="avatar large" aria-hidden="true">
+                {data.fullName.slice(0, 1).toUpperCase()}
+              </span>
+              <div>
+                <h2>{data.fullName}</h2>
+                <span className="code-chip">{data.studentCode}</span>
+              </div>
+            </div>
+            <dl className="profile-details">
+              <div><dt>Lớp</dt><dd>{data.className}</dd></div>
+              <div><dt>Khoa</dt><dd>{data.faculty}</dd></div>
+            </dl>
+          </section>
+          <section className="card profile-hours">
+            <Clock size={23} aria-hidden="true" />
+            <h2>Kết quả lao động</h2>
             <strong className="hours">
-              {data.totalRecognizedHours} giờ đã công nhận
+              {data.totalRecognizedSessions} buổi đã công nhận
             </strong>
-          </div>
+            {data.totalRecognizedHours > 0 && <small>{data.totalRecognizedHours} giờ cũ chờ cài số buổi</small>}
+            <Link href="/student/registrations" className="panel-link">
+              Xem lịch sử lao động <ChevronRight size={15} aria-hidden="true" />
+            </Link>
+          </section>
         </div>
       )}
     </>
@@ -1242,66 +1011,67 @@ function Students({ session }: { session: Session }) {
   );
   return (
     <>
-      <div className="top">
-        <div>
-          <h1>Sinh viên</h1>
-          <p>Danh sách hồ sơ sinh viên và tổng giờ lao động đã công nhận.</p>
-        </div>
-        <Link className="btn primary" href="/admin/students/new">
-          <UserPlus size={15} strokeWidth={1.75} aria-hidden="true" />
-          Thêm sinh viên
-        </Link>
-      </div>
+      <PageHeading title="Sinh viên" icon={Users}
+        description="Danh sách hồ sơ sinh viên và số buổi lao động đã công nhận."
+        actions={
+          <Link className="btn primary" href="/admin/students/new">
+            <UserPlus size={15} strokeWidth={1.75} aria-hidden="true" />
+            Thêm sinh viên
+          </Link>
+        }
+      />
       <Feedback error={error} loading={!data} />
-      <div className="card scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Mã sinh viên</th>
-              <th>Họ tên</th>
-              <th>Lớp / khoa</th>
-              <th>Giờ</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {data?.items.map((x) => (
-              <tr key={x.id}>
-                <td>
-                  <span className="code-chip">{x.studentCode}</span>
-                </td>
-                <td>
-                  <span className="cell-user">
-                    <span className="avatar sm" aria-hidden="true">
-                      {x.fullName.slice(0, 1).toUpperCase()}
-                    </span>
-                    <span className="cell-title">{x.fullName}</span>
-                  </span>
-                </td>
-                <td>
-                  <span className="cell-title">{x.className}</span>
-                  <div className="cell-sub">{x.faculty}</div>
-                </td>
-                <td>
-                  <span className="hours-chip accent">
-                    {x.totalRecognizedHours} giờ
-                  </span>
-                </td>
-                <td style={{ textAlign: "right" }}>
-                  <Link
-                    className="btn sm"
-                    href={"/admin/students/" + x.id + "/edit"}
-                  >
-                    Sửa
-                  </Link>
-                </td>
+      {data && data.items.length === 0 && <EmptyState icon={Users}>Chưa có sinh viên.</EmptyState>}
+      {data && data.items.length > 0 && (
+        <div className="card scroll record-list">
+          <table aria-label="Danh sách sinh viên" role="table">
+            <thead>
+              <tr>
+                <th>Mã sinh viên</th>
+                <th>Họ tên</th>
+                <th>Lớp / khoa</th>
+                <th>Số buổi</th>
+                <th>Thao tác</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {data && !data.items.length && <p>Chưa có sinh viên.</p>}
-      </div>
-      {data && (
+            </thead>
+            <tbody role="rowgroup">
+              {data.items.map((x) => (
+                <tr key={x.id} role="row">
+                  <td role="cell" data-label="Mã sinh viên">
+                    <span className="code-chip">{x.studentCode}</span>
+                  </td>
+                  <td role="cell" className="record-title">
+                    <span className="cell-user">
+                      <span className="avatar sm" aria-hidden="true">
+                        {x.fullName.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className="cell-title">{x.fullName}</span>
+                    </span>
+                  </td>
+                  <td role="cell" data-label="Lớp / khoa">
+                    <span className="cell-title">{x.className}</span>
+                    <div className="cell-sub">{x.faculty}</div>
+                  </td>
+                  <td role="cell" data-label="Số buổi công nhận">
+                    <span className="hours-chip accent">
+                      {x.totalRecognizedSessions} buổi
+                    </span>
+                  </td>
+                  <td role="cell" className="record-actions">
+                    <Link
+                      className="btn sm"
+                      href={"/admin/students/" + x.id + "/edit"}
+                    >
+                      Sửa
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {data && (page > 1 || data.hasMore) && (
         <Pagination page={page} hasMore={data.hasMore} onChange={setPage} />
       )}
     </>
@@ -1327,7 +1097,7 @@ function Registrations({
       !window.confirm(
         status
           ? "Lưu trạng thái điểm danh này?"
-          : "Xác nhận công nhận đúng số giờ đã công bố?",
+          : "Xác nhận hoàn thành và công nhận theo mức của đợt?",
       )
     )
       return;
@@ -1350,149 +1120,145 @@ function Registrations({
   return (
     <>
       {activityId && (
-        <Link className="back-link" href={"/admin/activities/" + activityId}>
-          <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
-          Quay lại chi tiết đợt
-        </Link>
+        <BackLink href={"/admin/activities/" + activityId}>Về chi tiết đợt lao động</BackLink>
       )}
-      <div className="top">
-        <div>
-          <h1>{activityId ? "Điểm danh & kết quả" : "Lao động của tôi"}</h1>
-          <p>
-            {activityId
-              ? "Ghi nhận điểm danh và công nhận giờ lao động cho sinh viên tham gia."
-              : "Theo dõi các đợt đã đăng ký, trạng thái điểm danh và số giờ được công nhận."}
-          </p>
-        </div>
-        {!activityId && (
+      <PageHeading
+        title={activityId ? "Điểm danh & kết quả" : "Lao động của tôi"}
+        description={activityId
+          ? "Ghi nhận điểm danh và công nhận kết quả lao động cho sinh viên tham gia."
+          : "Theo dõi các đợt đã đăng ký, trạng thái điểm danh và số buổi được công nhận."}
+        icon={ClipboardList}
+        actions={!activityId && (
           <Link className="btn primary" href="/student/activities">
             <Briefcase size={15} strokeWidth={1.75} aria-hidden="true" />
             Tìm đợt lao động
           </Link>
         )}
-      </div>
+      />
       <Feedback error={error} loading={!data} />
       {failure && <p className="error" role="alert">{failure}</p>}
-      <div className="card scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>{activityId ? "Sinh viên" : "Đợt lao động"}</th>
-              <th>Đăng ký lúc</th>
-              <th>Trạng thái</th>
-              <th>Điểm danh</th>
-              <th>Giờ công nhận</th>
-              {activityId && <th>Thao tác</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {data?.items.map((x) => (
-              <tr key={x.id}>
-                <td>
-                  {activityId ? (
-                    <>
-                      <span className="cell-title">{x.fullName}</span>
-                      <div className="cell-sub">
-                        {x.studentCode} · {x.className}
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <Link
-                        className="cell-title"
-                        href={"/student/activities/" + x.activityId}
-                      >
-                        {x.title}
-                      </Link>
-                      <div className="cell-meta">
-                        <span>
-                          <CalendarDays
-                            size={13}
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                          {time(x.startAt)}
-                        </span>
-                        <span>
-                          <MapPin
-                            size={13}
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                          {x.location}
-                        </span>
-                      </div>
-                    </>
-                  )}
-                </td>
-                <td className="num muted-cell">{time(x.registeredAt)}</td>
-                <td>
-                  <span
-                    className={"badge status-" + x.status.toLowerCase()}
-                  >
-                    {labels[x.status]}
-                  </span>
-                </td>
-                <td>
-                  {x.attendance ? (
-                    <span
-                      className={"badge status-" + x.attendance.toLowerCase()}
-                    >
-                      {labels[x.attendance]}
-                    </span>
-                  ) : (
-                    <span className="muted-cell">Chưa điểm danh</span>
-                  )}
-                </td>
-                <td>
-                  {x.recognizedHours !== null ? (
-                    <span className="hours-chip accent">
-                      {x.recognizedHours} giờ
-                    </span>
-                  ) : (
-                    <span className="muted-cell">Chưa công nhận</span>
-                  )}
-                </td>
-                {activityId && (
-                  <td>
-                    <div className="row">
-                      <Button
-                        variant="outline"
-                        className="sm"
-                        disabled={busy || x.status === "Completed"}
-                        onClick={() => update(x.id, "attendance", "Present")}
-                      >
-                        Có mặt
-                      </Button>
-                      <Button
-                        variant="outline"
-                        className="sm"
-                        disabled={busy || x.status === "Completed"}
-                        onClick={() => update(x.id, "attendance", "Absent")}
-                      >
-                        Vắng
-                      </Button>
-                      <Button
-                        className="sm"
-                        disabled={
-                          busy ||
-                          x.attendance !== "Present" ||
-                          x.status === "Completed"
-                        }
-                        onClick={() => update(x.id, "confirm")}
-                      >
-                        Công nhận giờ
-                      </Button>
-                    </div>
-                  </td>
-                )}
+      {data && data.items.length === 0 && <EmptyState icon={ClipboardList}>Chưa có đăng ký.</EmptyState>}
+      {data && data.items.length > 0 && (
+        <div className="card scroll record-list">
+          <table aria-label={activityId ? "Danh sách điểm danh" : "Lịch sử đăng ký"} role="table">
+            <thead>
+              <tr>
+                <th>{activityId ? "Sinh viên" : "Đợt lao động"}</th>
+                <th>Đăng ký lúc</th>
+                <th>Trạng thái</th>
+                <th>Điểm danh</th>
+                <th>Kết quả công nhận</th>
+                {activityId && <th>Thao tác</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {data && !data.items.length && <p>Chưa có đăng ký.</p>}
-      </div>
-      {data && (
+            </thead>
+            <tbody role="rowgroup">
+              {data.items.map((x) => (
+                <tr key={x.id} role="row">
+                  <td role="cell" className="record-title">
+                    {activityId ? (
+                      <>
+                        <span className="cell-title">{x.fullName}</span>
+                        <div className="cell-sub">
+                          {x.studentCode} · {x.className}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <Link
+                          className="cell-title"
+                          href={"/student/activities/" + x.activityId}
+                        >
+                          {x.title}
+                        </Link>
+                        <div className="cell-meta">
+                          <span>
+                            <CalendarDays
+                              size={13}
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            {time(x.startAt)}
+                          </span>
+                          <span>
+                            <MapPin
+                              size={13}
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            {x.location}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </td>
+                  <td role="cell" data-label="Đăng ký lúc" className="num muted-cell">{time(x.registeredAt)}</td>
+                  <td role="cell" data-label="Trạng thái">
+                    <span
+                      className={"badge status-" + x.status.toLowerCase()}
+                    >
+                      {labels[x.status]}
+                    </span>
+                  </td>
+                  <td role="cell" data-label="Điểm danh">
+                    {x.attendance ? (
+                      <span
+                        className={"badge status-" + x.attendance.toLowerCase()}
+                      >
+                        {labels[x.attendance]}
+                      </span>
+                    ) : (
+                      <span className="muted-cell">Chưa điểm danh</span>
+                    )}
+                  </td>
+                  <td role="cell" data-label="Kết quả công nhận">
+                    {x.recognizedSessions != null || x.recognizedHours != null ? (
+                      <span className="hours-chip accent">
+                        {laborCreditLabel(x.recognizedSessions, x.recognizedHours)}
+                      </span>
+                    ) : (
+                      <span className="muted-cell">Chưa công nhận</span>
+                    )}
+                  </td>
+                  {activityId && (
+                    <td role="cell" className="record-actions">
+                      <div className="row">
+                        <Button
+                          variant="outline"
+                          className="sm"
+                          disabled={busy || x.status === "Completed"}
+                          onClick={() => update(x.id, "attendance", "Present")}
+                        >
+                          Có mặt
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="sm"
+                          disabled={busy || x.status === "Completed"}
+                          onClick={() => update(x.id, "attendance", "Absent")}
+                        >
+                          Vắng
+                        </Button>
+                        <Button
+                          className="sm"
+                          disabled={
+                            busy ||
+                            x.attendance !== "Present" ||
+                            x.status === "Completed"
+                          }
+                          onClick={() => update(x.id, "confirm")}
+                        >
+                          Công nhận kết quả
+                        </Button>
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {data && (page > 1 || data.hasMore) && (
         <Pagination page={page} hasMore={data.hasMore} onChange={setPage} />
       )}
     </>
@@ -1509,13 +1275,14 @@ function Editor({
 }) {
   const creating = id === "new";
   const endpoint = "admin/" + kind + (creating ? "" : "/" + id);
-  const { data, error } = useData<Record<string, string | number>>(
+  const { data, error } = useData<Record<string, string | number | null>>(
     creating ? "auth/me" : endpoint,
     session,
   );
   const [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const legacyActivity = kind === "activities" && !creating && data?.creditSessions == null && data?.creditHours != null;
   const maximumLengths: Record<string, number> = {
     studentCode: 40, username: 100, initialPassword: 256, fullName: 150,
     className: 100, faculty: 120, title: 200, description: 4000, location: 300,
@@ -1531,10 +1298,11 @@ function Editor({
     description: "Mô tả ngắn gọn công việc, dụng cụ cần chuẩn bị và yêu cầu tham gia…",
     location: "vd. Sân trường khu A",
     capacity: "vd. 30",
-    creditHours: "vd. 4",
+    creditSessions: "vd. 2",
   };
   const hints: Record<string, string> = {
     initialPassword: "Mật khẩu ban đầu dài 12–256 ký tự.",
+    creditSessions: "Nhập số nguyên dương. Sinh viên nhận mức này sau khi được xác nhận hoàn thành.",
   };
   const router = useRouter();
   const sections: { title: string; note: string; fields: [string, string, boolean?][] }[] =
@@ -1580,7 +1348,7 @@ function Editor({
             ["startAt", "Bắt đầu"],
             ["endAt", "Kết thúc"],
             ["capacity", "Sức chứa"],
-            ["creditHours", "Giờ công nhận"],
+            ...(legacyActivity ? [] : [["creditSessions", "Số buổi công nhận"]] as [string, string][]),
           ],
         },
       ];
@@ -1595,7 +1363,7 @@ function Editor({
     try {
       if (kind === "activities") {
         values.capacity = Number(values.capacity);
-        values.creditHours = Number(values.creditHours);
+        if ("creditSessions" in values) values.creditSessions = Number(values.creditSessions);
         const start = new Date(String(values.startAt) + "+07:00");
         const end = new Date(String(values.endAt) + "+07:00");
         if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()))
@@ -1614,24 +1382,26 @@ function Editor({
   }
   return (
     <>
-      <Link className="back-link" href={"/admin/" + kind}>
-        <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
-        {kind === "students" ? "Quay lại danh sách sinh viên" : "Quay lại danh sách đợt lao động"}
-      </Link>
-      <h1>
-        {creating ? "Thêm mới" : "Cập nhật"}{" "}
-        {kind === "students" ? "sinh viên" : "đợt lao động"}
-      </h1>
-      <p>
-        {kind === "students"
+      <BackLink href={"/admin/" + kind}>
+        {kind === "students" ? "Về danh sách sinh viên" : "Về danh sách đợt lao động"}
+      </BackLink>
+      <PageHeading
+        title={(creating ? "Thêm mới " : "Cập nhật ") + (kind === "students" ? "sinh viên" : "đợt lao động")}
+        icon={kind === "students" ? UserRound : CalendarDays}
+        description={kind === "students"
           ? creating
             ? "Khởi tạo tài khoản đăng nhập và hồ sơ học vụ cho sinh viên mới."
             : "Cập nhật thông tin lớp, khoa hoặc họ tên sinh viên."
           : creating
-            ? "Thiết lập lịch, địa điểm, sức chứa và số giờ công nhận cho đợt mới."
+            ? "Thiết lập lịch, địa điểm, sức chứa và số buổi công nhận cho đợt mới."
             : "Điều chỉnh thông tin đợt lao động."}
-      </p>
+      />
       <Feedback error={error} loading={!data} />
+      {legacyActivity && (
+        <p className="note-box">Đợt đang lưu theo giờ. Cài số buổi tại{" "}
+          <Link href={"/" + endpoint}>trang chi tiết đợt</Link>.
+        </p>
+      )}
       {data && (
         <form className="card form-card" onSubmit={submit}>
           {sections.map((section) => (
@@ -1643,7 +1413,7 @@ function Editor({
               <div className="form-grid">
                 {section.fields.map(([name, label, full]) => {
                   const date = name.endsWith("At");
-                  const numeric = name === "capacity" || name === "creditHours";
+                  const numeric = name === "capacity" || name === "creditSessions";
                   let value = creating ? "" : String(data[name] ?? "");
                   if (date && value)
                     value = new Date(new Date(value).getTime() + 7 * 3600000)
@@ -1685,15 +1455,9 @@ function Editor({
                                   ? "password"
                                   : "text"
                           }
-                          min={name === "capacity" ? 1 : numeric ? 0.01 : undefined}
-                          max={date ? "2099-12-31T23:59" : undefined}
-                          step={
-                            name === "creditHours"
-                              ? "0.01"
-                              : numeric
-                                ? "1"
-                                : undefined
-                          }
+                          min={numeric ? 1 : undefined}
+                          max={date ? "2099-12-31T23:59" : numeric ? 2147483647 : undefined}
+                          step={numeric ? "1" : undefined}
                           minLength={name === "initialPassword" ? 12 : 1}
                           maxLength={maximumLengths[name]}
                           aria-invalid={Boolean(fieldErrors[name]?.length)}
@@ -1735,6 +1499,8 @@ function Editor({
   );
 }
 function ChatPanel({ session }: { session: Session }) {
+  const composerInput = useRef<HTMLInputElement>(null);
+  const thread = useRef<HTMLDivElement>(null);
   const [conversationPage, setConversationPage] = useState(1);
   const [historyPage, setHistoryPage] = useState(1);
   const { data: status, error: statusError } = useData<{ configured: boolean }>(
@@ -1749,16 +1515,25 @@ function ChatPanel({ session }: { session: Session }) {
     "ai/conversations?page=" + conversationPage,
     session,
   );
-  const [selected, setSelected] = useState(""),
+  const [conversationChoice, setConversationChoice] = useState<string | null>(null),
     [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
+  // The server orders conversations by last activity and scopes the list to this account.
+  const selected = conversationChoice ?? conversations?.items[0]?.id ?? "";
   const { data: history, error: historyError, reload: refresh } = useData<Page<Chat>>(
     selected
       ? "ai/conversations/" + selected + "/messages?page=" + historyPage
       : null,
     session,
   );
+  const newestMessageId = history?.items[0]?.messageId;
+  useEffect(() => {
+    if (newestMessageId && thread.current) {
+      thread.current.scrollTop = historyPage === 1 ? thread.current.scrollHeight : 0;
+    }
+  }, [historyPage, newestMessageId]);
+
   async function create() {
     try {
       const item = await api<{ id: string }>(
@@ -1766,7 +1541,7 @@ function ChatPanel({ session }: { session: Session }) {
         session,
         "POST",
       );
-      setSelected(item.id);
+      setConversationChoice(item.id);
       setConversationPage(1);
       setHistoryPage(1);
       reload();
@@ -1806,81 +1581,78 @@ function ChatPanel({ session }: { session: Session }) {
     }
   }
   const samplePrompts = [
-    "Có đợt lao động nào đang mở không?",
-    "Tôi đã tích lũy được bao nhiêu giờ công nhận?",
-    "Quy trình đăng ký và điểm danh lao động như thế nào?",
+    { label: "Đợt đang mở", question: "Có đợt lao động nào đang mở không?" },
+    {
+      label: "Buổi đã công nhận",
+      question: "Tôi đã được công nhận bao nhiêu buổi lao động?",
+    },
+    {
+      label: "Đăng ký và điểm danh",
+      question: "Quy trình đăng ký và điểm danh lao động như thế nào?",
+    },
   ];
   async function startWithPrompt(prompt: string) {
     setMessage(prompt);
-    if (!selected) await create();
+    if (selected) composerInput.current?.focus();
+    else await create();
   }
   return (
     <>
-      <div className="top">
-        <div>
-          <h1>Trợ lý AI</h1>
-          <p>Tra cứu đợt lao động, lịch cá nhân và quy trình DEMO.</p>
-        </div>
-        {status && (
-          <span
-            className={
-              "badge " + (status.configured ? "status-open" : "status-closed")
-            }
-          >
-            {status.configured ? "Sẵn sàng hỗ trợ" : "Chưa cấu hình"}
-          </span>
+      <PageHeading
+        title="Trợ lý AI"
+        icon={MessageSquare}
+        className="chat-heading"
+        description={status && !status.configured ? (
+            <>
+              Trợ lý AI chưa được cấu hình. Bạn vẫn có thể đăng ký ở trang{" "}
+              <Link href="/student/activities" className="underline">Đợt lao động</Link>.
+            </>
+          ) : "Tra cứu đợt lao động, lịch cá nhân và quy trình DEMO."}
+        actions={status?.configured && (
+          <span className="badge status-open">Sẵn sàng hỗ trợ</span>
         )}
-      </div>
+      />
       <Feedback error={error || statusError} loading={!status} />
-      {status && !status.configured && (
-        <p className="error">
-          Trợ lý AI chưa được cấu hình. Bạn vẫn có thể đăng ký ở trang Đợt lao
-          động.
-        </p>
-      )}
       <div className="card chat-shell">
         <div className="chat-head">
-          <div className="row">
-            <select
-              aria-label="Hội thoại"
-              style={{ width: "auto", minWidth: "210px" }}
-              value={selected}
-              disabled={busy}
-              onChange={(e) => {
-                setSelected(e.target.value);
-                setHistoryPage(1);
-              }}
-            >
-              <option value="">Chọn hội thoại</option>
-              {conversations?.items.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {time(x.createdAt)}
-                </option>
-              ))}
-            </select>
-            {conversations &&
-              (conversations.hasMore || conversationPage > 1) && (
-                <section
-                  aria-label="Phân trang hội thoại"
-                  className="chat-inline-page"
-                >
-                  <span className="sr-only">Danh sách hội thoại</span>
-                  <Pagination
-                    page={conversationPage}
-                    hasMore={conversations.hasMore}
-                    onChange={(page) => {
-                      setConversationPage(page);
-                      setSelected("");
-                      setHistoryPage(1);
-                    }}
-                  />
-                </section>
-              )}
-          </div>
+          <select
+            aria-label="Hội thoại"
+            value={selected}
+            disabled={busy}
+            onChange={(e) => {
+              setConversationChoice(e.target.value);
+              setHistoryPage(1);
+              setFailure("");
+            }}
+          >
+            <option value="">Chọn hội thoại</option>
+            {conversations?.items.map((x) => (
+              <option key={x.id} value={x.id}>
+                {time(x.createdAt)}
+              </option>
+            ))}
+          </select>
           <Button variant="outline" disabled={busy} onClick={create}>
             <Plus size={15} strokeWidth={2} aria-hidden="true" />
             Hội thoại mới
           </Button>
+          {conversations && (conversations.hasMore || conversationPage > 1) && (
+            <section
+              aria-label="Phân trang hội thoại"
+              className="chat-inline-page"
+            >
+              <Pagination
+                page={conversationPage}
+                hasMore={conversations.hasMore}
+                onChange={(page) => {
+                  setConversationPage(page);
+                  setConversationChoice("");
+                  setHistoryPage(1);
+                  setFailure("");
+                }}
+              />
+            </section>
+          )}
         </div>
 
         {failure && (
@@ -1891,63 +1663,31 @@ function ChatPanel({ session }: { session: Session }) {
           </div>
         )}
 
-        <div className="chat-thread">
-          {!selected ? (
+        <div
+          className="chat-thread"
+          ref={thread}
+          role="region"
+          aria-label="Tin nhắn hội thoại"
+          tabIndex={0}
+        >
+          {!conversations && !error && !selected ? (
+            <p role="status" className="status-line">Đang tải hội thoại đã lưu…</p>
+          ) : !selected ? (
             <div className="chat-empty">
               <span className="chat-empty-icon" aria-hidden="true">
                 <MessageSquare size={22} strokeWidth={1.75} />
               </span>
               <h2>Bắt đầu trò chuyện với Trợ lý AI</h2>
               <p>
-                Chọn một hội thoại cũ phía trên hoặc bấm một câu hỏi gợi ý bên
-                dưới để tạo hội thoại mới ngay.
+                Mở hội thoại đã lưu ở trên hoặc chọn một gợi ý bên dưới.
               </p>
-              <div className="prompt-chips">
-                {samplePrompts.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="prompt-chip"
-                    disabled={busy}
-                    onClick={() => startWithPrompt(prompt)}
-                  >
-                    <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
-                    <span>{prompt}</span>
-                  </button>
-                ))}
-              </div>
-              <Button disabled={busy} onClick={create}>
-                <Plus size={15} strokeWidth={2} aria-hidden="true" />
-                Tạo cuộc trò chuyện
-              </Button>
             </div>
           ) : (
             <>
               <Feedback error={historyError} loading={!history} />
               {history && history.items.length === 0 && (
                 <div className="chat-empty compact">
-                  <p>
-                    Hội thoại đã sẵn sàng. Nhập câu hỏi bên dưới hoặc chọn một
-                    gợi ý nhanh:
-                  </p>
-                  <div className="prompt-chips">
-                    {samplePrompts.map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        className="prompt-chip"
-                        disabled={busy}
-                        onClick={() => setMessage(prompt)}
-                      >
-                        <Sparkles
-                          size={14}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>{prompt}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <p>Nhập câu hỏi hoặc chọn một gợi ý bên dưới.</p>
                 </div>
               )}
               {history?.items
@@ -2002,7 +1742,7 @@ function ChatPanel({ session }: { session: Session }) {
                               {time(turn.pendingAction.activity.endAt)}
                               <br />
                               {turn.pendingAction.activity.location} ·{" "}
-                              {turn.pendingAction.activity.creditHours} giờ
+                              {laborCreditLabel(turn.pendingAction.activity.creditSessions, turn.pendingAction.activity.creditHours)}
                             </p>
                             <small>
                               Hạn xác nhận:{" "}
@@ -2057,22 +1797,39 @@ function ChatPanel({ session }: { session: Session }) {
           )}
         </div>
 
-        {selected && (
-          <form className="chat-composer" onSubmit={send}>
-            <input
-              aria-label="Câu hỏi"
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              required
-              maxLength={4000}
-              placeholder="Nhập câu hỏi về đợt lao động, lịch cá nhân hoặc quy trình…"
-            />
-            <Button disabled={busy || !status?.configured}>
-              <Send size={15} strokeWidth={2} aria-hidden="true" />
-              {busy ? "Đang trả lời…" : "Gửi"}
-            </Button>
-          </form>
-        )}
+        <div className="chat-footer">
+          <div className="prompt-chips" role="group" aria-label="Câu hỏi gợi ý">
+            {samplePrompts.map(({ label, question }) => (
+              <button
+                key={question}
+                type="button"
+                className="prompt-chip"
+                disabled={busy || (!selected && !conversations && !error)}
+                onClick={() => startWithPrompt(question)}
+              >
+                <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </div>
+          {selected && (
+            <form className="chat-composer" onSubmit={send}>
+              <input
+                ref={composerInput}
+                aria-label="Câu hỏi"
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                required
+                maxLength={4000}
+                placeholder="Nhập câu hỏi về đợt lao động, lịch cá nhân hoặc quy trình…"
+              />
+              <Button disabled={busy || !status?.configured}>
+                <Send size={15} strokeWidth={2} aria-hidden="true" />
+                {busy ? "Đang trả lời…" : "Gửi"}
+              </Button>
+            </form>
+          )}
+        </div>
       </div>
     </>
   );
@@ -2087,10 +1844,15 @@ function VerifiedCards({ json }: { json: string }) {
   return (
     <>
       {cards.map((card, index) =>
-        card.kind === "hours" ? (
+        card.kind === "laborTotals" || card.kind === "hours" ? (
           <p key={index}>
-            <strong>{String(card.data.totalRecognizedHours)} giờ</strong> ·{" "}
+            <strong>{card.kind === "laborTotals"
+              ? `${String(card.data.totalRecognizedSessions)} buổi`
+              : `${String(card.data.totalRecognizedHours)} giờ (dữ liệu cũ)`}</strong> ·{" "}
             {String(card.data.completedCount)} đợt hoàn thành
+            {card.kind === "laborTotals" && Number(card.data.totalRecognizedHours) > 0 && (
+              <> · {String(card.data.totalRecognizedHours)} giờ cũ chờ cài số buổi</>
+            )}
           </p>
         ) : (
           <div key={index}>

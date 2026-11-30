@@ -133,7 +133,7 @@ if (args.Contains("--ingest"))
     using var scope = app.Services.CreateScope();
     var path = builder.Configuration["KnowledgeFile"] ?? throw new InvalidOperationException("Configure KnowledgeFile.");
     var count = await scope.ServiceProvider.GetRequiredService<KnowledgeService>().IngestAsync(
-        new("demo-process", "Quy trình lao động DEMO", "1.0", true, await File.ReadAllTextAsync(path)), CancellationToken.None);
+        new("demo-process", "Quy trình lao động DEMO", "1.1", true, await File.ReadAllTextAsync(path)), CancellationToken.None);
     app.Logger.LogInformation("Indexed {Count} chunks", count);
     return;
 }

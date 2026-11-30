@@ -24,6 +24,32 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("StudentLabor.Domain.Attendance", b =>
+                {
+                    b.Property<Guid>("RegistrationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("MarkedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MarkedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.HasKey("RegistrationId");
+
+                    b.HasIndex("MarkedBy");
+
+                    b.ToTable("attendance", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_attendance_status", " \"Status\" IN ('Present','Absent') ");
+                        });
+                });
+
             modelBuilder.Entity("StudentLabor.Domain.ChatTurn", b =>
                 {
                     b.Property<Guid>("Id")
@@ -87,71 +113,6 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.ToTable("conversations", (string)null);
                 });
 
-            modelBuilder.Entity("StudentLabor.Domain.PendingAction", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("ActivityId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("ConversationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("ExpiresAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("RegistrationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int?>("RemainingSlots")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("SnapshotJson")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("State")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ConversationId");
-
-                    b.ToTable("pending_actions", (string)null);
-                });
-
-            modelBuilder.Entity("StudentLabor.Domain.Attendance", b =>
-                {
-                    b.Property<Guid>("RegistrationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("MarkedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("MarkedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(12)
-                        .HasColumnType("character varying(12)");
-
-                    b.HasKey("RegistrationId");
-
-                    b.HasIndex("MarkedBy");
-
-                    b.ToTable("attendance", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_attendance_status", " \"Status\" IN ('Present','Absent') ");
-                        });
-                });
-
             modelBuilder.Entity("StudentLabor.Domain.LaborActivity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -167,9 +128,12 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
-                    b.Property<decimal>("CreditHours")
+                    b.Property<decimal?>("CreditHours")
                         .HasPrecision(9, 2)
                         .HasColumnType("numeric(9,2)");
+
+                    b.Property<int?>("CreditSessions")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Description")
                         .IsRequired()
@@ -210,7 +174,7 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_activities_capacity", " \"Capacity\" > 0 ");
 
-                            t.HasCheckConstraint("ck_activities_hours", " \"CreditHours\" > 0 ");
+                            t.HasCheckConstraint("ck_activities_credit", "(\"CreditHours\" IS NOT NULL OR \"CreditSessions\" IS NOT NULL)\nAND (\"CreditHours\" IS NULL OR \"CreditHours\" > 0)\nAND (\"CreditSessions\" IS NULL OR \"CreditSessions\" > 0)");
 
                             t.HasCheckConstraint("ck_activities_status", " \"Status\" IN ('Draft','Open','Closed','Completed') ");
 
@@ -265,9 +229,12 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ConfirmedBy")
                         .HasColumnType("uuid");
 
-                    b.Property<decimal>("RecognizedHours")
+                    b.Property<decimal?>("RecognizedHours")
                         .HasPrecision(9, 2)
                         .HasColumnType("numeric(9,2)");
+
+                    b.Property<int?>("RecognizedSessions")
+                        .HasColumnType("integer");
 
                     b.HasKey("RegistrationId");
 
@@ -275,8 +242,47 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.ToTable("labor_results", null, t =>
                         {
-                            t.HasCheckConstraint("ck_results_hours", " \"RecognizedHours\" > 0 ");
+                            t.HasCheckConstraint("ck_results_credit", "(\"RecognizedHours\" IS NOT NULL OR \"RecognizedSessions\" IS NOT NULL)\nAND (\"RecognizedHours\" IS NULL OR \"RecognizedHours\" > 0)\nAND (\"RecognizedSessions\" IS NULL OR \"RecognizedSessions\" > 0)");
                         });
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.PendingAction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActivityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RegistrationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("RemainingSlots")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId");
+
+                    b.ToTable("pending_actions", (string)null);
                 });
 
             modelBuilder.Entity("StudentLabor.Domain.Student", b =>
@@ -477,24 +483,6 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.ToTable("knowledge_documents", (string)null);
                 });
 
-            modelBuilder.Entity("StudentLabor.Domain.ChatTurn", b =>
-                {
-                    b.HasOne("StudentLabor.Domain.Conversation", null)
-                        .WithMany()
-                        .HasForeignKey("ConversationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("StudentLabor.Domain.PendingAction", b =>
-                {
-                    b.HasOne("StudentLabor.Domain.Conversation", null)
-                        .WithMany()
-                        .HasForeignKey("ConversationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("StudentLabor.Domain.Attendance", b =>
                 {
                     b.HasOne("StudentLabor.Domain.UserAccount", null)
@@ -507,6 +495,15 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .WithOne()
                         .HasForeignKey("StudentLabor.Domain.Attendance", "RegistrationId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.ChatTurn", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
@@ -546,6 +543,15 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .WithOne()
                         .HasForeignKey("StudentLabor.Domain.LaborResult", "RegistrationId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.PendingAction", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

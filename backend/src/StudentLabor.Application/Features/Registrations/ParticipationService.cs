@@ -6,8 +6,8 @@ namespace StudentLabor.Application.Features.Registrations;
 
 public sealed record AttendanceDto(Guid RegistrationId, RegistrationStatus Status, AttendanceStatus Attendance,
     DateTimeOffset MarkedAt);
-public sealed record ResultDto(Guid RegistrationId, RegistrationStatus Status, decimal RecognizedHours,
-    DateTimeOffset ConfirmedAt, decimal TotalRecognizedHours);
+public sealed record ResultDto(Guid RegistrationId, RegistrationStatus Status, decimal? RecognizedHours,
+    DateTimeOffset ConfirmedAt, decimal TotalRecognizedHours, int? RecognizedSessions, long TotalRecognizedSessions);
 
 public sealed class ParticipationService(ActivityService activities, IRegistrationRepository repository, ILaborResultsReader results,
     ITransaction transaction, TimeProvider clock)
@@ -58,7 +58,8 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             var created = new LaborResult
             {
                 RegistrationId = registrationId,
-                RecognizedHours = activity.CreditHours,
+                RecognizedSessions = activity.CreditSessions,
+                RecognizedHours = activity.CreditSessions is null ? activity.CreditHours : null,
                 ConfirmedAt = now,
                 ConfirmedBy = adminId
             };
@@ -67,7 +68,8 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             return (created, registration.StudentId);
         }, ct);
         var totals = await results.GetTotalsAsync(studentId, ct);
-        return new(registrationId, RegistrationStatus.Completed, result.RecognizedHours, result.ConfirmedAt, totals.TotalRecognizedHours);
+        return new(registrationId, RegistrationStatus.Completed, result.RecognizedHours, result.ConfirmedAt,
+            totals.TotalRecognizedHours, result.RecognizedSessions, totals.TotalRecognizedSessions);
     }
 
     private async Task<(LaborActivity, LaborRegistration)> LoadAsync(Guid activityId, Guid registrationId,

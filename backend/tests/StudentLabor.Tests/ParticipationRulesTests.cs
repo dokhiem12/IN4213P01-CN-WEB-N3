@@ -45,18 +45,18 @@ public sealed class ParticipationRulesTests(PostgresTestDatabase database) : ICl
         Assert.Equal("NOT_PRESENT", absent.Code);
         await Mark(activity.Id, registration.Id, AttendanceStatus.Present);
         Assert.Equal(0, (await database.Use<RegistrationService, StudentDashboard>(service =>
-            service.StudentDashboardAsync(student.UserId, default))).TotalRecognizedHours);
+            service.StudentDashboardAsync(student.UserId, default))).TotalRecognizedSessions);
         var result = await Confirm(activity.Id, registration.Id);
-        Assert.Equal(2, result.RecognizedHours);
-        Assert.Equal(2, result.TotalRecognizedHours);
+        Assert.Equal(2, result.RecognizedSessions);
+        Assert.Equal(2, result.TotalRecognizedSessions);
         await database.Use<ActivityService, ActivityDto>(service => service.TransitionAsync(activity.Id, ActivityStatus.Completed, default));
         var repeated = await Confirm(activity.Id, registration.Id);
         Assert.Equal(result.ConfirmedAt, repeated.ConfirmedAt);
-        Assert.Equal(2, repeated.TotalRecognizedHours);
+        Assert.Equal(2, repeated.TotalRecognizedSessions);
     }
 
     [Fact]
-    public async Task T18_AbsentIsFinalWithoutRecognizedHours()
+    public async Task T18_AbsentIsFinalWithoutRecognizedSessions()
     {
         var student = await database.CreateStudent();
         var activity = await database.CreateActivity();
@@ -66,7 +66,7 @@ public sealed class ParticipationRulesTests(PostgresTestDatabase database) : ICl
         await database.Use<ActivityService, ActivityDto>(service => service.TransitionAsync(activity.Id, ActivityStatus.Closed, default));
         await database.Use<ActivityService, ActivityDto>(service => service.TransitionAsync(activity.Id, ActivityStatus.Completed, default));
         var totals = await database.Use<RegistrationService, StudentDashboard>(service => service.StudentDashboardAsync(student.UserId, default));
-        Assert.Equal(0, totals.TotalRecognizedHours);
+        Assert.Equal(0, totals.TotalRecognizedSessions);
         Assert.Equal(0, totals.CompletedCount);
     }
 

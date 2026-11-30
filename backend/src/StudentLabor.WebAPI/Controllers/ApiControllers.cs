@@ -57,6 +57,9 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
     [HttpGet("{id:guid}")] public Task<ActivityDto> Get(Guid id, CancellationToken ct) => service.GetAsync(id, false, ct);
     [HttpPost] public Task<ActivityDto> Create(ActivityInput input, CancellationToken ct) => service.CreateAsync(UserId, input, ct);
     [HttpPut("{id:guid}")] public Task<ActivityDto> Update(Guid id, ActivityInput input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
+    [HttpPut("{id:guid}/session-credit")]
+    public Task<ActivityDto> ConfigureLegacySessions(Guid id, LegacySessionCreditInput input, CancellationToken ct) =>
+        service.ConfigureLegacySessionsAsync(id, input, ct);
     [HttpPost("{id:guid}/open")] public Task<ActivityDto> Open(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Open, ct);
     [HttpPost("{id:guid}/close")] public Task<ActivityDto> Close(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Closed, ct);
     [HttpPost("{id:guid}/complete")] public Task<ActivityDto> Complete(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Completed, ct);

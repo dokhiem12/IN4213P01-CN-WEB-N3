@@ -78,7 +78,7 @@ public sealed class RecommendationTests
     public async Task ModelRankingCanReorderCandidatesButCannotReplaceTheirFacts()
     {
         var later = new LaborActivity { Title = "Chăm sóc cây xanh DEMO", Description = "Cây xanh DEMO", Location = "Khu B DEMO",
-            StartAt = Activity.EndAt, EndAt = Activity.EndAt.AddHours(1), CreditHours = 1, Capacity = 2, Status = ActivityStatus.Open };
+            StartAt = Activity.EndAt, EndAt = Activity.EndAt.AddHours(1), CreditSessions = 1, Capacity = 2, Status = ActivityStatus.Open };
         scenario.Store.ExtraActivities.Add(later);
         var described = ActivityService.Describe(later, 0, scenario.Clock.GetUtcNow());
         candidates.Items = [Activity, described];
@@ -87,7 +87,7 @@ public sealed class RecommendationTests
         Assert.Equal("Ai", result.Mode);
         Assert.Equal(new[] { later.Id, Activity.Id }, result.Recommendations.Select(x => x.Activity.Id));
         Assert.Equal(later.Title, result.Recommendations[0].Activity.Title);
-        Assert.Equal(1, result.Recommendations[0].Activity.CreditHours);
+        Assert.Equal(1, result.Recommendations[0].Activity.CreditSessions);
     }
 
     [Fact]

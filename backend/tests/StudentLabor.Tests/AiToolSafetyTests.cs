@@ -10,7 +10,7 @@ public sealed class AiToolSafetyTests(PostgresTestDatabase database) : IClassFix
 {
     [Theory]
     [InlineData("ExecuteSql", "{}", "AI_TOOL_NOT_ALLOWED")]
-    [InlineData("GetMyLaborHours", "{\"studentId\":\"other-user\"}", "AI_TOOL_ARGUMENTS_INVALID")]
+    [InlineData("GetMyLaborTotals", "{\"studentId\":\"other-user\"}", "AI_TOOL_ARGUMENTS_INVALID")]
     [InlineData("RegisterActivity", "{\"activityId\":\"not-a-guid\"}", "AI_TOOL_ARGUMENTS_INVALID")]
     [InlineData("RegisterActivity", "{\"activityId\":\"00000000-0000-0000-0000-000000000001\",\"confirmed\":true}", "AI_TOOL_ARGUMENTS_INVALID")]
     [InlineData("GetMyRegistrations", "{\"status\":\"Admin\"}", "AI_TOOL_ARGUMENTS_INVALID")]

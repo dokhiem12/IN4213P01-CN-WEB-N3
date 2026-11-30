@@ -21,7 +21,7 @@ public sealed class HttpBoundaryTests(ApiTestFixture fixture) : IClassFixture<Ap
     [InlineData("studentCode", "CHANGED-DEMO")]
     [InlineData("role", "Admin")]
     [InlineData("userId", "00000000-0000-0000-0000-000000000001")]
-    [InlineData("totalRecognizedHours", 999)]
+    [InlineData("totalRecognizedSessions", 999)]
     public async Task T03_AdminCannotInjectImmutableStudentFields(string field, object value)
     {
         var student = await fixture.Database.CreateStudent();
@@ -77,7 +77,7 @@ public sealed class HttpBoundaryTests(ApiTestFixture fixture) : IClassFixture<Ap
         using var request = await Authenticated(HttpMethod.Post, "/api/admin/activities", "demo.admin", new
         {
             title = "HTTP TEST DEMO", description = "TEST DEMO", location = "DEMO", startAt = now,
-            endAt = now.AddHours(2), creditHours = 2, capacity = 1, status = "Open"
+            endAt = now.AddHours(2), creditSessions = 2, capacity = 1, status = "Open"
         });
         var before = await fixture.Database.Use<LaborDbContext, int>(db => db.Activities.CountAsync());
         using var response = await fixture.Client.SendAsync(request);

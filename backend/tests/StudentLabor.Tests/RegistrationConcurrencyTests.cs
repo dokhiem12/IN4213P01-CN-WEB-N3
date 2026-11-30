@@ -69,13 +69,13 @@ public sealed class RegistrationConcurrencyTests(PostgresTestDatabase database) 
         input = change switch
         {
             "schedule" => input with { StartAt = activity.StartAt.AddHours(1), EndAt = activity.EndAt.AddHours(1) },
-            "credit" => input with { CreditHours = 1 },
+            "credit" => input with { CreditSessions = 1 },
             _ => input with { Capacity = 1 }
         };
         Assert.Equal(expectedCode, await TryUpdate(activity, input));
         var saved = await database.Use<ActivityService, ActivityDto>(service => service.GetAsync(activity.Id, false, default));
         Assert.Equal(activity.StartAt, saved.StartAt);
-        Assert.Equal(activity.CreditHours, saved.CreditHours);
+        Assert.Equal(activity.CreditSessions, saved.CreditSessions);
         Assert.Equal(2, saved.Capacity);
     }
 

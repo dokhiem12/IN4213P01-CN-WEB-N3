@@ -88,9 +88,9 @@ public sealed class InputValidationTests(PostgresTestDatabase database) : IClass
     [InlineData("startAt")]
     [InlineData("endAt")]
     [InlineData("capacity")]
-    [InlineData("creditHoursZero")]
-    [InlineData("creditHoursPrecision")]
-    [InlineData("creditHoursDuration")]
+    [InlineData("creditSessionsZero")]
+    [InlineData("creditSessionsNegative")]
+    [InlineData("creditSessionsMissing")]
     public async Task T05_InvalidActivityReturnsFieldErrorAndDoesNotWrite(string scenario)
     {
         var now = database.Clock.GetUtcNow();
@@ -103,14 +103,14 @@ public sealed class InputValidationTests(PostgresTestDatabase database) : IClass
             "startAt" => valid with { StartAt = now },
             "endAt" => valid with { EndAt = valid.StartAt },
             "capacity" => valid with { Capacity = 0 },
-            "creditHoursZero" => valid with { CreditHours = 0 },
-            "creditHoursPrecision" => valid with { CreditHours = 1.001m },
-            _ => valid with { CreditHours = 2.01m }
+            "creditSessionsZero" => valid with { CreditSessions = 0 },
+            "creditSessionsNegative" => valid with { CreditSessions = -2 },
+            _ => valid with { CreditSessions = null }
         };
         var before = await Counts();
         var error = await Assert.ThrowsAsync<AppException>(() => database.Use<ActivityService, ActivityDto>(service =>
             service.CreateAsync(database.AdminId, invalid, default)));
-        AssertValidation(error, scenario.StartsWith("creditHours", StringComparison.Ordinal) ? "creditHours" : scenario);
+        AssertValidation(error, scenario.StartsWith("creditSessions", StringComparison.Ordinal) ? "creditSessions" : scenario);
         Assert.Equal(before, await Counts());
     }
 

@@ -41,7 +41,7 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     public Student Student { get; } = new() { UserId = Guid.NewGuid(), StudentCode = "UNIT-DEMO", FullName = "UNIT DEMO", ClassName = "UNIT", Faculty = "DEMO" };
     public LaborActivity Activity { get; } = new() { Title = "UNIT DEMO", Description = "UNIT DEMO", Location = "DEMO",
         StartAt = new(2030, 1, 2, 1, 0, 0, TimeSpan.Zero), EndAt = new(2030, 1, 2, 4, 0, 0, TimeSpan.Zero),
-        Capacity = 2, CreditHours = 3, Status = ActivityStatus.Open };
+        Capacity = 2, CreditSessions = 3, Status = ActivityStatus.Open };
     public List<LaborRegistration> Registrations { get; } = [];
     public List<LaborActivity> ExtraActivities { get; } = [];
     public List<Attendance> Attendances { get; } = [];
@@ -76,6 +76,7 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     public Task AddActivityAsync(LaborActivity activity, CancellationToken ct) => throw Unused();
     public Task<int> CountRegistrationsAsync(Guid id, CancellationToken ct) => Task.FromResult(Registrations.Count(x => x.ActivityId == id));
     public Task<int> CountUnresolvedAsync(Guid id, CancellationToken ct) => Task.FromResult(Registrations.Count(x => x.ActivityId == id && x.Status == RegistrationStatus.Registered));
+    public Task ApplySessionsToLegacyResultsAsync(Guid activityId, int sessions, CancellationToken ct) => throw Unused();
     public Task<bool> LockStudentAsync(Guid id, CancellationToken ct) { LockOrder.Add("student"); return Task.FromResult(StudentLockSucceeds); }
     public Task<bool> AlreadyRegisteredAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
         Task.FromResult(Registrations.Any(x => x.ActivityId == activityId && x.StudentId == studentId));
@@ -89,7 +90,9 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     public Task<LaborResult?> FindResultAsync(Guid id, CancellationToken ct) => Task.FromResult(Results.SingleOrDefault(x => x.RegistrationId == id));
     public Task AddAttendanceAsync(Attendance item, CancellationToken ct) { Attendances.Add(item); return Task.CompletedTask; }
     public Task AddResultAsync(LaborResult item, CancellationToken ct) { Results.Add(item); return Task.CompletedTask; }
-    public Task<LaborTotals> GetTotalsAsync(Guid id, CancellationToken ct) => Task.FromResult(new LaborTotals(Results.Sum(x => x.RecognizedHours), Results.Count));
+    public Task<LaborTotals> GetTotalsAsync(Guid id, CancellationToken ct) => Task.FromResult(new LaborTotals(
+        Results.Where(x => x.RecognizedSessions is null).Sum(x => x.RecognizedHours) ?? 0,
+        Results.Count, Results.Sum(x => (long?)x.RecognizedSessions) ?? 0));
     public Task<StudentDashboard> StudentDashboardAsync(Guid id, DateTimeOffset now, CancellationToken ct) => throw Unused();
     public Task<AdminDashboard> AdminDashboardAsync(DateTimeOffset now, CancellationToken ct) => throw Unused();
     public Task<Conversation?> GetConversationAsync(Guid userId, Guid id, CancellationToken ct) => Task.FromResult(Conversations.SingleOrDefault(x => x.Id == id && x.UserId == userId));

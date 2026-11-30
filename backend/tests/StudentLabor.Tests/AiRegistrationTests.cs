@@ -30,7 +30,7 @@ public sealed class AiRegistrationTests(PostgresTestDatabase database) : IClassF
         Assert.Equal("Pending", response.PendingAction.State);
         Assert.Equal(0, await database.Registrations(activity.Id));
         Assert.Equal(0, (await database.Use<RegistrationService, LaborTotals>(service =>
-            service.MyTotalsAsync(student.UserId, default))).TotalRecognizedHours);
+            service.MyTotalsAsync(student.UserId, default))).TotalRecognizedSessions);
         Assert.Equal(2, database.Ai.ModerationCalls);
     }
 

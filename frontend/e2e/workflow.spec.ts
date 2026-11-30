@@ -49,7 +49,7 @@ test("Admin usage screen aggregates seeded TEST metadata through real HTTP and P
   await expect(moderation.getByText("Chưa có số liệu", { exact: true })).toHaveCount(2);
 });
 
-test("Real API: create/edit Student and Activity, register, attend and recognize hours exactly once", async ({ page, request }) => {
+test("Real API: create/edit Student and Activity, register, attend and recognize sessions exactly once", async ({ page, request }) => {
   page.on("dialog", dialog => dialog.accept());
   let adminToken = await login(page, "demo.admin");
   await navigate(page, "Sinh viên");
@@ -75,7 +75,7 @@ test("Real API: create/edit Student and Activity, register, attend and recognize
   await navigate(page, "Đợt lao động");
   await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
   await fill(page, { title, description: "Công việc kiểm thử E2E DEMO", location: "Khu A DEMO",
-    startAt: "2030-01-05T08:00", endAt: "2030-01-05T07:00", creditHours: "3", capacity: "1" });
+    startAt: "2030-01-05T08:00", endAt: "2030-01-05T07:00", creditSessions: "3", capacity: "1" });
   await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
   await expect(page.locator("#endAt-error")).toBeVisible();
   await expect(page.locator("#title")).toHaveValue(title);
@@ -94,7 +94,7 @@ test("Real API: create/edit Student and Activity, register, attend and recognize
   const studentToken = await login(page, student.username, student.initialPassword);
   await navigate(page, "Hồ sơ");
   await expect(page.getByText("Sinh viên cập nhật E2E DEMO", { exact: true })).toBeVisible();
-  await expect(page.getByText("0 giờ đã công nhận", { exact: true })).toBeVisible();
+  await expect(page.getByText("0 buổi đã công nhận", { exact: true })).toBeVisible();
   const hiddenDraft = await request.get(apiUrl + "/api/activities/" + activityId, { headers: bearer(studentToken) });
   expect(hiddenDraft.status()).toBe(404);
 
@@ -131,17 +131,17 @@ test("Real API: create/edit Student and Activity, register, attend and recognize
   await row.getByRole("button", { name: "Có mặt", exact: true }).click();
   await expect(row.getByRole("cell", { name: "Có mặt", exact: true })).toBeVisible();
   const beforeResult = await request.get(apiUrl + "/api/students/me", { headers: bearer(studentToken) });
-  expect((await beforeResult.json()).totalRecognizedHours).toBe(0);
-  await row.getByRole("button", { name: "Công nhận giờ", exact: true }).click();
+  expect((await beforeResult.json()).totalRecognizedSessions).toBe(0);
+  await row.getByRole("button", { name: "Công nhận kết quả", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "chưa kết thúc" })).toBeVisible();
   const finish = await request.post(apiUrl + "/api/__tests/clock", { headers: bearer(adminToken), data: { now: "2030-01-05T04:01:00Z" } });
   expect(finish.ok()).toBeTruthy();
   const saved = await request.get(apiUrl + "/api/admin/activities/" + activityId + "/registrations", { headers: bearer(adminToken) });
   const registration = (await saved.json()).items.find((item: { studentCode: string }) => item.studentCode === student.studentCode);
-  await row.getByRole("button", { name: "Công nhận giờ", exact: true }).click();
+  await row.getByRole("button", { name: "Công nhận kết quả", exact: true }).click();
   await expect(row.getByRole("cell", { name: "Hoàn thành", exact: true })).toBeVisible();
-  await expect(row.getByRole("cell", { name: "3", exact: true })).toBeVisible();
-  await expect(row.getByRole("button", { name: "Công nhận giờ", exact: true })).toBeDisabled();
+  await expect(row.getByRole("cell", { name: "3 buổi", exact: true })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Công nhận kết quả", exact: true })).toBeDisabled();
   const repeated = await request.post(apiUrl + "/api/admin/activities/" + activityId + "/registrations/" + registration.id + "/confirm", { headers: bearer(adminToken) });
   expect(repeated.ok()).toBeTruthy();
   await navigate(page, "Đợt lao động");
@@ -151,9 +151,9 @@ test("Real API: create/edit Student and Activity, register, attend and recognize
 
   await login(page, student.username, student.initialPassword);
   await navigate(page, "Hồ sơ");
-  await expect(page.getByText("3 giờ đã công nhận", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 buổi đã công nhận", { exact: true })).toBeVisible();
   await navigate(page, "Tổng quan");
-  await expect(page.locator(".stat").filter({ hasText: "Giờ đã công nhận" }).locator("strong")).toHaveText("3");
+  await expect(page.locator(".stat").filter({ hasText: "Buổi đã công nhận" }).locator("strong")).toHaveText("3");
   await navigate(page, "Lao động của tôi");
   await expect(page.getByRole("row").filter({ hasText: title })).toContainText("Hoàn thành");
 });
@@ -167,7 +167,10 @@ test("Real API with scripted AI provider: pending card requires confirmation and
   await page.getByLabel("Câu hỏi", { exact: true }).fill("Đăng ký đợt TEST AI DEMO đã chọn.");
   const pending = page.waitForResponse(response => response.url().endsWith("/messages") && response.request().method() === "POST");
   await page.getByRole("button", { name: "Gửi", exact: true }).click();
-  const answer = await (await pending).json();
+  const response = await pending;
+  const answer = await response.json();
+  expect(response.ok(), `Chat API returned ${response.status()} (${answer.code ?? "no error code"})`).toBeTruthy();
+  expect(answer.pendingAction?.activity.creditSessions).toBe(2);
   const actionId = answer.pendingAction.id;
   expect(answer.pendingAction.activity.id).toBe(activityId);
   const before = await request.get(historyUrl, { headers: bearer(token) });
@@ -191,7 +194,15 @@ test("Real API with scripted AI provider: pending card requires confirmation and
   const after = await request.get(historyUrl, { headers: bearer(token) });
   expect((await after.json()).items.filter((item: { activityId: string }) => item.activityId === activityId)).toHaveLength(1);
   const profile = await request.get(apiUrl + "/api/students/me", { headers: bearer(token) });
-  expect((await profile.json()).totalRecognizedHours).toBe(0);
+  expect((await profile.json()).totalRecognizedSessions).toBe(0);
+
+  const history = await request.get(apiUrl + "/api/ai/conversations/" + answer.conversationId + "/messages", { headers: bearer(token) });
+  expect(history.ok()).toBeTruthy();
+  expect((await history.json()).items).toContainEqual(expect.objectContaining({
+    messageId: answer.messageId,
+    question: "Đăng ký đợt TEST AI DEMO đã chọn.",
+    answer: answer.answer,
+  }));
 });
 
 test("Real API recommendation fallback leads to details and requires confirmation to register", async ({ page, request }) => {
@@ -200,7 +211,7 @@ test("Real API recommendation fallback leads to details and requires confirmatio
   const admin = (await adminLogin.json()).accessToken;
   const created = await request.post(apiUrl + "/api/admin/activities", { headers: bearer(admin), data: {
     title: "Gợi ý E2E DEMO " + suffix, description: "Chăm sóc cây xanh DEMO", location: "Khu B DEMO",
-    startAt: "2030-01-20T01:00:00Z", endAt: "2030-01-20T03:00:00Z", creditHours: 2, capacity: 1,
+    startAt: "2030-01-20T01:00:00Z", endAt: "2030-01-20T03:00:00Z", creditSessions: 2, capacity: 1,
   } });
   expect(created.ok()).toBeTruthy();
   const activity = await created.json();
@@ -234,5 +245,5 @@ test("Real API recommendation fallback leads to details and requires confirmatio
   await expect(page.getByText("Đã lưu thành công.", { exact: true })).toBeVisible();
   const saved = await request.get(url, { headers: bearer(token) });
   expect((await saved.json()).items.filter((row: { activityId: string }) => row.activityId === activity.id)).toHaveLength(1);
-  expect((await (await request.get(apiUrl + "/api/students/me", { headers: bearer(token) })).json()).totalRecognizedHours).toBe(3);
+  expect((await (await request.get(apiUrl + "/api/students/me", { headers: bearer(token) })).json()).totalRecognizedSessions).toBe(3);
 });

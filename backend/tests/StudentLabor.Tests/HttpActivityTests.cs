@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using StudentLabor.Application.Features.Activities;
+using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Domain;
 using StudentLabor.Infrastructure.Persistence;
@@ -14,12 +15,71 @@ namespace StudentLabor.Tests;
 [Trait("Category", "Postgres")]
 public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<ApiTestFixture>
 {
+    [Fact]
+    public async Task NewActivityRequiresWholeSessionsIndependentOfDuration()
+    {
+        var startAt = fixture.Database.Clock.GetUtcNow().AddDays(1);
+        var input = new { title = "Buổi lao động TEST DEMO", description = "DEMO", location = "DEMO",
+            startAt, endAt = startAt.AddHours(2), creditSessions = 1.5, capacity = 2 };
+        using var invalid = await Send(HttpMethod.Post, "admin/activities", input);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        using var created = await Send(HttpMethod.Post, "admin/activities",
+            new ActivityInput(input.title, input.description, input.location, startAt, input.endAt, 4, 2));
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var activity = Assert.IsType<ActivityDto>(await created.Content.ReadFromJsonAsync<ActivityDto>(
+            new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }));
+        Assert.Equal(4, activity.CreditSessions);
+        Assert.Null(activity.CreditHours);
+    }
+
+    [Fact]
+    public async Task AdminSetsSessionsOnCompletedLegacyActivityWithoutReplacingResults()
+    {
+        var student = await fixture.Database.CreateStudent();
+        var absent = await fixture.Database.CreateStudent();
+        var endAt = fixture.Database.Clock.GetUtcNow().AddDays(-1);
+        var activity = new LaborActivity { Title = "Đợt cũ TEST DEMO", Description = "DEMO", Location = "DEMO",
+            StartAt = endAt.AddHours(-2), EndAt = endAt, CreditHours = 1.5m, Capacity = 2,
+            Status = ActivityStatus.Completed, CreatedBy = fixture.Database.AdminId };
+        var result = new LaborRegistration { ActivityId = activity.Id, StudentId = student.Id, Status = RegistrationStatus.Completed };
+        await fixture.Database.Use<LaborDbContext, int>(db =>
+        {
+            db.AddRange(activity, result,
+                new LaborRegistration { ActivityId = activity.Id, StudentId = absent.Id, Status = RegistrationStatus.Absent },
+                new LaborResult { RegistrationId = result.Id, RecognizedHours = 1.5m,
+                    ConfirmedBy = fixture.Database.AdminId, ConfirmedAt = endAt });
+            return db.SaveChangesAsync();
+        });
+
+        Task<LaborTotals> Totals(Guid userId) => fixture.Database.Use<RegistrationService, LaborTotals>(
+            service => service.MyTotalsAsync(userId, default));
+        Assert.Equal(new LaborTotals(1.5m, 1, 0), await Totals(student.UserId));
+        var route = $"admin/activities/{activity.Id}/session-credit";
+        using var forbidden = await Send(HttpMethod.Put, route, new { creditSessions = 3 }, "demo.student.a");
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        using var applied = await Send(HttpMethod.Put, route, new { creditSessions = 3 });
+        Assert.Equal(HttpStatusCode.OK, applied.StatusCode);
+        using var retry = await Send(HttpMethod.Put, route, new { creditSessions = 3 });
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        using var conflicting = await Send(HttpMethod.Put, route, new { creditSessions = 4 });
+        Assert.Equal(HttpStatusCode.Conflict, conflicting.StatusCode);
+
+        var stored = await fixture.Database.Use<LaborDbContext, LaborResult>(db =>
+            db.Results.SingleAsync(x => x.RegistrationId == result.Id));
+        Assert.Equal(1.5m, stored.RecognizedHours);
+        Assert.Equal(3, stored.RecognizedSessions);
+        Assert.Equal(endAt, stored.ConfirmedAt);
+        Assert.Equal(new LaborTotals(0, 1, 3), await Totals(student.UserId));
+        Assert.Equal(new LaborTotals(0, 0, 0), await Totals(absent.UserId));
+    }
+
     [Theory]
     [InlineData("title")]
     [InlineData("startAt")]
     [InlineData("endAt")]
     [InlineData("capacity")]
-    [InlineData("creditHours")]
+    [InlineData("creditSessions")]
     public async Task T05_InvalidUpdatePreservesActivity(string field)
     {
         var activity = await fixture.Database.CreateActivity();
@@ -30,7 +90,7 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
             "startAt" => input with { StartAt = fixture.Database.Clock.GetUtcNow() },
             "endAt" => input with { EndAt = input.StartAt },
             "capacity" => input with { Capacity = 0 },
-            _ => input with { CreditHours = 100 }
+            _ => input with { CreditSessions = 0 }
         };
         using var response = await Send(HttpMethod.Put, $"admin/activities/{activity.Id}", input);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

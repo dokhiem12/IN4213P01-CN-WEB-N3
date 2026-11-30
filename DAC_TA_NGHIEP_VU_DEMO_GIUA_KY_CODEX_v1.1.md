@@ -6,6 +6,15 @@
 **Đối tượng sử dụng tài liệu:** Nhóm phát triển và Codex  
 **Phiên bản:** 1.1 — bổ sung bộ công nghệ và Clean Architecture đã thống nhất; đặc tả MVP, chưa phải quy định chính thức của nhà trường.
 
+### Bổ sung nghiệp vụ công nhận theo buổi
+
+Quy tắc sau thay cho đơn vị giờ công nhận trong các mục nghiệp vụ, hợp đồng API và tiêu chí kiểm thử bên dưới.
+
+- Mỗi đợt có một khoảng bắt đầu và kết thúc để xếp lịch. Người tạo nhập `creditSessions` là số nguyên dương, độc lập với thời lượng và không có giá trị mặc định. Lịch và số buổi đã công bố được khóa khi có đăng ký.
+- Admin xác nhận hoàn thành sau khi đợt kết thúc, đã đóng và sinh viên có mặt. Hệ thống ghi đúng số buổi của đợt vào `recognizedSessions` một lần. Tổng buổi là tổng kết quả đã duyệt, dùng trường `totalRecognizedSessions`. Đăng ký và điểm danh chưa cộng buổi.
+- Admin cài số buổi riêng cho đợt cũ bằng `PUT /api/admin/activities/{id}/session-credit`. Thao tác áp dụng trong cùng transaction cho mức của đợt và kết quả đã duyệt. Gửi lại cùng mức giữ nguyên kết quả. Dữ liệu giờ gốc được lưu để đối chiếu, giờ chưa cài số buổi hiển thị riêng.
+- Form, lịch sử, hồ sơ, dashboard, gợi ý và chatbot sử dụng số buổi đã cài. Chatbot dùng `GetMyLaborTotals` để tra số liệu do backend cung cấp. Mốc xét tốt nghiệp và duyệt qua khoa nằm ngoài phạm vi bổ sung này.
+
 ## 0. Chỉ dẫn cho Codex
 
 Hãy sử dụng tài liệu này như đặc tả yêu cầu và tiêu chí nghiệm thu của dự án. Mục tiêu là xây dựng một ứng dụng web chạy được, có cơ sở dữ liệu thật và tích hợp AI thật, không chỉ dựng giao diện hoặc hard-code dữ liệu trả về.

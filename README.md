@@ -4,7 +4,7 @@ MVP môn Công nghệ Web, theo đặc tả v1.1 trong repo. Dữ liệu seed v�
 
 ## Hiện trạng
 
-Backend gồm bốn project Domain, Application, Infrastructure, WebAPI, target net10.0. Frontend dùng Next.js App Router, TypeScript, Tailwind và Button theo cấu trúc shadcn/ui. PostgreSQL 17 và pgvector 0.8.1 chạy trong Docker Compose.
+Backend gồm bốn project Domain, Application, Infrastructure, WebAPI, target net10.0. Frontend dùng Next.js 16.4.6 App Router, React 19, TypeScript, Tailwind và Button theo cấu trúc shadcn/ui. PostgreSQL 17 và pgvector 0.8.1 chạy trong Docker Compose.
 
 Đã có API và giao diện đăng nhập, quản lý sinh viên, quản lý đợt, đăng ký, điểm danh, xác nhận giờ, dashboard và hội thoại AI. Migration, seed và các test nằm trong repo. Các mốc M1–M7 đang được kiểm chứng theo từng tiêu chí. Bảng bằng chứng và việc còn lại nằm trong [verification.md](docs/verification.md).
 
@@ -34,6 +34,8 @@ npm run dev
 ```
 
 Mở `http://localhost:3000/login`. Tài khoản seed gồm `demo.admin`, `demo.student.a`, `demo.student.b`. Mật khẩu được sinh cục bộ trong `.local/demo-secrets.json`, trường `DemoPassword`. Chỉ mở file này trên máy local để lấy mật khẩu. Các file trong `.local` đã được gitignore.
+
+Sau khi lấy thay đổi `package.json`/lockfile, chạy lại `npm ci` trong `frontend`. Next.js và `eslint-config-next` được pin cùng bản 16.4.6; bản vá đã được kiểm tra với Node 24.19.0 và React 19.2.4. `npm run typecheck` chạy `next typegen` trước TypeScript để tự sinh kiểu route. `next-env.d.ts` là file Next tự sinh, không đưa vào Git hoặc chỉnh tay; cache/types của các suite trình duyệt vẫn tách tại `.next-workflow`. Tài liệu dành cho agent được Next tự tạo trong `frontend/AGENTS.md`.
 
 Seed chạy trong Development, chỉ khởi tạo dữ liệu demo trên DB trống. Chạy lại seed khi có `demo.admin` sẽ giữ dữ liệu hiện tại, bao gồm mật khẩu đã đổi. `DemoPassword` trong file local cần khớp mật khẩu tài khoản DEMO trong DB; chỉ sửa file không tự đổi mật khẩu trong DB. Yêu cầu mật khẩu seed mới dài 12–256 ký tự chỉ được kiểm tra khi thực sự khởi tạo DB trống. Các ngày hoạt động dựa trên ngày Việt Nam lúc seed lần đầu. Đổi ngày demo cần một DB demo trống riêng. Script không có thao tác reset DB.
 
@@ -70,7 +72,9 @@ Thời gian API là UTC/ISO 8601, giao diện hiển thị giờ Việt Nam. B�
 
 ## Migration
 
-Hai migration hiện tại tạo schema ban đầu và bảng `ai_usage_logs`. Lệnh `--migrate` áp dụng migration tường minh, ứng dụng không migrate tự động khi chạy web.
+Migration tạo schema ban đầu, bảng `ai_usage_logs` và các cột công nhận theo buổi. Lệnh `--migrate` áp dụng migration tường minh, ứng dụng không migrate tự động khi chạy web.
+
+Khi tạo đợt, Admin nhập **Số buổi công nhận** là số nguyên dương. Số này dùng khi xác nhận kết quả, còn giờ bắt đầu và kết thúc dùng để xếp lịch. Với đợt cũ, mở trang chi tiết và chọn **Cài số buổi** để áp dụng cho cả kết quả đã duyệt. Hệ thống giữ số giờ gốc để đối chiếu và chỉ cộng buổi sau khi có mức được cài. Chạy lại lệnh ingest bên dưới sau khi áp dụng migration để cập nhật tài liệu quy trình DEMO phiên bản 1.1.
 
 Tạo migration khi cần thay đổi schema, với dotnet-ef 10.0.11 đã cài
 
@@ -187,7 +191,7 @@ npm run test:e2e
 
 Test PostgreSQL cần DB demo chạy và quyền CREATE DATABASE. Mỗi fixture tạo DB riêng có prefix `student_labor_test_`, lưu lại để kiểm tra dữ liệu. Unit test độc lập DB có thể chạy bằng `dotnet test backend/StudentLaborManagement.slnx --filter "Category!=Postgres"`. Provider giả lập chỉ đăng ký trong fixture test cho các case xác định lỗi, sử dụng clock điều khiển được. Các test này chạy độc lập cấu hình provider thật.
 
-Giao diện chat hỗ trợ phân trang danh sách hội thoại và lịch sử. Khi chuyển hội thoại, dữ liệu đang hiển thị được gắn với request mới. E2E phân trang dùng API mock có ghi nhãn, kiểm tra phản hồi chậm và dữ liệu cũ được loại khỏi giao diện. Hai E2E portal còn lại dùng backend thật.
+Trợ lý AI lưu hội thoại và tin nhắn theo tài khoản. Khi mở Trợ lý AI lần đầu sau khi đăng nhập, giao diện tự mở hội thoại có hoạt động gần nhất. Dùng ô **Hội thoại** và các nút chuyển trang để xem những cuộc khác. E2E với API mock kiểm tra mở lại lịch sử sau khi đăng nhập và chuyển hội thoại khi phản hồi đến chậm. Hai E2E portal còn lại dùng backend thật.
 
 Smoke HTTP cần API chạy và baseline seed chưa bị thao tác demo thay đổi. E2E cần API, Chrome cài sẵn và `.local/demo-secrets.json` khớp mật khẩu seed, hoặc biến `DEMO_PASSWORD`. Playwright tự khởi động frontend dev server nếu cần.
 

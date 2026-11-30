@@ -55,6 +55,16 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
     public Task<int> CountUnresolvedAsync(Guid activityId, CancellationToken ct) =>
         db.Registrations.CountAsync(x => x.ActivityId == activityId && x.Status == RegistrationStatus.Registered, ct);
 
+    public async Task ApplySessionsToLegacyResultsAsync(Guid activityId, int sessions, CancellationToken ct)
+    {
+        var registrations = db.Registrations
+            .Where(x => x.ActivityId == activityId && x.Status == RegistrationStatus.Completed)
+            .Select(x => x.Id);
+        await db.Results.Where(x => x.RecognizedHours != null && x.RecognizedSessions == null &&
+                registrations.Contains(x.RegistrationId))
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.RecognizedSessions, (int?)sessions), ct);
+    }
+
     internal static IQueryable<ActivityCount> WithCounts(IQueryable<LaborActivity> activities, LaborDbContext db) =>
         activities.Select(activity => new ActivityCount { Activity = activity, Count = db.Registrations.Count(r => r.ActivityId == activity.Id) });
 

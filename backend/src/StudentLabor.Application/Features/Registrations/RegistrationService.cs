@@ -5,13 +5,13 @@ using StudentLabor.Domain;
 namespace StudentLabor.Application.Features.Registrations;
 
 public sealed record ActivitySnapshot(Guid Id, string Title, string Location, DateTimeOffset StartAt,
-    DateTimeOffset EndAt, decimal CreditHours)
+    DateTimeOffset EndAt, decimal? CreditHours, int? CreditSessions)
 {
     public static ActivitySnapshot From(LaborActivity activity) =>
-        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditHours);
+        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditHours, activity.CreditSessions);
 
     public static ActivitySnapshot From(ActivityDto activity) =>
-        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditHours);
+        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditHours, activity.CreditSessions);
 }
 
 public sealed record RegistrationDto(Guid Id, Guid ActivityId, RegistrationStatus Status, int RemainingSlots);
@@ -27,14 +27,17 @@ public sealed record HistoryItem
     public RegistrationStatus Status { get; init; }
     public AttendanceStatus? Attendance { get; init; }
     public decimal? RecognizedHours { get; init; }
+    public int? RecognizedSessions { get; init; }
 }
 public sealed record ActivityRegistration(Guid Id, string StudentCode, string FullName, string ClassName,
-    DateTimeOffset RegisteredAt, RegistrationStatus Status, AttendanceStatus? Attendance, decimal? RecognizedHours);
+    DateTimeOffset RegisteredAt, RegistrationStatus Status, AttendanceStatus? Attendance, decimal? RecognizedHours,
+    int? RecognizedSessions);
 public sealed record StudentDashboard(decimal TotalRecognizedHours, int CompletedCount, int RegistrationCount,
-    int UpcomingCount, IReadOnlyList<HistoryItem> Upcoming);
+    int UpcomingCount, IReadOnlyList<HistoryItem> Upcoming, long TotalRecognizedSessions);
 public sealed record AdminDashboard(int StudentCount, int ActivityCount, int RegistrationCount, int CompletedCount,
     IReadOnlyList<ActivityDto> RecentActivities);
-public sealed record ResultsDto(decimal TotalRecognizedHours, int CompletedCount, Page<HistoryItem> Results);
+public sealed record ResultsDto(decimal TotalRecognizedHours, int CompletedCount, Page<HistoryItem> Results,
+    long TotalRecognizedSessions);
 
 public interface IRegistrationRepository
 {
@@ -140,7 +143,7 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
     {
         var totals = await MyTotalsAsync(userId, ct);
         var history = await MyHistoryAsync(userId, RegistrationStatus.Completed, page, null, null, ct);
-        return new(totals.TotalRecognizedHours, totals.CompletedCount, history);
+        return new(totals.TotalRecognizedHours, totals.CompletedCount, history, totals.TotalRecognizedSessions);
     }
 
     public async Task<StudentDashboard> StudentDashboardAsync(Guid userId, CancellationToken ct) =>

@@ -53,7 +53,10 @@ if ($students.items.Count -lt 2) { throw 'Seed students missing' }
 $activities = Invoke-RestMethod "$base/activities" -Headers $studentHeaders
 if ($activities.items.status -contains 'Draft') { throw 'Draft exposed' }
 $dashboard = Invoke-RestMethod "$base/students/me/dashboard" -Headers $studentHeaders
-if ($dashboard.totalRecognizedHours -ne 3) { throw 'Expected baseline 3 hours' }
+if (-not (($dashboard.totalRecognizedSessions -eq 3 -and $dashboard.totalRecognizedHours -eq 0) -or
+          ($dashboard.totalRecognizedSessions -eq 0 -and $dashboard.totalRecognizedHours -eq 3))) {
+    throw 'Expected fresh DEMO baseline of 3 sessions or legacy DEMO baseline of 3 hours'
+}
 $adminDashboard = Invoke-RestMethod "$base/admin/dashboard" -Headers $adminHeaders
 if ($adminDashboard.activityCount -ne 8) { throw 'Expected baseline 8 activities' }
 $conversation = Invoke-RestMethod "$base/ai/conversations" -Method Post -Headers $studentHeaders

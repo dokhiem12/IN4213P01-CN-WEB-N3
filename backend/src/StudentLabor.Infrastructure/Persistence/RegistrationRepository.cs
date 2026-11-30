@@ -53,7 +53,8 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                           where registration.ActivityId == activityId
                           orderby registration.RegisteredAt, registration.Id
                           select new ActivityRegistration(registration.Id, student.StudentCode, student.FullName, student.ClassName,
-                              registration.RegisteredAt, registration.Status, (AttendanceStatus?)attendance.Status, (decimal?)result.RecognizedHours))
+                              registration.RegisteredAt, registration.Status, (AttendanceStatus?)attendance.Status,
+                              result.RecognizedHours, result.RecognizedSessions))
             .Skip(Page<ActivityRegistration>.Offset(page)).Take(Page<ActivityRegistration>.Size + 1).ToListAsync(ct);
         return Page<ActivityRegistration>.From(rows, page);
     }
@@ -85,9 +86,10 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                             join result in db.Results on registration.Id equals result.RegistrationId
                             where registration.StudentId == studentId && registration.Status == RegistrationStatus.Completed
                             group result by registration.StudentId into matches
-                            select new LaborTotals(matches.Sum(x => x.RecognizedHours), matches.Count()))
+                            select new LaborTotals(matches.Sum(x => x.RecognizedSessions == null ? x.RecognizedHours : null) ?? 0,
+                                matches.Count(), matches.Sum(x => (long?)x.RecognizedSessions) ?? 0))
             .SingleOrDefaultAsync(ct);
-        return totals ?? new LaborTotals(0, 0);
+        return totals ?? new LaborTotals(0, 0, 0);
     }
 
     public async Task<StudentDashboard> StudentDashboardAsync(Guid studentId, DateTimeOffset now, CancellationToken ct)
@@ -97,7 +99,8 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         var upcomingQuery = History(studentId).Where(x => x.Status == RegistrationStatus.Registered && x.StartAt > now);
         var upcomingCount = await upcomingQuery.CountAsync(ct);
         var upcoming = await upcomingQuery.OrderBy(x => x.StartAt).ThenBy(x => x.Id).Take(10).ToListAsync(ct);
-        return new(totals.TotalRecognizedHours, totals.CompletedCount, registrations, upcomingCount, upcoming);
+        return new(totals.TotalRecognizedHours, totals.CompletedCount, registrations, upcomingCount, upcoming,
+            totals.TotalRecognizedSessions);
     }
 
     public async Task<AdminDashboard> AdminDashboardAsync(DateTimeOffset now, CancellationToken ct)
@@ -131,6 +134,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
             RegisteredAt = registration.RegisteredAt,
             Status = registration.Status,
             Attendance = (AttendanceStatus?)attendance.Status,
-            RecognizedHours = (decimal?)result.RecognizedHours
+            RecognizedHours = result.RecognizedHours,
+            RecognizedSessions = result.RecognizedSessions
         };
 }

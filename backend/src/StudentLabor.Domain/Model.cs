@@ -34,7 +34,8 @@ public sealed class LaborActivity
     public required string Location { get; set; }
     public DateTimeOffset StartAt { get; set; }
     public DateTimeOffset EndAt { get; set; }
-    public decimal CreditHours { get; set; }
+    public int? CreditSessions { get; set; }
+    public decimal? CreditHours { get; init; }
     public int Capacity { get; set; }
     public ActivityStatus Status { get; set; }
     public Guid CreatedBy { get; init; }
@@ -68,7 +69,8 @@ public sealed class Attendance
 public sealed class LaborResult
 {
     public Guid RegistrationId { get; init; }
-    public decimal RecognizedHours { get; init; }
+    public int? RecognizedSessions { get; init; }
+    public decimal? RecognizedHours { get; init; }
     public Guid ConfirmedBy { get; init; }
     public DateTimeOffset ConfirmedAt { get; init; }
 }

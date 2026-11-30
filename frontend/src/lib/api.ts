@@ -16,7 +16,8 @@ export type Activity = {
   location: string;
   startAt: string;
   endAt: string;
-  creditHours: number;
+  creditSessions: number | null;
+  creditHours: number | null;
   capacity: number;
   registeredCount: number;
   remainingSlots: number;
@@ -30,6 +31,7 @@ export type Student = {
   className: string;
   faculty: string;
   totalRecognizedHours: number;
+  totalRecognizedSessions: number;
 };
 export type History = {
   id: string;
@@ -42,15 +44,31 @@ export type History = {
   status: string;
   attendance: string | null;
   recognizedHours: number | null;
+  recognizedSessions: number | null;
   studentCode?: string;
   fullName?: string;
   className?: string;
+};
+export type StudentDashboard = {
+  totalRecognizedHours: number;
+  totalRecognizedSessions: number;
+  completedCount: number;
+  registrationCount: number;
+  upcomingCount: number;
+  upcoming: History[];
+};
+export type AdminDashboard = {
+  studentCount: number;
+  activityCount: number;
+  registrationCount: number;
+  completedCount: number;
+  recentActivities: Activity[];
 };
 export type Pending = {
   id: string;
   state: string;
   expiresAt: string;
-  activity: Activity;
+  activity: Pick<Activity, "id" | "title" | "location" | "startAt" | "endAt" | "creditSessions" | "creditHours">;
 };
 export type Chat = {
   messageId: string;
@@ -92,6 +110,10 @@ export function time(value: string) {
     timeStyle: "short",
     timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date(value));
+}
+export function laborCreditLabel(sessions: number | null, legacyHours: number | null) {
+  if (sessions != null) return `${sessions} buổi`;
+  return legacyHours != null ? `${legacyHours} giờ (dữ liệu cũ)` : "Chưa công nhận";
 }
 export class ApiError extends Error {
   constructor(

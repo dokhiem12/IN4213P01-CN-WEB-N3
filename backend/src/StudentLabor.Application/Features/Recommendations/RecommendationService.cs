@@ -68,7 +68,8 @@ public sealed class RecommendationService(IRecommendationRepository repository, 
                 {
                     activityId = activity.Id, title = AiTextSafety.Redact(activity.Title),
                     description = AiTextSafety.Redact(activity.Description[..Math.Min(activity.Description.Length, 300)]),
-                    startAt = activity.StartAt, endAt = activity.EndAt, creditHours = activity.CreditHours,
+                    startAt = activity.StartAt, endAt = activity.EndAt, creditSessions = activity.CreditSessions,
+                    legacyCreditHours = activity.CreditSessions is null ? activity.CreditHours : null,
                     reason = Reason(activity)
                 })
             }));
@@ -161,7 +162,9 @@ public sealed class RecommendationService(IRecommendationRepository repository, 
     }
 
     public static string Reason(ActivityDto activity) =>
-        $"Nằm trọn trong thời gian rảnh; dự kiến công nhận {activity.CreditHours.ToString("0.##", CultureInfo.InvariantCulture)} giờ sau khi hoàn tất đúng quy trình.";
+        activity.CreditSessions is int sessions
+            ? $"Nằm trọn trong thời gian rảnh; dự kiến công nhận {sessions} buổi sau khi hoàn tất đúng quy trình."
+            : $"Nằm trọn trong thời gian rảnh; đợt cũ ghi nhận {activity.CreditHours?.ToString("0.##", CultureInfo.InvariantCulture)} giờ.";
 
     private RecommendationResult Result(string mode, string? code, IReadOnlyList<RecommendationItem> items) =>
         new(mode, code, mode switch

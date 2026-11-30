@@ -363,3 +363,59 @@ Trong kiểm thử đã sửa thiếu `[ApiController]` khiến ngày sai địn
 Đã cập nhật hash mật khẩu của đúng ba tài khoản seed bằng `PasswordAdapter` hiện có, đồng bộ `DemoPassword` trong file local bị gitignore; giữ nguyên SigningKey, role, tài khoản khác và dữ liệu lao động. Công cụ một lần nằm trong `.local/demo-password-tool`, chỉ chấp nhận database `student_labor_demo` trên loopback cổng 55432 và kiểm tra đủ ba username/role trước khi ghi.
 
 Chuyển kiểm tra độ dài mật khẩu khởi tạo trong `DemoSeed` xuống sau nhánh nhận biết dữ liệu seed đã tồn tại. Seed chạy lại vẫn là no-op sau khi mật khẩu local được đổi; quy tắc mật khẩu lúc tạo tài khoản mới không thay đổi. Build và bộ `DemoSeedTests|PostgresWorkflowTests` đạt 2/2. Đã chạy `--seed` trên DB hiện có thành công, khởi động lại API và xác minh đăng nhập cả ba tài khoản bằng cấu hình mới; HTTP smoke và frontend `/login` trả 200. Bộ hồi quy 232 test của đợt báo cáo ở trên không chạy lại toàn bộ cho thay đổi nhỏ này. Server frontend và backend tiếp tục chạy nền để người dùng sử dụng.
+
+## 30/11/2026 — sửa hồi quy giao diện và rà soát lỗi
+
+Nhánh `develop` local đã nhận giao diện từ `Linh/SuaFrontend`. Lỗi Student dashboard `Cannot read properties of undefined (reading 'filter')` xuất phát từ việc frontend dùng một kiểu DashboardData chứa cả trường của Student và Admin, rồi tính thống kê `recentActivities` của Admin cho cả hai vai trò. API Student đúng nghiệp vụ không trả trường này.
+
+Đã thay bằng DTO `StudentDashboard` và `AdminDashboard` riêng trong `frontend/src/lib/api.ts`; từng request chỉ chạy cho đúng vai trò, từng nhóm giao diện dùng đúng DTO. Sửa kiểu activity trong pending action thành snapshot sáu trường đúng API. Bảng trạng thái Admin ghi rõ chỉ thuộc các đợt tạo gần đây. Giữ bố cục mới và nghiệp vụ backend.
+
+Thêm sáu case `dashboard.spec.ts`: Student/Admin với dữ liệu đầy/rỗng, lỗi API, không gọi nhầm endpoint vai trò khác, không hiện thống kê giả khi lỗi, kiểm tra pageerror và màn hình 390×844. Cập nhật fixture gợi ý để có `status` theo DTO thật; cập nhật assertion công nhận giờ từ nhãn cũ `3` sang `3 giờ` của giao diện mới, giữ nguyên kiểm tra số giờ, trạng thái, idempotency và không cộng giờ trước kết quả.
+
+Audit ban đầu phát hiện Next.js 16.1.7 và PostCSS/Sharp đi kèm có cảnh báo. Đã đối chiếu metadata npm, Node 24.19.0/React 19.2.4 và [release Next.js 16.4.6](https://github.com/vercel/next.js/releases/tag/v16.4.6), pin `next` và `eslint-config-next` cùng 16.4.6, cập nhật lockfile. Tham khảo [advisory của Next.js về dependency Image Optimization](https://github.com/vercel/next.js/security/advisories/GHSA-2464-fhr4-w9xw). Không chạy audit fix --force hoặc đổi stack.
+
+Theo tài liệu TypeScript đi kèm package mới, `next-env.d.ts` do Next sinh được giữ trên máy, bỏ khỏi Git và thêm ignore để đường dẫn `.next-workflow` do suite test tạo không bị commit. `npm run typecheck` sinh route types qua `next typegen` trước khi chạy tsc. Next dev cũng tự sinh `frontend/AGENTS.md`; đã đọc hướng dẫn và các mục Playwright/TypeScript liên quan trong `node_modules/next/dist/docs`.
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Build backend và `RUN_BROWSER_E2E=1`, `dotnet test backend/StudentLaborManagement.slnx --no-restore --filter "Suite!=LiveAI"` | Build đạt. Lượt đầu 232/233 đạt, driver browser vướng nhãn hiển thị giờ cũ; đã sửa assertion đúng giao diện |
+| Chạy lại toàn bộ với `--no-build --no-restore --filter "Suite!=LiveAI"` | **233/233 đạt**, 0 fail/skip; gồm driver chạy **4 workflow trình duyệt** trên API/PostgreSQL thật, AI giả lập có ghi nhãn |
+| `npm run build` | Production build Next.js 16.4.6 webpack đạt |
+| `npm run lint`, `npm run typecheck` | ESLint, sinh route types và TypeScript đạt |
+| `npm run test:e2e -- --reporter=line --output=../.local/frontend-fix-e2e` | **16/16 đạt** sau nâng bản vá: dashboard, Student/Admin thật, mobile, biểu mẫu, 401, chat history, gợi ý và báo cáo AI |
+| `npm audit --audit-level=low` | **0 vulnerabilities** tại thời điểm kiểm tra, bao gồm dependency dev |
+| `dotnet list ... package --vulnerable --include-transitive --format json` | Đã kiểm tra đủ **5 project**, không có phát hiện; nguồn NuGet.org và cache SDK. Report trong `.local/backend-vulnerability-report.json` |
+
+Không đổi schema hoặc dữ liệu nghiệp vụ, không commit/push trong đợt sửa lỗi. Bộ AI provider thật không chạy lại vì orchestration/backend adapter không thay đổi; không dùng các test giả lập làm bằng chứng gọi AI thật. Các số lượng test thể hiện những kịch bản đã kiểm chứng, không phải cam kết loại bỏ mọi lỗi có thể phát sinh. API và frontend được bật lại để sử dụng trên máy local sau kiểm thử.
+
+### Thiết kế lại giao diện với OpenDesign
+
+Đọc prototype đăng nhập qua CLI OpenDesign và dùng skill `frontend-design` để áp dụng hướng thiết kế cổng trường tông xanh lá. Đưa thiết kế vào ứng dụng Next.js, gồm trang đăng nhập, điều hướng, dashboard Student/Admin và kiểu dùng chung cho các màn hình nghiệp vụ. Bộ màu, kiểu chữ và bố cục nằm trong [DESIGN.md](../frontend/DESIGN.md).
+
+Project OpenDesign local `Lao động sinh viên - Thiết kế frontend` có `index.html`, `DESIGN.md` và sáu ảnh chụp Chrome từ dữ liệu DEMO. Đã xác minh ảnh tải trong khung xem trước và `od lint` báo 0 phát hiện. Chrome kiểm tra ảnh trang đăng nhập, dữ liệu dashboard hai vai trò, các ảnh chụp ở 1440 và 390 px cùng độ rộng Student dashboard 320 px.
+
+Frontend đạt `npm run build`, `npm run typecheck`, `npm run lint` và 16/16 E2E. Lượt .NET Debug bị khóa DLL bởi API đang phục vụ. Chạy lại `dotnet test backend/StudentLaborManagement.slnx -c Release --no-restore --filter "Suite!=LiveAI"` với `RUN_BROWSER_E2E=1` đạt 233/233, gồm bốn workflow trình duyệt trên PostgreSQL riêng. HTTP smoke, kiểm tra client bundle và trang `/login` trả 200 đều đạt.
+
+### Mở lại lịch sử Trợ lý AI
+
+Khi mở Trợ lý AI lần đầu sau đăng nhập, giao diện chọn hội thoại có hoạt động gần nhất theo danh sách backend trả về cho tài khoản hiện tại. Ô **Hội thoại** và các nút chuyển trang dùng để xem những cuộc khác. Chrome trên API và PostgreSQL DEMO đã mở tự động hội thoại có tin nhắn lưu sẵn. Lượt kiểm tra này đọc lịch sử và không gọi mô hình.
+
+`npm run build`, `npm run lint`, `npm run typecheck` và `npm run test:e2e` đều đạt. Bộ frontend đạt 16/16, gồm kịch bản dùng API mock kiểm tra mở lại lịch sử sau đăng nhập, phân trang và chuyển hội thoại khi API phản hồi chậm.
+
+`RUN_BROWSER_E2E=1` và `dotnet test backend/StudentLaborManagement.slnx -c Release --no-build --no-restore --filter 'FullyQualifiedName~BrowserWorkflowTests'` đạt 1/1 driver, chạy 4/4 workflow Chrome trên API và PostgreSQL riêng. Workflow AI dùng provider giả lập và đọc lại câu hỏi, câu trả lời theo ID qua API lịch sử. Một lượt thử đã hết thời gian và để lại tiến trình test trên cổng 3100. Lượt chạy lại đạt sau khi giải phóng cổng này.
+
+### Rà soát và thiết kế lại các màn hình
+
+Chrome mở 18 màn hình trên dữ liệu DEMO của hai vai trò, gồm đăng nhập, các trang chính, chi tiết đợt, biểu mẫu thêm và sửa, điểm danh và thống kê AI. Kiểm tra ở chiều rộng 1.440, 390 và 320 px đạt. Dashboard Quản trị viên hết tràn ngang ở 320 px. Ảnh kiểm tra local nằm trong `.local/open-design/portal-after`. Quy tắc bố cục và màu nằm trong [DESIGN.md](../frontend/DESIGN.md).
+
+`npm run test:e2e -- --reporter=line --output=../.local/portal-final-e2e` đạt 16/16, gồm dashboard ở 320 px và vị trí ô nhập chat. `BrowserWorkflowTests` ở Release đạt 4/4 workflow Chrome với API và PostgreSQL riêng. Các luồng có mô hình AI dùng provider giả lập trong fixture.
+
+`npm run build`, `npm run lint`, `npm run typecheck` và `scripts/verify-client-secrets.ps1` đều đạt.
+
+### Công nhận theo số buổi do Admin cài
+
+- Migration `AddLaborSessionCredits` đã áp dụng cho PostgreSQL DEMO local sau khi xác minh được mục lục bản sao lưu `.local/sessions-before-20261130-235917.dump`. Các mức giờ và kết quả gốc vẫn được lưu. API và frontend local đã chạy lại.
+- Backend Release build đạt. `dotnet test ... -c Release --no-build --no-restore --filter 'Suite!=LiveAI&Suite!=Browser'` đạt 234/234. Kiểm thử HTTP chấp nhận mức 4 buổi cho đợt dài 2 giờ, từ chối số thập phân và xác minh quyền Admin, áp dụng cho kết quả cũ, giữ giờ gốc, không cộng cho người vắng mặt và retry không cộng trùng.
+- Frontend build, lint, typecheck và 16/16 E2E đạt. Chrome trên app local đã kiểm tra ô số buổi trống khi tạo mới, validation số nguyên và hộp xác nhận chuyển đợt cũ. Yêu cầu thử từ trình duyệt đến endpoint chuyển đợt được chặn ở phía test để giữ dữ liệu DEMO local, còn thao tác ghi thật đã chạy trên DB riêng trong kiểm thử HTTP.
+- `BrowserWorkflowTests` đạt 4 workflow với API và PostgreSQL riêng khi chạy lại. Workflow chatbot dùng provider giả lập. Tài liệu RAG DEMO 1.1 đã lập chỉ mục thật với Ollama và pgvector gồm 4 đoạn.
+- Kiểm tra HTTP riêng với provider AI thật, dữ liệu DEMO và PostgreSQL riêng đã nhận thẻ `laborTotals` với đúng 3 buổi từ backend.

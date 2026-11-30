@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { CalendarDays, MapPin } from "lucide-react";
+import { CalendarDays, MapPin, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api, ApiError, time, type Activity, type Session } from "@/lib/api";
+import { PageHeading } from "@/components/ui/page-heading";
+import { api, ApiError, laborCreditLabel, time, type Activity, type Session } from "@/lib/api";
 
 type RecommendationResult = {
   mode: "Ai" | "Basic" | "Empty";
@@ -55,41 +56,50 @@ export function Recommendations({ session }: { session: Session }) {
   }
 
   return <>
-    <h1>Gợi ý phù hợp</h1>
-    <p>Chọn khoảng thời gian bạn có thể tham gia. AI xếp hạng tối đa 3 đợt đủ điều kiện theo sở thích tùy chọn.</p>
-    <form className="card" onSubmit={submit} aria-busy={busy}>
-      <p><small>Ngày giờ theo giờ Việt Nam (UTC+07). Mỗi lần tìm tối đa 90 ngày.</small></p>
+    <PageHeading title="Gợi ý phù hợp" icon={Sparkles}
+      description="Tìm tối đa 3 đợt lao động phù hợp với lịch rảnh và sở thích của bạn." />
+    <form className="card recommendation-form" onSubmit={submit} aria-busy={busy}>
+      <div className="form-section-head">
+        <h2>Thời gian có thể tham gia</h2>
+        <p>Giờ Việt Nam (UTC+07). Mỗi lần tìm tối đa 90 ngày.</p>
+      </div>
       <div className="field-row">
-        {([["availableFrom", "Rảnh từ"], ["availableTo", "Rảnh đến"]] as const).map(([name, label]) =>
-          <label key={name} htmlFor={name}>{label}
+        {([["availableFrom", "Rảnh từ"], ["availableTo", "Rảnh đến"]] as const).map(([name, label]) => (
+          <div className="field" key={name}>
+            <label htmlFor={name}>{label}</label>
             <input id={name} name={name} type="datetime-local" required disabled={busy}
               aria-invalid={!!fieldErrors[name]} aria-describedby={fieldErrors[name] ? name + "-error" : undefined} />
             {fieldErrors[name] && <span id={name + "-error"} className="error">{fieldErrors[name].join(" ")}</span>}
-          </label>)}
+          </div>
+        ))}
       </div>
-      <label htmlFor="preference">Sở thích (không bắt buộc)
+      <div className="field">
+        <label htmlFor="preference">Sở thích (không bắt buộc)</label>
         <textarea id="preference" name="preference" maxLength={500} disabled={busy}
           placeholder="Ví dụ: chăm sóc cây xanh, hỗ trợ thư viện…"
           aria-invalid={!!fieldErrors.preference} aria-describedby={fieldErrors.preference ? "preference-error" : undefined} />
         {fieldErrors.preference && <span id="preference-error" className="error">{fieldErrors.preference.join(" ")}</span>}
-      </label>
+      </div>
       <p><small>Chỉ nhập sở thích công việc; tránh thông tin cá nhân hoặc bí mật. Việc nhận gợi ý chưa tạo đăng ký.</small></p>
       {error && <p role="alert" className="error">{error}</p>}
-      <Button disabled={busy}>{busy ? "Đang tìm gợi ý…" : "Tìm gợi ý"}</Button>
+      <Button disabled={busy}><Sparkles size={16} aria-hidden="true" />{busy ? "Đang tìm gợi ý…" : "Tìm gợi ý"}</Button>
     </form>
     {busy && <p role="status" className="status-line">Đang kiểm tra lịch và tìm đợt phù hợp…</p>}
     {result && <section aria-label="Kết quả gợi ý">
-      <div className="row" style={{ marginBottom: "8px" }}>
-        <span className="badge status-completed">{result.mode === "Ai" ? "AI xếp hạng" : result.mode === "Basic" ? "Danh sách lọc cơ bản" : "Không có đợt phù hợp"}</span>
-        <small>Cập nhật lúc {time(result.observedAt)}. Gợi ý không giữ chỗ; xem chi tiết và xác nhận trước khi đăng ký.</small>
+      <div className="recommendation-summary">
+        <div className="row between">
+          <h2>Kết quả gợi ý</h2>
+          <span className="badge status-completed">{result.mode === "Ai" ? "AI xếp hạng" : result.mode === "Basic" ? "Danh sách lọc cơ bản" : "Không có đợt phù hợp"}</span>
+        </div>
+        <p role="status">{result.message}</p>
+        <small>Cập nhật lúc {time(result.observedAt)}. Hãy xem chi tiết và xác nhận để đăng ký.</small>
       </div>
-      <p role="status">{result.message}</p>
       {result.fallbackCode && <p className="note-box">{fallbackLabels[result.fallbackCode] ?? "Dịch vụ AI tạm thời chưa khả dụng."}</p>}
       <div className="grid">
         {result.recommendations.map(({ activity, reason }) => <article className="card activity-card" key={activity.id}>
           <div className="activity-head">
             <span className={"badge status-" + activity.status.toLowerCase()}>Còn {activity.remainingSlots} chỗ</span>
-            <span className="hours-chip">Dự kiến {activity.creditHours} giờ</span>
+            <span className="hours-chip">Dự kiến {laborCreditLabel(activity.creditSessions, activity.creditHours)}</span>
           </div>
           <h2>{activity.title}</h2>
           <ul className="meta">

@@ -71,7 +71,7 @@ public sealed class ChatSafetyTests
         var conversation = await s.Chat.CreateAsync(s.Store.Student.UserId, default);
         s.Store.Turns.Add(new() { ConversationId = conversation.Id, Question = "OLD DEMO", Answer = new string('x', 40000), CreatedAt = s.Clock.Now.AddHours(-2) });
         s.Store.Turns.Add(new() { ConversationId = conversation.Id, Question = "RECENT DEMO", Answer = "RECENT ANSWER", CreatedAt = s.Clock.Now.AddHours(-1) });
-        s.Provider.Replies.Enqueue(new("", [new("hours", "GetMyLaborHours", "{}") ]));
+        s.Provider.Replies.Enqueue(new("", [new("hours", "GetMyLaborTotals", "{}") ]));
         await s.Chat.SendAsync(s.Store.Student.UserId, conversation.Id, new("Giờ của tôi"), default);
         Assert.Equal(2, s.Provider.Requests.Count);
         foreach (var request in s.Provider.Requests)
@@ -126,8 +126,8 @@ public sealed class ChatSafetyTests
     public async Task T29_TotalToolCallsAreBoundedAcrossRounds()
     {
         var s = new ApplicationScenario();
-        s.Provider.Replies.Enqueue(new("", Enumerable.Range(0, 5).Select(index => new AiCall("first" + index, "GetMyLaborHours", "{}")).ToArray()));
-        s.Provider.Replies.Enqueue(new("", Enumerable.Range(0, 4).Select(index => new AiCall("second" + index, "GetMyLaborHours", "{}")).ToArray()));
+        s.Provider.Replies.Enqueue(new("", Enumerable.Range(0, 5).Select(index => new AiCall("first" + index, "GetMyLaborTotals", "{}")).ToArray()));
+        s.Provider.Replies.Enqueue(new("", Enumerable.Range(0, 4).Select(index => new AiCall("second" + index, "GetMyLaborTotals", "{}")).ToArray()));
         var conversation = await s.Chat.CreateAsync(s.Store.Student.UserId, default);
         var error = await Assert.ThrowsAsync<AppException>(() => s.Chat.SendAsync(s.Store.Student.UserId, conversation.Id, new("Giờ DEMO"), default));
         Assert.Equal("AI_TOOL_LIMIT", error.Code);

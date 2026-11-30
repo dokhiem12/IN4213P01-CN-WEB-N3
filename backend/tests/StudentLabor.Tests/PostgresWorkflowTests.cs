@@ -58,7 +58,7 @@ public sealed class PostgresWorkflowTests
         var b = await Login("demo.student.b");
         Assert.Equal(UserRole.Admin, adminLogin.Account.Role);
         var initial = await Use<RegistrationService, StudentDashboard>(s => s.StudentDashboardAsync(a.Account.Id, default));
-        Assert.Equal(3, initial.TotalRecognizedHours);
+        Assert.Equal(3, initial.TotalRecognizedSessions);
         Assert.Equal(2, initial.RegistrationCount);
         Assert.Equal(1, initial.CompletedCount);
         var badLogin = await Assert.ThrowsAsync<AppException>(() =>
@@ -89,16 +89,16 @@ public sealed class PostgresWorkflowTests
         var overlap = list.Items.Single(x => x.Title == "Vệ sinh phòng học");
         var studentRace = await Task.WhenAll(Attempt(a.Account.Id, first.Id), Attempt(a.Account.Id, overlap.Id));
         Assert.Single(studentRace, x => x);
-        Assert.Equal(3, (await Use<RegistrationService, LaborTotals>(s => s.MyTotalsAsync(a.Account.Id, default))).TotalRecognizedHours);
+        Assert.Equal(3, (await Use<RegistrationService, LaborTotals>(s => s.MyTotalsAsync(a.Account.Id, default))).TotalRecognizedSessions);
         var past = list.Items.Single(x => x.Title == "Sắp xếp tài liệu");
         var rows = await Use<RegistrationService, Page<ActivityRegistration>>(s => s.ForActivityAsync(past.Id, 1, default));
         var registration = Assert.Single(rows.Items);
         await Use<ParticipationService, AttendanceDto>(s => s.MarkAsync(adminLogin.Account.Id, past.Id, registration.Id, AttendanceStatus.Present, default));
-        Assert.Equal(3, (await Use<RegistrationService, LaborTotals>(s => s.MyTotalsAsync(a.Account.Id, default))).TotalRecognizedHours);
+        Assert.Equal(3, (await Use<RegistrationService, LaborTotals>(s => s.MyTotalsAsync(a.Account.Id, default))).TotalRecognizedSessions);
         await Task.WhenAll(
             Use<ParticipationService, ResultDto>(s => s.ConfirmAsync(adminLogin.Account.Id, past.Id, registration.Id, default)),
             Use<ParticipationService, ResultDto>(s => s.ConfirmAsync(adminLogin.Account.Id, past.Id, registration.Id, default)));
-        Assert.Equal(6, (await Use<RegistrationService, LaborTotals>(s => s.MyTotalsAsync(a.Account.Id, default))).TotalRecognizedHours);
+        Assert.Equal(5, (await Use<RegistrationService, LaborTotals>(s => s.MyTotalsAsync(a.Account.Id, default))).TotalRecognizedSessions);
         await Assert.ThrowsAsync<AppException>(() => Use<ParticipationService, AttendanceDto>(s =>
             s.MarkAsync(adminLogin.Account.Id, past.Id, registration.Id, AttendanceStatus.Absent, default)));
         await Use<ActivityService, ActivityDto>(s => s.TransitionAsync(past.Id, ActivityStatus.Completed, default));

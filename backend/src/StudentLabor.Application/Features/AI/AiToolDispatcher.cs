@@ -35,7 +35,7 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
             """{"type":"object","additionalProperties":false,"properties":{"activityId":{"type":"string","format":"uuid"}},"required":["activityId"]}"""),
         new("GetMyRegistrations", "Tra lịch sử của sinh viên đang đăng nhập.",
             """{"type":"object","additionalProperties":false,"properties":{"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"status":{"type":"string","enum":["Registered","Completed","Absent"]}}}"""),
-        new("GetMyLaborHours", "Tra tổng giờ đã công nhận của sinh viên đang đăng nhập.",
+        new("GetMyLaborTotals", "Tra tổng buổi đã công nhận và giờ cũ chưa chuyển sang buổi của sinh viên đang đăng nhập.",
             """{"type":"object","additionalProperties":false,"properties":{}}"""),
         new("RegisterActivity", "Đề xuất thao tác chờ xác nhận. Chỉ dùng khi người dùng yêu cầu đăng ký và đã xác định đúng một đợt; công cụ chưa ghi đăng ký.",
             """{"type":"object","additionalProperties":false,"properties":{"activityId":{"type":"string","format":"uuid"}},"required":["activityId"]}"""),
@@ -92,17 +92,18 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
                             x.StartAt,
                             x.EndAt,
                             x.Status,
+                            x.RecognizedSessions,
                             x.RecognizedHours
                         }).ToArray(),
                         hasMore = page.HasMore || page.Items.Count > 10
                     };
                     return new(data, new("registrations", data));
                 }
-            case "GetMyLaborHours":
+            case "GetMyLaborTotals":
                 {
                     args.Allow();
                     var totals = await registrations.MyTotalsAsync(userId, ct);
-                    return new(totals, new("hours", totals));
+                    return new(totals, new("laborTotals", totals));
                 }
             case "RegisterActivity":
                 {
@@ -138,6 +139,7 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
         x.StartAt,
         x.EndAt,
         x.Location,
+        x.CreditSessions,
         x.CreditHours,
         x.Capacity,
         x.RegisteredCount,

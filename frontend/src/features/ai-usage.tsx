@@ -10,6 +10,8 @@ import {
   Info,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeading } from "@/components/ui/page-heading";
 import { api, ApiError, time, type Session } from "@/lib/api";
 
 type Metrics = {
@@ -100,10 +102,10 @@ export function AiUsagePanel({ session }: { session: Session }) {
   }
 
   return <>
-    <h1>Thống kê AI</h1>
-    <p>Theo dõi các lượt gọi provider đã ghi nhận và token được provider trả về.</p>
+    <PageHeading title="Thống kê AI" icon={ActivityIcon}
+      description="Theo dõi số lượt gọi và lượng token do dịch vụ AI báo cáo." />
     <div className="filter-card">
-      <form className="filter" onSubmit={submit} aria-busy={loading}>
+      <form className="filter usage-filter" onSubmit={submit} aria-busy={loading}>
         {([ ["from", "Từ ngày"], ["to", "Đến ngày"] ] as const).map(([name, label]) =>
           <div key={name}>
             <label htmlFor={"usage-" + name}>{label}</label>
@@ -156,9 +158,7 @@ export function AiUsagePanel({ session }: { session: Session }) {
         </div>
       </div>
       {data.groups.length === 0 ? (
-        <div className="card scroll">
-          <p>Chưa có lượt gọi AI được ghi nhận trong khoảng ngày này.</p>
-        </div>
+        <EmptyState icon={ActivityIcon}>Chưa có lượt gọi AI được ghi nhận trong khoảng ngày này.</EmptyState>
       ) : (
         <div className="card scroll" role="region" aria-label="Bảng thống kê AI" tabIndex={0}>
           <table>

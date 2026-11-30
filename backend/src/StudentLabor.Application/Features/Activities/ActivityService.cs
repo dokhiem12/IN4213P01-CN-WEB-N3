@@ -4,12 +4,14 @@ using StudentLabor.Domain;
 namespace StudentLabor.Application.Features.Activities;
 
 public sealed record ActivityInput(string? Title, string? Description, string? Location, DateTimeOffset? StartAt,
-    DateTimeOffset? EndAt, decimal CreditHours, int Capacity);
+    DateTimeOffset? EndAt, int? CreditSessions, int Capacity);
 public sealed record ActivityFilter(string? Search = null, ActivityStatus? Status = null,
     DateOnly? From = null, DateOnly? To = null, int Page = 1);
+public sealed record LegacySessionCreditInput(int? CreditSessions);
 public sealed record ActivityDto(Guid Id, string Title, string Description, string Location, DateTimeOffset StartAt,
-    DateTimeOffset EndAt, decimal CreditHours, int Capacity, int RegisteredCount, int RemainingSlots,
-    ActivityStatus Status, bool CanRegisterByActivityState, string? RegistrationBlockCode, DateTimeOffset ObservedAt);
+    DateTimeOffset EndAt, decimal? CreditHours, int Capacity, int RegisteredCount, int RemainingSlots,
+    ActivityStatus Status, bool CanRegisterByActivityState, string? RegistrationBlockCode, DateTimeOffset ObservedAt,
+    int? CreditSessions);
 
 public interface IActivityRepository
 {
@@ -19,6 +21,7 @@ public interface IActivityRepository
     Task AddActivityAsync(LaborActivity activity, CancellationToken ct);
     Task<int> CountRegistrationsAsync(Guid activityId, CancellationToken ct);
     Task<int> CountUnresolvedAsync(Guid activityId, CancellationToken ct);
+    Task ApplySessionsToLegacyResultsAsync(Guid activityId, int sessions, CancellationToken ct);
 }
 
 public interface ITransaction
@@ -66,7 +69,7 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
                 StartAt = data.StartAt!.Value,
                 EndAt = data.EndAt!.Value,
                 Capacity = data.Capacity,
-                CreditHours = data.CreditHours,
+                CreditSessions = data.CreditSessions,
                 CreatedBy = adminId,
                 CreatedAt = now,
                 UpdatedAt = now
@@ -82,10 +85,13 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             var now = clock.GetUtcNow();
             if (activity.Status == ActivityStatus.Completed || now >= activity.StartAt && activity.IsPublished)
                 throw new AppException("ACTIVITY_LOCKED", "Đợt đã bắt đầu hoặc đã hoàn tất.");
-            var data = Validate(input, now);
+            var legacyHours = activity.CreditSessions is null ? activity.CreditHours : null;
+            if (legacyHours is not null && input.CreditSessions is > 0)
+                throw new AppException("ACTIVITY_LEGACY_CREDIT_REQUIRED", "Hãy cài số buổi ở trang chi tiết đợt cũ.");
+            var data = Validate(input, now, legacyHours);
             var count = await repository.CountRegistrationsAsync(id, token);
-            if (count > 0 && (activity.StartAt != data.StartAt || activity.EndAt != data.EndAt || activity.CreditHours != data.CreditHours))
-                throw new AppException("ACTIVITY_SCHEDULE_LOCKED", "Đợt đã có đăng ký. Lịch và số giờ được giữ cố định.");
+            if (count > 0 && (activity.StartAt != data.StartAt || activity.EndAt != data.EndAt || activity.CreditSessions != data.CreditSessions))
+                throw new AppException("ACTIVITY_SCHEDULE_LOCKED", "Đợt đã có đăng ký. Lịch và mức công nhận được giữ cố định.");
             if (data.Capacity < count)
                 throw new AppException("CAPACITY_TOO_LOW", $"Sức chứa phải từ {count} chỗ trở lên.");
 
@@ -95,9 +101,30 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             activity.StartAt = data.StartAt!.Value;
             activity.EndAt = data.EndAt!.Value;
             activity.Capacity = data.Capacity;
-            activity.CreditHours = data.CreditHours;
+            activity.CreditSessions = data.CreditSessions;
             activity.UpdatedAt = now;
             return Describe(activity, count, now);
+        }, ct);
+
+    public Task<ActivityDto> ConfigureLegacySessionsAsync(Guid id, LegacySessionCreditInput input, CancellationToken ct) =>
+        transaction.RunAsync(async token =>
+        {
+            var activity = await RequireAsync(id, false, true, token);
+            var sessions = input.CreditSessions;
+            if (sessions is not > 0) throw InvalidSessionCredit();
+            if (activity.CreditHours is null)
+                throw new AppException("ACTIVITY_NOT_LEGACY", "Thao tác này dành cho đợt đã lưu theo giờ.");
+            if (activity.CreditSessions is int configured && configured != sessions.Value)
+                throw new AppException("ACTIVITY_LEGACY_CREDIT_LOCKED", "Đợt cũ đã được cài số buổi công nhận.");
+
+            var now = clock.GetUtcNow();
+            if (activity.CreditSessions is null)
+            {
+                activity.CreditSessions = sessions.Value;
+                activity.UpdatedAt = now;
+                await repository.ApplySessionsToLegacyResultsAsync(id, sessions.Value, token);
+            }
+            return Describe(activity, await repository.CountRegistrationsAsync(id, token), now);
         }, ct);
 
     public Task<ActivityDto> TransitionAsync(Guid id, ActivityStatus target, CancellationToken ct) =>
@@ -131,10 +158,10 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         var reason = RegistrationRules.ActivityBlock(activity.Status, activity.StartAt, activity.Capacity, count, now);
         return new(activity.Id, activity.Title, activity.Description, activity.Location, activity.StartAt, activity.EndAt,
             activity.CreditHours, activity.Capacity, count, Math.Max(0, activity.Capacity - count), activity.Status,
-            reason is null, reason, now);
+            reason is null, reason, now, activity.CreditSessions);
     }
 
-    private static ActivityInput Validate(ActivityInput input, DateTimeOffset now)
+    private static ActivityInput Validate(ActivityInput input, DateTimeOffset now, decimal? legacyHours = null)
     {
         var validation = new InputValidation();
         var title = validation.Required(input.Title, 200, "title");
@@ -145,10 +172,11 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         if (input.EndAt is null || input.EndAt <= input.StartAt || input.EndAt.Value.Year > 2099)
             validation.Add("endAt", "Thời điểm kết thúc phải sau thời điểm bắt đầu.");
         if (input.Capacity <= 0) validation.Add("capacity", "Sức chứa phải là số nguyên dương.");
-        if (input.CreditHours <= 0 || decimal.Round(input.CreditHours, 2) != input.CreditHours ||
-            input.StartAt.HasValue && input.EndAt.HasValue &&
-            input.CreditHours * 1m > (decimal)(input.EndAt.Value - input.StartAt.Value).Ticks / TimeSpan.TicksPerHour)
-            validation.Add("creditHours", "Nhập số giờ dương, tối đa hai chữ số thập phân và trong thời lượng đợt.");
+        if (input.CreditSessions is <= 0 || input.CreditSessions is null && legacyHours is null)
+            validation.Add("creditSessions", "Nhập số buổi công nhận là số nguyên dương.");
+        if (input.CreditSessions is null && legacyHours is not null && input.StartAt < input.EndAt &&
+            legacyHours > (decimal)(input.EndAt!.Value - input.StartAt!.Value).Ticks / TimeSpan.TicksPerHour)
+            validation.Add("endAt", "Thời lượng phải đủ cho số giờ công nhận đã lưu của đợt cũ.");
         validation.Check();
         return input with
         {
@@ -159,4 +187,7 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             EndAt = input.EndAt!.Value.ToUniversalTime()
         };
     }
+
+    private static AppException InvalidSessionCredit() =>
+        AppException.Invalid(new() { ["creditSessions"] = ["Nhập số buổi công nhận là số nguyên dương."] });
 }

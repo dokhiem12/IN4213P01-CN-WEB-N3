@@ -14,7 +14,7 @@ test("Recommendation form handles validation, loading, AI/basic/empty results an
       account: { id: "test-student", username: "TEST DEMO", role: "Student" },
     } });
     if (path === "students/me/dashboard") return route.fulfill({ json: {
-      totalRecognizedHours: 0, completedCount: 0, registrationCount: 0, upcomingCount: 0, upcoming: [],
+      totalRecognizedSessions: 0, completedCount: 0, registrationCount: 0, upcomingCount: 0, upcoming: [],
     } });
     if (path === "ai/recommendations") {
       submitted.push(route.request().postDataJSON());
@@ -33,7 +33,8 @@ test("Recommendation form handles validation, loading, AI/basic/empty results an
         observedAt: "2030-01-01T00:00:00Z",
         recommendations: attempts === 4 ? [] : [{ reason: "Nằm trong thời gian rảnh TEST DEMO.", activity: {
           id: "test-activity", title: "Chăm sóc cây xanh TEST DEMO", location: "Khu A DEMO",
-          startAt: "2030-01-02T01:00:00Z", endAt: "2030-01-02T03:00:00Z", creditHours: 2, remainingSlots: 1,
+          startAt: "2030-01-02T01:00:00Z", endAt: "2030-01-02T03:00:00Z", creditSessions: 2, remainingSlots: 1,
+          status: "Open",
         } }],
       } });
     }
@@ -52,11 +53,24 @@ test("Recommendation form handles validation, loading, AI/basic/empty results an
   await expect(page.locator("#availableTo-error")).toHaveText("Kết thúc phải sau bắt đầu TEST DEMO.");
   await expect(page.locator("#availableTo")).toHaveAttribute("aria-invalid", "true");
   await expect(page.locator("#preference")).toHaveValue("Cây xanh DEMO");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const from = page.getByLabel("Rảnh từ", { exact: true });
+  const to = page.getByLabel("Rảnh đến", { exact: true });
+  await expect(to).toHaveAccessibleDescription("Kết thúc phải sau bắt đầu TEST DEMO.");
+  const fromTop = await from.evaluate(input => input.getBoundingClientRect().top);
+  const toTop = await to.evaluate(input => input.getBoundingClientRect().top);
+  expect(Math.abs(fromTop - toTop)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+
   await page.locator("#availableTo").fill("2030-01-02T10:00");
   await submit.click();
   await expect(page.getByRole("button", { name: "Đang tìm gợi ý…", exact: true })).toBeDisabled();
   release();
   await expect(page.getByText("AI xếp hạng", { exact: true })).toBeVisible();
+  await expect(page.locator("#availableTo-error")).toHaveCount(0);
+  await expect(to).toHaveAttribute("aria-invalid", "false");
   await expect(page.getByRole("link", { name: "Xem chi tiết và đăng ký", exact: true })).toHaveAttribute("href", "/student/activities/test-activity");
   expect(submitted[1]).toEqual({ availableFrom: "2030-01-02T01:00:00.000Z", availableTo: "2030-01-02T03:00:00.000Z", preference: "Cây xanh DEMO" });
   await submit.click();

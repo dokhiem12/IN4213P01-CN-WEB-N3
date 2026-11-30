@@ -71,7 +71,7 @@ public sealed class RecommendationPostgresTests(ApiTestFixture fixture) : IClass
         Assert.Equal(activity.Id, row.GetProperty("activity").GetProperty("id").GetGuid());
         Assert.Equal(count, await fixture.Database.Registrations(activity.Id));
         Assert.Equal(0, await fixture.Database.Use<LaborDbContext, int>(db => db.Set<PendingAction>().CountAsync()));
-        Assert.Equal(0, (await fixture.Database.Use<IdentityService, StudentDto>(service => service.MyProfileAsync(login.Account.Id, default))).TotalRecognizedHours);
+        Assert.Equal(0, (await fixture.Database.Use<IdentityService, StudentDto>(service => service.MyProfileAsync(login.Account.Id, default))).TotalRecognizedSessions);
     }
 
     [Fact]

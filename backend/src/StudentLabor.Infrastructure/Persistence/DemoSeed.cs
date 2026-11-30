@@ -50,7 +50,8 @@ internal static class DemoSeed
             "Sắp xếp tài liệu", "Vệ sinh khu vực chung", "Chuẩn bị khu sinh hoạt", "Hỗ trợ thư viện" };
         var days = new[] { 1, 2, 1, 3, -1, -3, 4, 5 };
         var starts = new[] { 7, 8, 9, 8, 7, 7, 7, 7 };
-        var hours = new[] { 3, 3, 2, 2, 3, 3, 2, 2 };
+        var durations = new[] { 3, 3, 2, 2, 3, 3, 2, 2 };
+        var sessions = new[] { 2, 1, 1, 1, 2, 3, 2, 1 };
         var capacity = new[] { 30, 10, 10, 1, 20, 20, 10, 1 };
         var activities = new List<LaborActivity>();
         for (var index = 0; index < titles.Length; index++)
@@ -62,9 +63,9 @@ internal static class DemoSeed
                 Description = $"Công việc A{index + 1}, dữ liệu giả lập DEMO.",
                 Location = "Cơ sở DEMO",
                 StartAt = start,
-                EndAt = start.AddHours(hours[index]),
+                EndAt = start.AddHours(durations[index]),
                 Capacity = capacity[index],
-                CreditHours = hours[index],
+                CreditSessions = sessions[index],
                 CreatedBy = admin.Id,
                 CreatedAt = now,
                 UpdatedAt = now,
@@ -89,7 +90,7 @@ internal static class DemoSeed
         Register(first, 4, RegistrationStatus.Registered);
         var completed = Register(first, 5, RegistrationStatus.Completed);
         db.Add(new Attendance { RegistrationId = completed.Id, Status = AttendanceStatus.Present, MarkedBy = admin.Id, MarkedAt = activities[5].EndAt });
-        db.Add(new LaborResult { RegistrationId = completed.Id, RecognizedHours = 3, ConfirmedBy = admin.Id, ConfirmedAt = activities[5].EndAt });
+        db.Add(new LaborResult { RegistrationId = completed.Id, RecognizedSessions = activities[5].CreditSessions, ConfirmedBy = admin.Id, ConfirmedAt = activities[5].EndAt });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }

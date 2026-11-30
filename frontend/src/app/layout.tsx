@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "@fontsource-variable/inter";
 import "./globals.css";
+import "./login.css";
 import { AuthProvider } from "@/features/auth-context";
 export const metadata: Metadata = {
   title: "Lao động sinh viên",

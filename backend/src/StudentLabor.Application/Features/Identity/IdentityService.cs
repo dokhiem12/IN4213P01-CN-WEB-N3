@@ -9,7 +9,7 @@ public sealed record StudentInput(string? StudentCode, string? FullName, string?
     string? Username, string? InitialPassword);
 public sealed record StudentUpdate(string? FullName, string? ClassName, string? Faculty);
 public sealed record StudentDto(Guid Id, string StudentCode, string FullName, string ClassName,
-    string Faculty, decimal TotalRecognizedHours);
+    string Faculty, decimal TotalRecognizedHours, long TotalRecognizedSessions);
 
 public interface IIdentityRepository
 {
@@ -98,7 +98,7 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
             UpdatedAt = now
         };
         await repository.AddStudentAsync(account, student, ct);
-        return new(student.Id, code, name, className, faculty, 0);
+        return new(student.Id, code, name, className, faculty, 0, 0);
     }
 
     public async Task<StudentDto> UpdateAsync(Guid id, StudentUpdate input, CancellationToken ct)
@@ -126,7 +126,7 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
     {
         var totals = await results.GetTotalsAsync(student.Id, ct);
         return new(student.Id, student.StudentCode, student.FullName, student.ClassName,
-            student.Faculty, totals.TotalRecognizedHours);
+            student.Faculty, totals.TotalRecognizedHours, totals.TotalRecognizedSessions);
     }
 
     private async Task ValidateAccountAsync(UserAccount account, CancellationToken ct)
@@ -136,7 +136,7 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
     }
 }
 
-public sealed record LaborTotals(decimal TotalRecognizedHours, int CompletedCount);
+public sealed record LaborTotals(decimal TotalRecognizedHours, int CompletedCount, long TotalRecognizedSessions);
 
 public interface ILaborResultsReader
 {

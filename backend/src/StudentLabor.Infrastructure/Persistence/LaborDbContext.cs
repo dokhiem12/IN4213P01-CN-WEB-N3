@@ -37,7 +37,11 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         {
             table.HasCheckConstraint("ck_activities_window", """ "EndAt" > "StartAt"  """);
             table.HasCheckConstraint("ck_activities_capacity", """ "Capacity" > 0 """);
-            table.HasCheckConstraint("ck_activities_hours", """ "CreditHours" > 0 """);
+            table.HasCheckConstraint("ck_activities_credit", """
+                ("CreditHours" IS NOT NULL OR "CreditSessions" IS NOT NULL)
+                AND ("CreditHours" IS NULL OR "CreditHours" > 0)
+                AND ("CreditSessions" IS NULL OR "CreditSessions" > 0)
+                """);
             table.HasCheckConstraint("ck_activities_status", """ "Status" IN ('Draft','Open','Closed','Completed') """);
         });
         activities.Property(x => x.Title).HasMaxLength(200);
@@ -67,7 +71,11 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         attendance.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.MarkedBy).OnDelete(DeleteBehavior.Restrict);
 
         var results = model.Entity<LaborResult>();
-        results.ToTable("labor_results", table => table.HasCheckConstraint("ck_results_hours", """ "RecognizedHours" > 0 """));
+        results.ToTable("labor_results", table => table.HasCheckConstraint("ck_results_credit", """
+            ("RecognizedHours" IS NOT NULL OR "RecognizedSessions" IS NOT NULL)
+            AND ("RecognizedHours" IS NULL OR "RecognizedHours" > 0)
+            AND ("RecognizedSessions" IS NULL OR "RecognizedSessions" > 0)
+            """));
         results.HasKey(x => x.RegistrationId);
         results.Property(x => x.RecognizedHours).HasPrecision(9, 2);
         results.HasOne<LaborRegistration>().WithOne().HasForeignKey<LaborResult>(x => x.RegistrationId).OnDelete(DeleteBehavior.Restrict);
