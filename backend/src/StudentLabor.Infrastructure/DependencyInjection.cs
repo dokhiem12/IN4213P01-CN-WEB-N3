@@ -54,6 +54,13 @@ public static class DependencyInjection
         services.AddScoped<IAiDiagnostics>(sp => sp.GetRequiredService<OpenAiAdapter>());
         services.AddScoped<IdentityService>();
         services.AddScoped<ActivityService>();
+        services.AddSingleton(sp =>
+        {
+            var requiredSessions = sp.GetRequiredService<IConfiguration>().GetValue<int?>("Demo:RequiredSessions");
+            if (requiredSessions is <= 0)
+                throw new InvalidOperationException("Demo:RequiredSessions must be a positive integer.");
+            return new LaborProgressPolicy(requiredSessions);
+        });
         services.AddScoped<RegistrationService>();
         services.AddScoped<ParticipationService>();
         services.AddScoped<AiActions>();
@@ -67,7 +74,11 @@ public static class DependencyInjection
     {
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<LaborDbContext>();
-        if (migrate) await db.Database.MigrateAsync(ct);
+        if (migrate)
+        {
+            await db.Database.MigrateAsync(ct);
+            await DemoSeed.ConvertLegacySessionsAsync(scope.ServiceProvider, ct);
+        }
         if (seed) await DemoSeed.RunAsync(scope.ServiceProvider, ct);
     }
 }

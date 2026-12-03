@@ -178,3 +178,33 @@ test("Live RAG answers DEMO questions with verified sources and refuses unsuppor
     record({ verified: "rag", conversationId, question, citationCount: answer.citations.length });
   }
 });
+
+test("Live SSE gives each student their own DEMO progress", async ({ page }) => {
+  for (const [username, remaining] of [["demo.student.a", 15], ["demo.student.b", 18]] as const) {
+    const token = await login(page, username);
+    const conversationId = await conversation(page);
+    await page.getByLabel("Truyền luồng", { exact: true }).check();
+    const waitMs = 60_000 - (Date.now() - lastRequestAt);
+    if (waitMs > 0) await pause(page, waitMs);
+    await page.getByLabel("Câu hỏi", { exact: true }).fill("Tôi còn thiếu bao nhiêu buổi lao động?");
+    const pending = page.waitForResponse(response => response.url().endsWith("/messages/stream") &&
+      response.request().method() === "POST", { timeout: 45_000 });
+    lastRequestAt = Date.now();
+    await page.getByRole("button", { name: "Gửi", exact: true }).click();
+    const response = await pending;
+    expect(response.ok()).toBeTruthy();
+    expect(response.headers()["content-type"]).toContain("text/event-stream");
+    await expect(page.getByText(`Mốc DEMO 18 buổi · Còn thiếu ${remaining} buổi`)).toBeVisible();
+    const historyResponse = await page.request.get(apiUrl + `/api/ai/conversations/${conversationId}/messages`, {
+      headers: { Authorization: "Bearer " + token },
+    });
+    expect(historyResponse.ok()).toBeTruthy();
+    const history = await historyResponse.json();
+    const cards = JSON.parse(history.items[0].cardsJson);
+    expect(cards).toContainEqual(expect.objectContaining({
+      kind: "laborTotals",
+      data: expect.objectContaining({ requiredSessions: 18, remainingSessions: remaining, isDemo: true }),
+    }));
+    record({ verified: "progress-stream", conversationId, requiredSessions: 18, remainingSessions: remaining });
+  }
+});

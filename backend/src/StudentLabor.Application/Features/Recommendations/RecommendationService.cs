@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.AI;
@@ -69,7 +68,6 @@ public sealed class RecommendationService(IRecommendationRepository repository, 
                     activityId = activity.Id, title = AiTextSafety.Redact(activity.Title),
                     description = AiTextSafety.Redact(activity.Description[..Math.Min(activity.Description.Length, 300)]),
                     startAt = activity.StartAt, endAt = activity.EndAt, creditSessions = activity.CreditSessions,
-                    legacyCreditHours = activity.CreditSessions is null ? activity.CreditHours : null,
                     reason = Reason(activity)
                 })
             }));
@@ -164,7 +162,7 @@ public sealed class RecommendationService(IRecommendationRepository repository, 
     public static string Reason(ActivityDto activity) =>
         activity.CreditSessions is int sessions
             ? $"Nằm trọn trong thời gian rảnh; dự kiến công nhận {sessions} buổi sau khi hoàn tất đúng quy trình."
-            : $"Nằm trọn trong thời gian rảnh; đợt cũ ghi nhận {activity.CreditHours?.ToString("0.##", CultureInfo.InvariantCulture)} giờ.";
+            : "Nằm trọn trong thời gian rảnh; đợt chưa có số buổi công nhận.";
 
     private RecommendationResult Result(string mode, string? code, IReadOnlyList<RecommendationItem> items) =>
         new(mode, code, mode switch

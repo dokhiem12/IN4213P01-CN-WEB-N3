@@ -41,6 +41,7 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
             ["Jwt:SigningKey"] = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
             ["Jwt:Issuer"] = "tests", ["Jwt:Audience"] = "tests",
             ["Demo:Password"] = "Generated-test-password-" + Guid.NewGuid().ToString("N"),
+            ["Demo:RequiredSessions"] = "18",
             ["OpenAI:ApiKey"] = "test-only-fake-provider",
             ["OpenAI:ChatModel"] = "test-chat",
             ["OpenAI:EmbeddingModel"] = "test-embedding",
@@ -121,6 +122,14 @@ public sealed class ControlledClock : TimeProvider
 // This provider is test-only and never contacts an external AI service.
 public sealed class ScriptedAiProvider : IAiProvider
 {
+    public async Task<AiReply> StreamChatAsync(IReadOnlyList<AiMessage> messages, IReadOnlyList<AiTool> tools,
+        Guid requestId, Func<CancellationToken, Task> onUpdate, CancellationToken ct)
+    {
+        var reply = await ChatAsync(messages, tools, requestId, ct);
+        await onUpdate(ct);
+        return reply;
+    }
+
     public Queue<AiReply> Replies { get; } = new();
     public int ModerationCalls { get; private set; }
     public int ChatCalls { get; private set; }

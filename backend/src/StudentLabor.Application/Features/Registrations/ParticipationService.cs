@@ -54,12 +54,13 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             if (attendance is null) throw new AppException("ATTENDANCE_REQUIRED", "Cần điểm danh trước khi xác nhận.");
             if (attendance.Status != AttendanceStatus.Present || registration.Status != RegistrationStatus.Registered)
                 throw new AppException("NOT_PRESENT", "Chỉ xác nhận kết quả cho sinh viên đã có mặt.");
+            if (activity.CreditSessions is not int sessions)
+                throw new AppException("ACTIVITY_SESSIONS_REQUIRED", "Đợt cần có mức công nhận theo buổi trước khi xác nhận kết quả.");
 
             var created = new LaborResult
             {
                 RegistrationId = registrationId,
-                RecognizedSessions = activity.CreditSessions,
-                RecognizedHours = activity.CreditSessions is null ? activity.CreditHours : null,
+                RecognizedSessions = sessions,
                 ConfirmedAt = now,
                 ConfirmedBy = adminId
             };

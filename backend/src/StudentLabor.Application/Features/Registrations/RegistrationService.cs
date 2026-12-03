@@ -5,13 +5,13 @@ using StudentLabor.Domain;
 namespace StudentLabor.Application.Features.Registrations;
 
 public sealed record ActivitySnapshot(Guid Id, string Title, string Location, DateTimeOffset StartAt,
-    DateTimeOffset EndAt, decimal? CreditHours, int? CreditSessions)
+    DateTimeOffset EndAt, int? CreditSessions)
 {
     public static ActivitySnapshot From(LaborActivity activity) =>
-        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditHours, activity.CreditSessions);
+        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditSessions);
 
     public static ActivitySnapshot From(ActivityDto activity) =>
-        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditHours, activity.CreditSessions);
+        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditSessions);
 }
 
 public sealed record RegistrationDto(Guid Id, Guid ActivityId, RegistrationStatus Status, int RemainingSlots);
@@ -38,6 +38,9 @@ public sealed record AdminDashboard(int StudentCount, int ActivityCount, int Reg
     IReadOnlyList<ActivityDto> RecentActivities);
 public sealed record ResultsDto(decimal TotalRecognizedHours, int CompletedCount, Page<HistoryItem> Results,
     long TotalRecognizedSessions);
+public sealed record LaborProgressPolicy(int? DemoRequiredSessions);
+public sealed record LaborProgress(long TotalRecognizedSessions, int CompletedCount,
+    int? RequiredSessions, long? RemainingSessions, bool IsDemo);
 
 public interface IRegistrationRepository
 {
@@ -84,7 +87,7 @@ public static class RegistrationRules
 
 public sealed class RegistrationService(ActivityService activities, IActivityRepository activityRepository,
     IRegistrationRepository repository, ILaborResultsReader results, IdentityService identity,
-    ITransaction transaction, TimeProvider clock)
+    ITransaction transaction, TimeProvider clock, LaborProgressPolicy progressPolicy)
 {
     public async Task<ActivityDto> GetDetailsAsync(Guid userId, Guid activityId, CancellationToken ct)
     {
@@ -138,6 +141,15 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
 
     public async Task<LaborTotals> MyTotalsAsync(Guid userId, CancellationToken ct) =>
         await results.GetTotalsAsync((await identity.RequireStudentAsync(userId, ct)).Id, ct);
+
+    public async Task<LaborProgress> MyProgressAsync(Guid userId, CancellationToken ct)
+    {
+        var totals = await MyTotalsAsync(userId, ct);
+        var required = progressPolicy.DemoRequiredSessions;
+        return new(totals.TotalRecognizedSessions, totals.CompletedCount, required,
+            required is int target ? Math.Max(0L, target - totals.TotalRecognizedSessions) : null,
+            required.HasValue);
+    }
 
     public async Task<ResultsDto> MyResultsAsync(Guid userId, int page, CancellationToken ct)
     {

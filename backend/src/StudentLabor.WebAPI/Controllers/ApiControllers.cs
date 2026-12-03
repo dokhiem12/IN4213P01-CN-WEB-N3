@@ -1,7 +1,10 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
+using StudentLabor.Application;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.Registrations;
@@ -99,6 +102,53 @@ public sealed class AiController(ChatService chat, AiActions actions, AiSettings
         chat.HistoryAsync(UserId, id, page, ct);
     [HttpPost("conversations/{id:guid}/messages"), EnableRateLimiting("chat")]
     public Task<ChatDto> Send(Guid id, ChatInput input, CancellationToken ct) => chat.SendAsync(UserId, id, input, ct);
+
+    [HttpPost("conversations/{id:guid}/messages/stream"), EnableRateLimiting("chat")]
+    public async Task Stream(Guid id, ChatInput input, [FromServices] IOptions<JsonOptions> json,
+        [FromServices] ILogger<AiController> logger, CancellationToken ct)
+    {
+        try
+        {
+            var turn = await chat.SendAsync(UserId, id, input, ct,
+                token => WriteEventAsync("processing", new { }, token));
+
+            // Application has validated citations, moderated the answer, and persisted the final turn.
+            if (turn.Answer is { Length: > 0 } answer)
+            {
+                var first = true;
+                foreach (var words in answer.Split(' ').Chunk(6))
+                {
+                    await WriteEventAsync("answer", new { text = (first ? "" : " ") + string.Join(' ', words) }, ct);
+                    first = false;
+                }
+            }
+            await WriteEventAsync("complete", turn, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (AppException error) when (Response.HasStarted)
+        {
+            await WriteEventAsync("error", new { error.Code, error.Message, error.Status, error.FieldErrors }, ct);
+        }
+        catch (Exception error) when (Response.HasStarted && !ct.IsCancellationRequested)
+        {
+            logger.LogError("AI stream failed {TraceId} {ErrorType}", HttpContext.TraceIdentifier, error.GetType().Name);
+            await WriteEventAsync("error",
+                new { code = "INTERNAL_ERROR", message = "Luồng phản hồi gặp lỗi. Vui lòng thử lại.", status = 500 }, ct);
+        }
+
+        async Task WriteEventAsync(string name, object data, CancellationToken token)
+        {
+            if (!Response.HasStarted)
+            {
+                Response.ContentType = "text/event-stream; charset=utf-8";
+                Response.Headers["X-Accel-Buffering"] = "no";
+            }
+            var body = JsonSerializer.Serialize(data, json.Value.JsonSerializerOptions);
+            await Response.WriteAsync($"event: {name}\ndata: {body}\n\n", token);
+            await Response.Body.FlushAsync(token);
+        }
+    }
+
     [HttpPost("actions/{id:guid}/confirm")] public Task<RegistrationDto> Confirm(Guid id, CancellationToken ct) => actions.ConfirmAsync(UserId, id, ct);
     [HttpPost("actions/{id:guid}/decline")] public Task<PendingDto> Decline(Guid id, CancellationToken ct) => actions.DeclineAsync(UserId, id, ct);
 }

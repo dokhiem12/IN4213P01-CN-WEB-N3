@@ -31,10 +31,8 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
             activities = activities.Where(x => EF.Functions.ILike(x.Title, pattern, "\\"));
         }
 
-        var rows = WithCounts(activities, db);
-        if (availableOnly)
-            rows = rows.Where(x => x.Activity.Status == ActivityStatus.Open && x.Activity.StartAt > now &&
-                x.Count < x.Activity.Capacity);
+        var rows = WithCounts(availableOnly ? OpenForRegistration(activities, now) : activities, db);
+        if (availableOnly) rows = rows.Where(x => x.Count < x.Activity.Capacity);
 
         var page = await rows.OrderBy(x => x.Activity.StartAt < now)
             .ThenBy(x => x.Activity.StartAt >= now ? x.Activity.StartAt : DateTimeOffset.MaxValue)
@@ -54,6 +52,17 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
 
     public Task<int> CountUnresolvedAsync(Guid activityId, CancellationToken ct) =>
         db.Registrations.CountAsync(x => x.ActivityId == activityId && x.Status == RegistrationStatus.Registered, ct);
+
+    public async Task<OpenActivityCounts> CountOpenAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var counts = await WithCounts(OpenForRegistration(db.Activities, now), db).GroupBy(_ => 1)
+            .Select(group => new OpenActivityCounts(group.Count(), group.Count(row => row.Count < row.Activity.Capacity)))
+            .SingleOrDefaultAsync(ct);
+        return counts ?? new OpenActivityCounts(0, 0);
+    }
+
+    private static IQueryable<LaborActivity> OpenForRegistration(IQueryable<LaborActivity> activities, DateTimeOffset now) =>
+        activities.Where(activity => activity.Status == ActivityStatus.Open && activity.StartAt > now);
 
     public async Task ApplySessionsToLegacyResultsAsync(Guid activityId, int sessions, CancellationToken ct)
     {

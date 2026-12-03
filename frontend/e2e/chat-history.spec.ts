@@ -122,3 +122,73 @@ test("Chat pagination and switching conversations clear stale messages", async (
   await expect(thread).toHaveCSS("overflow-y", "visible");
   await expect(composer).toBeVisible();
 });
+
+test("Chat renders a fragmented SSE frame and reloads the completed progress card", async ({ page }) => {
+  const question = "Tôi còn thiếu bao nhiêu buổi?";
+  const turn = {
+    conversationId: "demo-conversation", messageId: "demo-turn", question,
+    answer: "Kết quả tra cứu từ hệ thống:", errorCode: null, pendingAction: null, citations: [],
+    cardsJson: JSON.stringify([
+      { kind: "hours", data: { totalRecognizedHours: 7, completedCount: 1 } },
+      { kind: "laborTotals", data: {
+        totalRecognizedSessions: 3, completedCount: 1, totalRecognizedHours: 8,
+        requiredSessions: 18, remainingSessions: 15, isDemo: true,
+      } },
+    ]),
+    createdAt: "2030-01-01T00:00:00Z",
+  };
+  let completed = false;
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/login") {
+      return route.fulfill({ json: {
+        accessToken: "test-only-token", expiresAt: "2030-02-01T00:00:00Z",
+        account: { id: "demo-student", username: "TEST DEMO", role: "Student" },
+      } });
+    }
+    if (path === "/api/ai/status") return route.fulfill({ json: { configured: true } });
+    if (path === "/api/students/me/dashboard") {
+      return route.fulfill({ json: {
+        totalRecognizedSessions: 3, completedCount: 1, registrationCount: 1, upcomingCount: 0, upcoming: [],
+      } });
+    }
+    const items = path === "/api/ai/conversations"
+      ? [{ id: turn.conversationId, createdAt: turn.createdAt }]
+      : completed && path.endsWith("/messages") ? [turn] : [];
+    return route.fulfill({ json: { items, pageNumber: 1, hasMore: false } });
+  });
+  await page.addInitScript((savedTurn) => {
+    const fetchApi = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (typeof input !== "string" || !input.endsWith("/messages/stream")) return fetchApi(input, init);
+      const encoder = new TextEncoder();
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode("event: processing\ndata: {}\n\nevent: ans"));
+          controller.enqueue(encoder.encode("wer\ndata: {\"text\":\"Kết quả tra cứu\"}\n\n"));
+          window.addEventListener("complete-demo-stream", () => {
+            controller.enqueue(encoder.encode("event: answer\ndata: {\"text\":\" từ hệ thống:\"}\n\n"));
+            controller.enqueue(encoder.encode("event: complete\ndata: " + JSON.stringify(savedTurn) + "\n\n"));
+            controller.close();
+          }, { once: true });
+        },
+      });
+      return Promise.resolve(new Response(body, { headers: { "Content-Type": "text/event-stream" } }));
+    };
+  }, turn);
+
+  await page.goto("/login");
+  await page.getByLabel("Tên đăng nhập").fill("test.demo");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("test-only-password");
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Trợ lý AI", exact: true }).click();
+  await page.getByLabel("Truyền luồng", { exact: true }).check();
+  await page.getByRole("textbox", { name: "Câu hỏi" }).fill(question);
+  await page.getByRole("button", { name: "Gửi", exact: true }).click();
+  await expect(page.getByText("Kết quả tra cứu", { exact: true })).toBeVisible();
+  completed = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("complete-demo-stream")));
+  await expect(page.getByText("Mốc DEMO 18 buổi · Còn thiếu 15 buổi")).toBeVisible();
+  await expect(page.getByText("Kết quả tra cứu từ hệ thống:", { exact: true })).toBeVisible();
+  await expect(page.getByText(/7 giờ|8 giờ/)).toHaveCount(0);
+});

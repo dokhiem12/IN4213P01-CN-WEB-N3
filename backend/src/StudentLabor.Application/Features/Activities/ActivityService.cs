@@ -8,6 +8,7 @@ public sealed record ActivityInput(string? Title, string? Description, string? L
 public sealed record ActivityFilter(string? Search = null, ActivityStatus? Status = null,
     DateOnly? From = null, DateOnly? To = null, int Page = 1);
 public sealed record LegacySessionCreditInput(int? CreditSessions);
+public sealed record OpenActivityCounts(int Open, int Available);
 public sealed record ActivityDto(Guid Id, string Title, string Description, string Location, DateTimeOffset StartAt,
     DateTimeOffset EndAt, decimal? CreditHours, int Capacity, int RegisteredCount, int RemainingSlots,
     ActivityStatus Status, bool CanRegisterByActivityState, string? RegistrationBlockCode, DateTimeOffset ObservedAt,
@@ -21,6 +22,7 @@ public interface IActivityRepository
     Task AddActivityAsync(LaborActivity activity, CancellationToken ct);
     Task<int> CountRegistrationsAsync(Guid activityId, CancellationToken ct);
     Task<int> CountUnresolvedAsync(Guid activityId, CancellationToken ct);
+    Task<OpenActivityCounts> CountOpenAsync(DateTimeOffset now, CancellationToken ct);
     Task ApplySessionsToLegacyResultsAsync(Guid activityId, int sessions, CancellationToken ct);
 }
 
@@ -31,6 +33,8 @@ public interface ITransaction
 
 public sealed class ActivityService(IActivityRepository repository, ITransaction transaction, TimeProvider clock)
 {
+    public Task<OpenActivityCounts> CountOpenAsync(CancellationToken ct) => repository.CountOpenAsync(clock.GetUtcNow(), ct);
+
     public Task<Page<ActivityDto>> ListAsync(ActivityFilter filter, bool publishedOnly, bool availableOnly, CancellationToken ct)
     {
         var (from, to) = VietnamTime.Filter(filter.From, filter.To);
@@ -122,8 +126,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             {
                 activity.CreditSessions = sessions.Value;
                 activity.UpdatedAt = now;
-                await repository.ApplySessionsToLegacyResultsAsync(id, sessions.Value, token);
             }
+            await repository.ApplySessionsToLegacyResultsAsync(id, sessions.Value, token);
             return Describe(activity, await repository.CountRegistrationsAsync(id, token), now);
         }, ct);
 

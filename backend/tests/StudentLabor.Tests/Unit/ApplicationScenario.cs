@@ -26,11 +26,11 @@ internal sealed class ApplicationScenario
     public ChatService Chat => new(Store, Provider, new(Activities, Registrations, Actions, Knowledge),
         Actions, Diagnostics, Identity, Settings, Clock);
 
-    public ApplicationScenario()
+    public ApplicationScenario(int? demoRequiredSessions = null)
     {
         Identity = new(Store, Store, new UnusedIdentityAdapter(), new UnusedIdentityAdapter(), Clock);
         Activities = new(Store, Store, Clock);
-        Registrations = new(Activities, Store, Store, Store, Identity, Store, Clock);
+        Registrations = new(Activities, Store, Store, Store, Identity, Store, Clock, new(demoRequiredSessions));
         Participation = new(Activities, Store, Store, Store, Clock);
     }
 }
@@ -76,6 +76,13 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     public Task AddActivityAsync(LaborActivity activity, CancellationToken ct) => throw Unused();
     public Task<int> CountRegistrationsAsync(Guid id, CancellationToken ct) => Task.FromResult(Registrations.Count(x => x.ActivityId == id));
     public Task<int> CountUnresolvedAsync(Guid id, CancellationToken ct) => Task.FromResult(Registrations.Count(x => x.ActivityId == id && x.Status == RegistrationStatus.Registered));
+    public Task<OpenActivityCounts> CountOpenAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var open = ExtraActivities.Prepend(Activity).Where(activity =>
+            activity.Status == ActivityStatus.Open && activity.StartAt > now).ToList();
+        return Task.FromResult(new OpenActivityCounts(open.Count,
+            open.Count(activity => Registrations.Count(item => item.ActivityId == activity.Id) < activity.Capacity)));
+    }
     public Task ApplySessionsToLegacyResultsAsync(Guid activityId, int sessions, CancellationToken ct) => throw Unused();
     public Task<bool> LockStudentAsync(Guid id, CancellationToken ct) { LockOrder.Add("student"); return Task.FromResult(StudentLockSucceeds); }
     public Task<bool> AlreadyRegisteredAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
@@ -131,6 +138,14 @@ internal sealed class UnitDiagnostics : IAiDiagnostics
 }
 internal sealed class UnitAiProvider : IAiProvider
 {
+    public async Task<AiReply> StreamChatAsync(IReadOnlyList<AiMessage> messages, IReadOnlyList<AiTool> tools,
+        Guid requestId, Func<CancellationToken, Task> onUpdate, CancellationToken ct)
+    {
+        var reply = await ChatAsync(messages, tools, requestId, ct);
+        await onUpdate(ct);
+        return reply;
+    }
+
     public Queue<AiReply> Replies { get; } = new();
     public List<(AiMessage[] Messages, AiTool[] Tools)> Requests { get; } = [];
     public Func<string, float[]> Embedding { get; set; } = _ => [1, 0, 0];

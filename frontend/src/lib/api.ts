@@ -17,7 +17,6 @@ export type Activity = {
   startAt: string;
   endAt: string;
   creditSessions: number | null;
-  creditHours: number | null;
   capacity: number;
   registeredCount: number;
   remainingSlots: number;
@@ -30,7 +29,6 @@ export type Student = {
   fullName: string;
   className: string;
   faculty: string;
-  totalRecognizedHours: number;
   totalRecognizedSessions: number;
 };
 export type History = {
@@ -43,14 +41,12 @@ export type History = {
   registeredAt: string;
   status: string;
   attendance: string | null;
-  recognizedHours: number | null;
   recognizedSessions: number | null;
   studentCode?: string;
   fullName?: string;
   className?: string;
 };
 export type StudentDashboard = {
-  totalRecognizedHours: number;
   totalRecognizedSessions: number;
   completedCount: number;
   registrationCount: number;
@@ -68,7 +64,7 @@ export type Pending = {
   id: string;
   state: string;
   expiresAt: string;
-  activity: Pick<Activity, "id" | "title" | "location" | "startAt" | "endAt" | "creditSessions" | "creditHours">;
+  activity: Pick<Activity, "id" | "title" | "location" | "startAt" | "endAt" | "creditSessions">;
 };
 export type Chat = {
   messageId: string;
@@ -111,9 +107,8 @@ export function time(value: string) {
     timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date(value));
 }
-export function laborCreditLabel(sessions: number | null, legacyHours: number | null) {
-  if (sessions != null) return `${sessions} buổi`;
-  return legacyHours != null ? `${legacyHours} giờ (dữ liệu cũ)` : "Chưa công nhận";
+export function laborCreditLabel(sessions: number | null) {
+  return sessions != null ? `${sessions} buổi` : "Chưa có số buổi";
 }
 export class ApiError extends Error {
   constructor(
@@ -132,6 +127,18 @@ export async function api<T>(
   method = "GET",
   body?: unknown,
 ): Promise<T> {
+  const response = await apiRequest(path, session, method, body);
+  return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export async function apiRequest(
+  path: string,
+  session: Session | null,
+  method: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  accept?: string,
+): Promise<Response> {
   const response = await fetch(
     (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5080") +
       "/api/" +
@@ -141,9 +148,11 @@ export async function api<T>(
       headers: {
         ...(session ? { Authorization: "Bearer " + session.accessToken } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(accept ? { Accept: accept } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
       cache: "no-store",
+      signal,
     },
   );
   if (!response.ok) {
@@ -161,5 +170,5 @@ export async function api<T>(
       problem?.fieldErrors ?? {},
     );
   }
-  return response.status === 204 ? (undefined as T) : response.json();
+  return response;
 }

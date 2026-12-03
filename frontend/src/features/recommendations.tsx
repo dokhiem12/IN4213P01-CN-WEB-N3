@@ -99,7 +99,7 @@ export function Recommendations({ session }: { session: Session }) {
         {result.recommendations.map(({ activity, reason }) => <article className="card activity-card" key={activity.id}>
           <div className="activity-head">
             <span className={"badge status-" + activity.status.toLowerCase()}>Còn {activity.remainingSlots} chỗ</span>
-            <span className="hours-chip">Dự kiến {laborCreditLabel(activity.creditSessions, activity.creditHours)}</span>
+            <span className="hours-chip">Dự kiến {laborCreditLabel(activity.creditSessions)}</span>
           </div>
           <h2>{activity.title}</h2>
           <ul className="meta">

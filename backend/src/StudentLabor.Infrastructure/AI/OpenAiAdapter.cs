@@ -1,6 +1,7 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -90,7 +91,15 @@ public sealed class OpenAiAdapter(IOptions<OpenAiOptions> options, ILogger<OpenA
         });
     }
     public Task<AiReply> ChatAsync(IReadOnlyList<AiMessage> messages, IReadOnlyList<AiTool> tools,
-        Guid requestId, CancellationToken ct) => RunAsync("chat", options.Value.ChatModel, requestId, async () =>
+        Guid requestId, CancellationToken ct) => ChatCoreAsync(messages, tools, requestId, null, ct);
+
+    public Task<AiReply> StreamChatAsync(IReadOnlyList<AiMessage> messages, IReadOnlyList<AiTool> tools,
+        Guid requestId, Func<CancellationToken, Task> onUpdate, CancellationToken ct) =>
+        ChatCoreAsync(messages, tools, requestId, onUpdate, ct);
+
+    private Task<AiReply> ChatCoreAsync(IReadOnlyList<AiMessage> messages, IReadOnlyList<AiTool> tools,
+        Guid requestId, Func<CancellationToken, Task>? onUpdate, CancellationToken ct) =>
+        RunAsync("chat", options.Value.ChatModel, requestId, async () =>
     {
         var converted = new List<ChatMessage>();
         foreach (var message in messages)
@@ -115,13 +124,72 @@ public sealed class OpenAiAdapter(IOptions<OpenAiOptions> options, ILogger<OpenA
         };
         foreach (var tool in tools)
             config.Tools.Add(ChatTool.CreateFunctionTool(tool.Name, tool.Description, BinaryData.FromString(tool.Parameters)));
-        var completion = (await Client("chat").GetChatClient(options.Value.ChatModel).CompleteChatAsync(converted, config, ct)).Value;
+        var client = Client("chat").GetChatClient(options.Value.ChatModel);
+        if (onUpdate is not null)
+            return await ReadStreamAsync(client, converted, config, onUpdate, ct);
+
+        var completion = (await client.CompleteChatAsync(converted, config, ct)).Value;
         log.LogInformation("AI usage {RequestId} {Model} input={Input} output={Output}", requestId,
             options.Value.ChatModel, completion.Usage?.InputTokenCount, completion.Usage?.OutputTokenCount);
         var reply = new AiReply(string.Concat(completion.Content.Select(x => x.Text)),
             completion.ToolCalls.Select(x => new AiCall(x.Id, x.FunctionName, x.FunctionArguments.ToString())).ToArray());
         return new ProviderResult<AiReply>(reply, completion.Usage?.InputTokenCount, completion.Usage?.OutputTokenCount);
     }, ct);
+
+    private static async Task<ProviderResult<AiReply>> ReadStreamAsync(ChatClient client, IReadOnlyList<ChatMessage> messages,
+        ChatCompletionOptions config, Func<CancellationToken, Task> onUpdate, CancellationToken ct)
+    {
+        var text = new StringBuilder();
+        var calls = new SortedDictionary<int, StreamToolCall>();
+        ChatTokenUsage? tokens = null;
+        ChatFinishReason? finish = null;
+        long? lastUpdate = null;
+        await foreach (var update in client.CompleteChatStreamingAsync(messages, config, ct).WithCancellation(ct))
+        {
+            foreach (var part in update.ContentUpdate)
+                text.Append(part.Text);
+            foreach (var tool in update.ToolCallUpdates)
+            {
+                if (!calls.TryGetValue(tool.Index, out var call))
+                {
+                    if (calls.Count >= 8)
+                        throw new AppException("AI_TOOL_LIMIT", "Trợ lý yêu cầu quá nhiều công cụ. Vui lòng thử lại.", 503);
+                    calls.Add(tool.Index, call = new());
+                }
+                call.Id ??= tool.ToolCallId;
+                call.Name ??= tool.FunctionName;
+                call.Arguments.Append(tool.FunctionArgumentsUpdate?.ToString());
+                if (call.Arguments.Length > 1600)
+                    throw new AppException("AI_TOOL_ARGUMENTS_INVALID", "Tham số công cụ không hợp lệ.", 422);
+            }
+            if (text.Length > 32_000)
+                throw new AppException("AI_RESPONSE_TOO_LONG", "Phản hồi của trợ lý vượt giới hạn.", 503);
+
+            tokens = update.Usage ?? tokens;
+            finish = update.FinishReason ?? finish;
+            if ((update.ContentUpdate.Count > 0 || update.ToolCallUpdates.Count > 0) &&
+                (lastUpdate is null || Stopwatch.GetElapsedTime(lastUpdate.Value).TotalMilliseconds >= 250))
+            {
+                lastUpdate = Stopwatch.GetTimestamp();
+                await onUpdate(ct);
+            }
+        }
+        if (finish is not (ChatFinishReason.Stop or ChatFinishReason.ToolCalls) ||
+            (finish == ChatFinishReason.ToolCalls) != (calls.Count > 0) ||
+            calls.Values.Any(x => string.IsNullOrWhiteSpace(x.Id) || string.IsNullOrWhiteSpace(x.Name)))
+            throw new AppException("AI_STREAM_INCOMPLETE", "Luồng phản hồi của trợ lý kết thúc chưa đầy đủ. Vui lòng thử lại.", 503);
+
+        return new(new AiReply(text.ToString(),
+            calls.Values.Select(x => new AiCall(x.Id!, x.Name!, x.Arguments.ToString())).ToArray()),
+            tokens?.InputTokenCount, tokens?.OutputTokenCount);
+    }
+
+    private sealed class StreamToolCall
+    {
+        public string? Id { get; set; }
+        public string? Name { get; set; }
+        public StringBuilder Arguments { get; } = new();
+    }
     public Task<bool> FlaggedAsync(string text, Guid requestId, CancellationToken ct) =>
         RunAsync("moderation", options.Value.ModerationModel, requestId, async () =>
             new ProviderResult<bool>((await Client("moderation").GetModerationClient(options.Value.ModerationModel).ClassifyTextAsync(text, ct)).Value.Flagged), ct);

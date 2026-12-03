@@ -2,12 +2,51 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using StudentLabor.Application;
+using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Domain;
 namespace StudentLabor.Infrastructure.Persistence;
 
 internal static class DemoSeed
 {
+    private const string Location = "Cơ sở DEMO";
+    private static readonly (string Title, int Sessions)[] ActivityCredits =
+    [
+        ("Vệ sinh khuôn viên trường", 2), ("Chăm sóc cây xanh", 1), ("Vệ sinh phòng học", 1),
+        ("Hỗ trợ sự kiện", 1), ("Sắp xếp tài liệu", 2), ("Vệ sinh khu vực chung", 3),
+        ("Chuẩn bị khu sinh hoạt", 2), ("Hỗ trợ thư viện", 1)
+    ];
+
+    private static string Description(int index) => $"Công việc A{index + 1}, dữ liệu giả lập DEMO.";
+
+    public static async Task ConvertLegacySessionsAsync(IServiceProvider services, CancellationToken ct)
+    {
+        var db = services.GetRequiredService<LaborDbContext>();
+        var activities = services.GetRequiredService<ActivityService>();
+        var results = from registration in db.Registrations
+                      join result in db.Results on registration.Id equals result.RegistrationId
+                      where registration.Status == RegistrationStatus.Completed
+                      select new { registration.ActivityId, result.RecognizedHours, result.RecognizedSessions };
+        var legacy = await (from activity in db.Activities
+                            join creator in db.Users on activity.CreatedBy equals creator.Id
+                            where activity.CreditHours != null && (activity.CreditSessions != null
+                                ? results.Any(result => result.ActivityId == activity.Id &&
+                                    result.RecognizedHours != null && result.RecognizedSessions == null)
+                                : creator.Username == "demo.admin" && activity.CreatedAt == creator.CreatedAt &&
+                                  activity.Location == Location && !results.Any(result => result.ActivityId == activity.Id &&
+                                      result.RecognizedSessions == null && result.RecognizedHours != activity.CreditHours))
+                            select new { activity.Id, activity.Title, activity.Description, activity.CreditSessions })
+            .ToListAsync(ct);
+        var demoCredits = ActivityCredits.Select((item, index) => (item.Title, item.Sessions, Description: Description(index)))
+            .ToDictionary(item => (item.Title, item.Description), item => item.Sessions);
+        foreach (var activity in legacy)
+        {
+            var sessions = activity.CreditSessions ?? demoCredits.GetValueOrDefault((activity.Title, activity.Description));
+            if (sessions > 0)
+                await activities.ConfigureLegacySessionsAsync(activity.Id, new(sessions), ct);
+        }
+    }
+
     public static async Task RunAsync(IServiceProvider services, CancellationToken ct)
     {
         var db = services.GetRequiredService<LaborDbContext>();
@@ -46,26 +85,24 @@ internal static class DemoSeed
         var first = CreateStudent("demo.student.a", "DEMO001", "Sinh viên A (DEMO)");
         var second = CreateStudent("demo.student.b", "DEMO002", "Sinh viên B (DEMO)");
         var day = DateOnly.FromDateTime(now.ToOffset(VietnamTime.Offset).DateTime);
-        var titles = new[] { "Vệ sinh khuôn viên trường", "Chăm sóc cây xanh", "Vệ sinh phòng học", "Hỗ trợ sự kiện",
-            "Sắp xếp tài liệu", "Vệ sinh khu vực chung", "Chuẩn bị khu sinh hoạt", "Hỗ trợ thư viện" };
         var days = new[] { 1, 2, 1, 3, -1, -3, 4, 5 };
         var starts = new[] { 7, 8, 9, 8, 7, 7, 7, 7 };
         var durations = new[] { 3, 3, 2, 2, 3, 3, 2, 2 };
-        var sessions = new[] { 2, 1, 1, 1, 2, 3, 2, 1 };
         var capacity = new[] { 30, 10, 10, 1, 20, 20, 10, 1 };
         var activities = new List<LaborActivity>();
-        for (var index = 0; index < titles.Length; index++)
+        for (var index = 0; index < ActivityCredits.Length; index++)
         {
+            var (title, sessions) = ActivityCredits[index];
             var start = VietnamTime.StartOfDay(day.AddDays(days[index])).AddHours(starts[index]);
             var activity = new LaborActivity
             {
-                Title = titles[index],
-                Description = $"Công việc A{index + 1}, dữ liệu giả lập DEMO.",
-                Location = "Cơ sở DEMO",
+                Title = title,
+                Description = Description(index),
+                Location = Location,
                 StartAt = start,
                 EndAt = start.AddHours(durations[index]),
                 Capacity = capacity[index],
-                CreditSessions = sessions[index],
+                CreditSessions = sessions,
                 CreatedBy = admin.Id,
                 CreatedAt = now,
                 UpdatedAt = now,

@@ -17,6 +17,8 @@ public interface IAiProvider
 {
     Task<AiReply> ChatAsync(IReadOnlyList<AiMessage> messages, IReadOnlyList<AiTool> tools, Guid requestId,
         CancellationToken ct);
+    Task<AiReply> StreamChatAsync(IReadOnlyList<AiMessage> messages, IReadOnlyList<AiTool> tools, Guid requestId,
+        Func<CancellationToken, Task> onUpdate, CancellationToken ct);
     Task<bool> FlaggedAsync(string text, Guid requestId, CancellationToken ct);
     Task<float[]> EmbedAsync(string text, Guid requestId, CancellationToken ct);
 }

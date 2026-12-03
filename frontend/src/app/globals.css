@@ -1433,6 +1433,21 @@ main .profile-hours .panel-link:hover {
   height: 38px;
 }
 
+.chat-stream-option {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  font-size: 0.875rem;
+}
+
+.chat-stream-option input {
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin: 0;
+}
+
 .chat-inline-page {
   grid-column: 1 / -1;
 }

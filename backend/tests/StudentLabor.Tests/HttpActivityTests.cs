@@ -7,6 +7,7 @@ using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Domain;
+using StudentLabor.Infrastructure;
 using StudentLabor.Infrastructure.Persistence;
 using Xunit;
 
@@ -72,6 +73,56 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
         Assert.Equal(endAt, stored.ConfirmedAt);
         Assert.Equal(new LaborTotals(0, 1, 3), await Totals(student.UserId));
         Assert.Equal(new LaborTotals(0, 0, 0), await Totals(absent.UserId));
+    }
+
+    [Fact]
+    public async Task MigrateBackfillsSeedCreditsAndPreservesConfiguredAndUnmappedActivities()
+    {
+        var database = fixture.Database;
+        var seedDescription = "Công việc A6, dữ liệu giả lập DEMO.";
+        var seedTitle = "Vệ sinh khu vực chung";
+        var originalCredit = await database.Use<LaborDbContext, int>(db => db.Activities
+            .Where(activity => activity.Description == seedDescription).Select(activity => activity.CreditSessions!.Value).SingleAsync());
+        var unconfigured = new LaborActivity
+        {
+            Title = seedTitle, Description = seedDescription, Location = "Cơ sở DEMO",
+            CreatedAt = database.Clock.GetUtcNow().AddMinutes(1), CreatedBy = database.AdminId,
+            StartAt = database.Clock.GetUtcNow().AddDays(1), EndAt = database.Clock.GetUtcNow().AddDays(1).AddHours(3),
+            Capacity = 5, CreditHours = 3
+        };
+        var resultId = await database.Use<LaborDbContext, Guid>(async db =>
+        {
+            var original = await db.Activities.SingleAsync(activity => activity.Description == seedDescription);
+            var resultId = await db.Registrations.Where(item => item.ActivityId == original.Id)
+                .Select(item => item.Id).SingleAsync();
+            await db.Activities.Where(activity => activity.Id == original.Id).ExecuteUpdateAsync(setters => setters
+                .SetProperty(activity => activity.CreditHours, 3m)
+                .SetProperty(activity => activity.CreditSessions, (int?)null));
+            await db.Results.Where(result => result.RegistrationId == resultId).ExecuteUpdateAsync(setters => setters
+                .SetProperty(result => result.RecognizedHours, 3m)
+                .SetProperty(result => result.RecognizedSessions, (int?)null));
+            await db.Activities.Where(activity => activity.Description == "Công việc A2, dữ liệu giả lập DEMO.")
+                .ExecuteUpdateAsync(setters => setters.SetProperty(activity => activity.CreditHours, 3m)
+                    .SetProperty(activity => activity.CreditSessions, 4));
+            db.Add(unconfigured);
+            await db.SaveChangesAsync();
+            return resultId;
+        });
+
+        await DependencyInjection.InitializeAsync(database.Services, true, false, default);
+        await DependencyInjection.InitializeAsync(database.Services, true, false, default);
+
+        await database.Use<LaborDbContext, bool>(async db =>
+        {
+            var seed = await db.Activities.SingleAsync(activity => activity.Description == seedDescription && activity.Id != unconfigured.Id);
+            var result = await db.Results.SingleAsync(item => item.RegistrationId == resultId);
+            Assert.Equal(originalCredit, seed.CreditSessions);
+            Assert.Equal(originalCredit, result.RecognizedSessions);
+            Assert.Equal(3m, result.RecognizedHours);
+            Assert.Equal(4, (await db.Activities.SingleAsync(activity => activity.Description == "Công việc A2, dữ liệu giả lập DEMO.")).CreditSessions);
+            Assert.Null((await db.Activities.FindAsync(unconfigured.Id))!.CreditSessions);
+            return true;
+        });
     }
 
     [Theory]

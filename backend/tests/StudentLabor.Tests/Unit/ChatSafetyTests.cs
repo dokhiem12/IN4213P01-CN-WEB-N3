@@ -8,6 +8,50 @@ namespace StudentLabor.Tests.Unit;
 
 public sealed class ChatSafetyTests
 {
+    [Theory]
+    [InlineData(18, 3, 15)]
+    [InlineData(18, 20, 0)]
+    [InlineData(null, 3, null)]
+    public async Task LaborProgressUsesConfiguredDemoTargetAndClampsRemaining(int? target, int recognized, int? remaining)
+    {
+        var scenario = new ApplicationScenario(target);
+        scenario.Store.Results.Add(new() { RecognizedSessions = recognized });
+
+        var progress = await scenario.Registrations.MyProgressAsync(scenario.Store.Student.UserId, default);
+
+        Assert.Equal(recognized, progress.TotalRecognizedSessions);
+        Assert.Equal(target, progress.RequiredSessions);
+        Assert.Equal((long?)remaining, progress.RemainingSessions);
+        Assert.Equal(target.HasValue, progress.IsDemo);
+    }
+
+    [Fact]
+    public async Task OpenActivityCountKeepsModerationAndDoesNotSendMixedRequestsDownTheDirectRoute()
+    {
+        var scenario = new ApplicationScenario();
+        var userId = scenario.Store.Student.UserId;
+        var conversation = await scenario.Chat.CreateAsync(userId, default);
+        const string question = "hiện có bao nhiêu đợt lao động còn mở";
+        scenario.Provider.OnChat = () => throw new AppException("AI_RATE_LIMITED", "Rate limited TEST.", 503);
+
+        scenario.Provider.BlockInput = true;
+        var blocked = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Chat.SendAsync(userId, conversation.Id, new(question), default));
+        Assert.Equal("AI_CONTENT_BLOCKED", blocked.Code);
+        Assert.Empty(scenario.Store.Turns);
+
+        scenario.Provider.BlockInput = false;
+        var answer = await scenario.Chat.SendAsync(userId, conversation.Id, new(question), default);
+        Assert.Contains("1 đợt lao động đang mở đăng ký", answer.Answer);
+        Assert.Empty(scenario.Provider.Requests);
+
+        var mixed = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Chat.SendAsync(userId, conversation.Id, new(question + " và đăng ký giúp tôi"), default));
+        Assert.Equal("AI_RATE_LIMITED", mixed.Code);
+        Assert.Single(scenario.Provider.Requests);
+        Assert.Empty(scenario.Store.Actions);
+    }
+
     [Fact]
     public async Task T30_UnknownToolNameIsNotCopiedIntoDiagnostics()
     {

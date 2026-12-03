@@ -34,6 +34,7 @@ import { useSession } from "@/features/auth-context";
 import { Login } from "@/features/login";
 import { Recommendations } from "@/features/recommendations";
 import { AiUsagePanel } from "@/features/ai-usage";
+import { streamChat } from "@/lib/chat-stream";
 import {
   api,
   ApiError,
@@ -280,7 +281,7 @@ function ActivityCard({
         <span className={"badge status-" + (block ? "closed" : activity.status.toLowerCase())}>
           {status}
         </span>
-        <span className="hours-chip">{laborCreditLabel(activity.creditSessions, activity.creditHours)}</span>
+        <span className="hours-chip">{laborCreditLabel(activity.creditSessions)}</span>
       </div>
       <h2>
         <Link href={base + "/" + activity.id}>{activity.title}</Link>
@@ -483,21 +484,18 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
             <section className="card activity-detail-aside">
               <h2>Thông tin đăng ký</h2>
               <div className="detail-metrics">
-                <div><strong>{laborCreditLabel(data.creditSessions, data.creditHours)}</strong><small>Mức công nhận của đợt</small></div>
+                <div><strong>{laborCreditLabel(data.creditSessions)}</strong><small>Mức công nhận của đợt</small></div>
                 <div><strong>{data.remainingSlots} / {data.capacity}</strong><small>Chỗ còn lại</small></div>
               </div>
               <p className="detail-registration-count">{data.registeredCount} đã đăng ký</p>
-              {admin && data.creditHours !== null && data.creditSessions !== null && (
-                <p><small>Số giờ gốc đã lưu của đợt: {data.creditHours} giờ.</small></p>
-              )}
-              {admin && data.creditSessions === null && data.creditHours !== null && (
+              {admin && data.creditSessions === null && (
                 <form className="legacy-session-form" onSubmit={event => {
                   event.preventDefault();
                   const sessions = Number(new FormData(event.currentTarget).get("creditSessions"));
                   void action("session-credit", sessions);
                 }}>
                   <div className="field">
-                    <label htmlFor="legacy-credit-sessions">Số buổi công nhận của đợt cũ</label>
+                    <label htmlFor="legacy-credit-sessions">Số buổi công nhận</label>
                     <input id="legacy-credit-sessions" name="creditSessions" type="number"
                       required min={1} max={2147483647} step={1} disabled={busy}
                       aria-describedby="legacy-credit-hint" />
@@ -602,8 +600,7 @@ function Dashboard({ session }: { session: Session }) {
       ],
     ]
     : [
-      ["Buổi đã công nhận", studentData?.totalRecognizedSessions, Clock,
-        studentData?.totalRecognizedHours ? `${studentData.totalRecognizedHours} giờ cũ chờ cài số buổi` : "Tổng số buổi hợp lệ"],
+      ["Buổi đã công nhận", studentData?.totalRecognizedSessions, Clock, "Tổng số buổi hợp lệ"],
       ["Đợt đã đăng ký", data?.registrationCount, FileText, "Tổng số đợt tham gia"],
       ["Đã hoàn thành", data?.completedCount, CheckCircle2, "Đã xác nhận kết quả"],
       ["Sắp tham gia", studentData?.upcomingCount, CalendarDays, "Lịch trong thời gian tới"],
@@ -717,7 +714,7 @@ function Dashboard({ session }: { session: Session }) {
                                   {labels[x.status]}
                                 </span>
                                 <span className="hours-chip">
-                                  {laborCreditLabel(x.creditSessions, x.creditHours)}
+                                  {laborCreditLabel(x.creditSessions)}
                                 </span>
                               </div>
                               <div className="recent-meta">
@@ -993,7 +990,6 @@ function Profile({ session }: { session: Session }) {
             <strong className="hours">
               {data.totalRecognizedSessions} buổi đã công nhận
             </strong>
-            {data.totalRecognizedHours > 0 && <small>{data.totalRecognizedHours} giờ cũ chờ cài số buổi</small>}
             <Link href="/student/registrations" className="panel-link">
               Xem lịch sử lao động <ChevronRight size={15} aria-hidden="true" />
             </Link>
@@ -1211,9 +1207,9 @@ function Registrations({
                     )}
                   </td>
                   <td role="cell" data-label="Kết quả công nhận">
-                    {x.recognizedSessions != null || x.recognizedHours != null ? (
+                    {x.recognizedSessions != null ? (
                       <span className="hours-chip accent">
-                        {laborCreditLabel(x.recognizedSessions, x.recognizedHours)}
+                        {laborCreditLabel(x.recognizedSessions)}
                       </span>
                     ) : (
                       <span className="muted-cell">Chưa công nhận</span>
@@ -1282,7 +1278,7 @@ function Editor({
   const [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
-  const legacyActivity = kind === "activities" && !creating && data?.creditSessions == null && data?.creditHours != null;
+  const needsSessionCredit = kind === "activities" && !creating && data?.creditSessions === null;
   const maximumLengths: Record<string, number> = {
     studentCode: 40, username: 100, initialPassword: 256, fullName: 150,
     className: 100, faculty: 120, title: 200, description: 4000, location: 300,
@@ -1348,7 +1344,7 @@ function Editor({
             ["startAt", "Bắt đầu"],
             ["endAt", "Kết thúc"],
             ["capacity", "Sức chứa"],
-            ...(legacyActivity ? [] : [["creditSessions", "Số buổi công nhận"]] as [string, string][]),
+            ...(needsSessionCredit ? [] : [["creditSessions", "Số buổi công nhận"]] as [string, string][]),
           ],
         },
       ];
@@ -1397,8 +1393,8 @@ function Editor({
             : "Điều chỉnh thông tin đợt lao động."}
       />
       <Feedback error={error} loading={!data} />
-      {legacyActivity && (
-        <p className="note-box">Đợt đang lưu theo giờ. Cài số buổi tại{" "}
+      {needsSessionCredit && (
+        <p className="note-box">Đợt chưa có mức công nhận. Cài số buổi tại{" "}
           <Link href={"/" + endpoint}>trang chi tiết đợt</Link>.
         </p>
       )}
@@ -1501,6 +1497,9 @@ function Editor({
 function ChatPanel({ session }: { session: Session }) {
   const composerInput = useRef<HTMLInputElement>(null);
   const thread = useRef<HTMLDivElement>(null);
+  const streamController = useRef<AbortController | null>(null);
+  const [streaming, setStreaming] = useState(false);
+  const [streamPreview, setStreamPreview] = useState<{ question: string; answer: string; processing: boolean } | null>(null);
   const [conversationPage, setConversationPage] = useState(1);
   const [historyPage, setHistoryPage] = useState(1);
   const { data: status, error: statusError } = useData<{ configured: boolean }>(
@@ -1528,11 +1527,12 @@ function ChatPanel({ session }: { session: Session }) {
     session,
   );
   const newestMessageId = history?.items[0]?.messageId;
+  useEffect(() => () => streamController.current?.abort(), []);
   useEffect(() => {
-    if (newestMessageId && thread.current) {
+    if ((newestMessageId || streamPreview) && thread.current) {
       thread.current.scrollTop = historyPage === 1 ? thread.current.scrollHeight : 0;
     }
-  }, [historyPage, newestMessageId]);
+  }, [historyPage, newestMessageId, streamPreview]);
 
   async function create() {
     try {
@@ -1551,20 +1551,30 @@ function ChatPanel({ session }: { session: Session }) {
   }
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!selected) return;
+    if (!selected || busy) return;
     setBusy(true);
     setFailure("");
     try {
-      await api("ai/conversations/" + selected + "/messages", session, "POST", {
-        message,
-      });
+      if (streaming) {
+        const controller = new AbortController();
+        streamController.current = controller;
+        setHistoryPage(1);
+        setStreamPreview({ question: message, answer: "", processing: false });
+        await streamChat(selected, session, message, controller.signal,
+          () => setStreamPreview((preview) => preview && (preview.processing ? preview : { ...preview, processing: true })),
+          (part) => setStreamPreview((preview) => preview && { ...preview, answer: preview.answer + part }));
+      } else {
+        await api("ai/conversations/" + selected + "/messages", session, "POST", { message });
+      }
       setMessage("");
       setHistoryPage(1);
       refresh();
     } catch (error) {
-      setFailure((error as Error).message);
+      setFailure(streamController.current?.signal.aborted ? "Đã dừng nhận phản hồi." : (error as Error).message);
       refresh();
     } finally {
+      streamController.current = null;
+      setStreamPreview(null);
       setBusy(false);
     }
   }
@@ -1581,10 +1591,10 @@ function ChatPanel({ session }: { session: Session }) {
     }
   }
   const samplePrompts = [
-    { label: "Đợt đang mở", question: "Có đợt lao động nào đang mở không?" },
+    { label: "Số đợt đang mở", question: "Hiện có bao nhiêu đợt lao động đang mở?" },
     {
-      label: "Buổi đã công nhận",
-      question: "Tôi đã được công nhận bao nhiêu buổi lao động?",
+      label: "Số buổi còn thiếu",
+      question: "Tôi còn thiếu bao nhiêu buổi lao động?",
     },
     {
       label: "Đăng ký và điểm danh",
@@ -1609,7 +1619,7 @@ function ChatPanel({ session }: { session: Session }) {
             </>
           ) : "Tra cứu đợt lao động, lịch cá nhân và quy trình DEMO."}
         actions={status?.configured && (
-          <span className="badge status-open">Sẵn sàng hỗ trợ</span>
+          <span className="badge status-open">Đã cấu hình AI</span>
         )}
       />
       <Feedback error={error || statusError} loading={!status} />
@@ -1636,6 +1646,11 @@ function ChatPanel({ session }: { session: Session }) {
             <Plus size={15} strokeWidth={2} aria-hidden="true" />
             Hội thoại mới
           </Button>
+          <label className="chat-stream-option">
+            <input type="checkbox" checked={streaming} disabled={busy}
+              onChange={(event) => setStreaming(event.target.checked)} />
+            Truyền luồng
+          </label>
           {conversations && (conversations.hasMore || conversationPage > 1) && (
             <section
               aria-label="Phân trang hội thoại"
@@ -1685,7 +1700,7 @@ function ChatPanel({ session }: { session: Session }) {
           ) : (
             <>
               <Feedback error={historyError} loading={!history} />
-              {history && history.items.length === 0 && (
+              {history && history.items.length === 0 && !streamPreview && (
                 <div className="chat-empty compact">
                   <p>Nhập câu hỏi hoặc chọn một gợi ý bên dưới.</p>
                 </div>
@@ -1713,7 +1728,7 @@ function ChatPanel({ session }: { session: Session }) {
                           {turn.answer ??
                             (turn.errorCode
                               ? "Tin nhắn gặp lỗi. Vui lòng thử lại."
-                              : "Đang xử lý…")}
+                              : "Phản hồi chưa hoàn tất.")}
                         </p>
                         {turn.cardsJson && (
                           <VerifiedCards json={turn.cardsJson} />
@@ -1742,7 +1757,7 @@ function ChatPanel({ session }: { session: Session }) {
                               {time(turn.pendingAction.activity.endAt)}
                               <br />
                               {turn.pendingAction.activity.location} ·{" "}
-                              {laborCreditLabel(turn.pendingAction.activity.creditSessions, turn.pendingAction.activity.creditHours)}
+                              {laborCreditLabel(turn.pendingAction.activity.creditSessions)}
                             </p>
                             <small>
                               Hạn xác nhận:{" "}
@@ -1780,6 +1795,24 @@ function ChatPanel({ session }: { session: Session }) {
                     </div>
                   </article>
                 ))}
+              {streamPreview && (
+                <article className="chat-exchange">
+                  <div className="msg-row user">
+                    <span className="msg-who">Bạn</span>
+                    <p className="message msg-user">{streamPreview.question}</p>
+                  </div>
+                  <div className="msg-row assistant">
+                    <span className="msg-who">Trợ lý AI</span>
+                    <div className="msg-assistant">
+                      {streamPreview.answer
+                        ? <p className="message">{streamPreview.answer}</p>
+                        : <p className="message" role="status">
+                          {streamPreview.processing ? "Đang xử lý và kiểm tra phản hồi…" : "Đang gửi câu hỏi…"}
+                        </p>}
+                    </div>
+                  </div>
+                </article>
+              )}
               {history && (history.hasMore || historyPage > 1) && (
                 <section
                   aria-label="Phân trang tin nhắn"
@@ -1827,6 +1860,11 @@ function ChatPanel({ session }: { session: Session }) {
                 <Send size={15} strokeWidth={2} aria-hidden="true" />
                 {busy ? "Đang trả lời…" : "Gửi"}
               </Button>
+              {streamPreview && (
+                <Button type="button" variant="outline" onClick={() => streamController.current?.abort()}>
+                  Dừng
+                </Button>
+              )}
             </form>
           )}
         </div>
@@ -1843,16 +1881,20 @@ function VerifiedCards({ json }: { json: string }) {
   }
   return (
     <>
-      {cards.map((card, index) =>
-        card.kind === "laborTotals" || card.kind === "hours" ? (
+      {cards.filter((card) => card.kind !== "hours").map((card, index) =>
+        card.kind === "laborTotals" ? (
           <p key={index}>
-            <strong>{card.kind === "laborTotals"
-              ? `${String(card.data.totalRecognizedSessions)} buổi`
-              : `${String(card.data.totalRecognizedHours)} giờ (dữ liệu cũ)`}</strong> ·{" "}
+            <strong>{String(card.data.totalRecognizedSessions)} buổi</strong> ·{" "}
             {String(card.data.completedCount)} đợt hoàn thành
-            {card.kind === "laborTotals" && Number(card.data.totalRecognizedHours) > 0 && (
-              <> · {String(card.data.totalRecognizedHours)} giờ cũ chờ cài số buổi</>
+            {typeof card.data.requiredSessions === "number" && typeof card.data.remainingSessions === "number" && (
+              <>
+                <br />
+                Mốc DEMO {card.data.requiredSessions} buổi · {card.data.remainingSessions === 0
+                  ? "Đã đủ buổi"
+                  : `Còn thiếu ${card.data.remainingSessions} buổi`}
+              </>
             )}
+            {card.data.requiredSessions === null && <> · Chưa cấu hình mốc cần đạt</>}
           </p>
         ) : (
           <div key={index}>
@@ -1879,6 +1921,18 @@ function VerifiedCards({ json }: { json: string }) {
                   <>
                     <br />
                     {String(item.remainingSlots)} chỗ còn lại
+                  </>
+                )}
+                {typeof item.location === "string" && (
+                  <>
+                    <br />
+                    {item.location}
+                  </>
+                )}
+                {typeof item.creditSessions === "number" && (
+                  <>
+                    <br />
+                    {laborCreditLabel(item.creditSessions)}
                   </>
                 )}
                 {item.status ? (

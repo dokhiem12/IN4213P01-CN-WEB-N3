@@ -419,3 +419,22 @@ Chrome mở 18 màn hình trên dữ liệu DEMO của hai vai trò, gồm đăn
 - Frontend build, lint, typecheck và 16/16 E2E đạt. Chrome trên app local đã kiểm tra ô số buổi trống khi tạo mới, validation số nguyên và hộp xác nhận chuyển đợt cũ. Yêu cầu thử từ trình duyệt đến endpoint chuyển đợt được chặn ở phía test để giữ dữ liệu DEMO local, còn thao tác ghi thật đã chạy trên DB riêng trong kiểm thử HTTP.
 - `BrowserWorkflowTests` đạt 4 workflow với API và PostgreSQL riêng khi chạy lại. Workflow chatbot dùng provider giả lập. Tài liệu RAG DEMO 1.1 đã lập chỉ mục thật với Ollama và pgvector gồm 4 đoạn.
 - Kiểm tra HTTP riêng với provider AI thật, dữ liệu DEMO và PostgreSQL riêng đã nhận thẻ `laborTotals` với đúng 3 buổi từ backend.
+
+## Tiến độ DEMO và truyền luồng Chương 7
+
+- Thẻ chatbot lấy số buổi đã công nhận của tài khoản hiện tại và đọc mốc DEMO từ cấu hình backend. Mốc 18 dùng trong Development, kết quả thiếu được chặn dưới tại 0 và dữ liệu giờ cũ được hiển thị riêng.
+- Chat SSE dùng chung luồng xác thực, nghiệp vụ và kiểm duyệt với chat JSON. SDK nhận các cập nhật thật của provider. Frontend nhận trạng thái xử lý trước, rồi nhận phần văn bản sau khi đã xác minh và kiểm duyệt, kèm bản ghi hội thoại cuối.
+- Bộ hồi quy `Suite!=LiveAI&Suite!=Browser` đạt 239/239, gồm test trên PostgreSQL riêng cho hai sinh viên có tổng 3 và 0 buổi, trả số còn thiếu 15 và 18. Test SSE xác minh hội thoại khác chủ sở hữu bị từ chối và lỗi kiểm duyệt sau khi mở luồng không phát nội dung.
+- Frontend build, lint, typecheck và 13/13 bài Playwright dùng API giả lập đạt. Bài SSE kiểm tra dữ liệu bị chia giữa hai lần đọc, hiển thị văn bản trước sự kiện hoàn tất và tải lại thẻ tiến độ. EF xác nhận không có thay đổi model cần migration.
+- `scripts/test-browser-workflow.ps1` đạt 4/4 kịch bản với API và PostgreSQL thật, dùng provider giả lập cho kịch bản AI. Tiến trình Next kiểm thử cần dừng ở bước dọn dẹp để runner trả kết quả trên Windows.
+- Lượt provider thật có report `.local/live-ai-browser-f01bccb27cb740fa9c777f36c523a430.json` xác minh RAG trả số nguồn 1/1/0 và SSE hiển thị đúng số buổi còn thiếu 15 và 18 cho hai sinh viên. Bài đăng ký có xác nhận thật đã đạt trong lượt trước, report `.local/live-ai-browser-10b896b5b71641c5bc18fc3d4844f005.json`. Bộ live tổng thể chưa xanh vì gợi ý cá nhân hóa trả chế độ cơ bản với `AI_INVALID_RESPONSE` và lượt chạy lại đăng ký gặp `AI_PROVIDER_UNAVAILABLE`.
+
+## Tự chuyển đợt DEMO sang buổi
+
+- Chạy `--migrate` trên dữ liệu local đã cập nhật bốn đợt A1, A3, A5 và A6 theo các mức 2, 1, 2 và 3 buổi của seed. Kiểm tra PostgreSQL xác nhận 8/8 đợt và 1/1 kết quả đã duyệt có số buổi.
+- Bộ backend Release đạt 240/240, gồm test chuyển dữ liệu seed, giữ mức đã cài và chạy lặp. Frontend build, lint, typecheck và Playwright giao diện đạt 13/13. Chrome xác nhận dashboard và lịch sử của sinh viên DEMO hiển thị 3 buổi trên web local. Tài liệu DEMO 1.2 đã lập chỉ mục 4 đoạn.
+
+## Tra số đợt đang mở khi mô hình bị giới hạn
+
+- Log local ghi nhận kiểm duyệt đầu vào thành công và provider chat trả HTTP 429. Câu hỏi đếm số đợt đang mở dùng truy vấn PostgreSQL trực tiếp, gồm số đợt trong thời gian đăng ký và số đợt còn chỗ.
+- Backend đạt 242/242, gồm test đếm đúng khi provider chat lỗi và chuyển câu hỏi ghép nhiều yêu cầu về luồng chat thông thường. Frontend build, lint, typecheck và 13/13 test giao diện đạt. Chrome trên web local thử đúng câu hỏi người dùng, nhận HTTP 200 và hiển thị 0 đợt đang mở đăng ký, khớp kết quả PostgreSQL.

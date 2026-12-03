@@ -74,7 +74,7 @@ Thời gian API là UTC/ISO 8601, giao diện hiển thị giờ Việt Nam. B�
 
 Migration tạo schema ban đầu, bảng `ai_usage_logs` và các cột công nhận theo buổi. Lệnh `--migrate` áp dụng migration tường minh, ứng dụng không migrate tự động khi chạy web.
 
-Khi tạo đợt, Admin nhập **Số buổi công nhận** là số nguyên dương. Số này dùng khi xác nhận kết quả, còn giờ bắt đầu và kết thúc dùng để xếp lịch. Với đợt cũ, mở trang chi tiết và chọn **Cài số buổi** để áp dụng cho cả kết quả đã duyệt. Hệ thống giữ số giờ gốc để đối chiếu và chỉ cộng buổi sau khi có mức được cài. Chạy lại lệnh ingest bên dưới sau khi áp dụng migration để cập nhật tài liệu quy trình DEMO phiên bản 1.1.
+Khi tạo đợt, Admin nhập **Số buổi công nhận** là số nguyên dương. Giờ bắt đầu và kết thúc dùng để xếp lịch. Khi chạy `--migrate`, hệ thống tự cập nhật các đợt seed DEMO nhận diện được theo mức buổi của từng đợt, đồng thời bổ sung số buổi cho kết quả đã duyệt theo mức đã có. Các mức đã cài và số giờ gốc được giữ để đối chiếu. Nếu một đợt khác chưa có mức buổi, Admin có thể cài tại trang chi tiết. Chạy lại `--ingest` để cập nhật tài liệu quy trình DEMO phiên bản 1.2.
 
 Tạo migration khi cần thay đổi schema, với dotnet-ef 10.0.11 đã cài
 
@@ -128,6 +128,14 @@ Profile Qwen hiện đặt `UseJsonResponseFormat=false` do router đôi lúc tr
 Các tùy chọn `AiPolicy` có thể cấu hình qua biến môi trường, gồm `TopK` (5), `MaxCosineDistance` (0.45), `PendingMinutes` (5), `RequestTimeoutSeconds` (30), `MaxToolRounds` (4), `MaxInputCharacters` (4000). Ngưỡng cosine distance là cấu hình thử nghiệm và còn cần hiệu chỉnh bằng câu hỏi DEMO. `OpenAI__MaxOutputTokens` mặc định 800. Chat giới hạn 12 request/phút/user, toàn API 600 request/phút.
 
 `AiPolicy__MaxContextTokens` mặc định 32768 và `AiPolicy__ReservedContextTokens` mặc định 1024. Ứng dụng dành trước output và framing rồi kiểm tra toàn bộ system/input/history/schema/tool arguments/results trước mỗi lần gọi chat, kể cả lần sửa phản hồi RAG. Text dùng số byte UTF-8 làm cận trên bảo thủ cho token byte-level BPE, không dùng phép chia ký tự cho 4. Cách đếm phù hợp họ [Qwen byte-level BPE](https://github.com/QwenLM/Qwen3/blob/main/docs/source/getting_started/concepts.md), nhưng không phải tokenizer chính xác của alias router và không phải usage tính phí. Token thực tế vẫn lấy metadata provider. Ngưỡng context là ngân sách ứng dụng, cần đặt phù hợp provider đã xác minh, không phải tuyên bố cửa sổ tối đa của model.
+
+### Tiến độ DEMO và chế độ truyền luồng
+
+Trong **Trợ lý AI**, chọn **Số buổi còn thiếu**. Backend lấy số buổi đã công nhận của sinh viên đăng nhập và tính số còn thiếu từ mốc DEMO `Demo:RequiredSessions`. Môi trường Development dùng 18 buổi, có thể đổi qua `Demo__RequiredSessions`. Khi chưa cấu hình, thẻ chỉ hiện tổng đã công nhận và trạng thái thiếu mốc.
+
+Nút **Số đợt đang mở** tra cứu trực tiếp PostgreSQL sau khi kiểm duyệt câu hỏi. Kết quả phân biệt đợt đang mở đăng ký và đợt còn chỗ. Lượt tra cứu này chỉ đọc dữ liệu và không gọi mô hình chat.
+
+Bật **Truyền luồng** trước khi gửi để gọi `POST /api/ai/conversations/{id}/messages/stream` bằng JWT Student. Endpoint dùng cùng quy tắc quyền sở hữu, giới hạn lượt gọi và xác nhận đăng ký như endpoint JSON. SDK nhận luồng thật từ provider. SSE gửi trạng thái xử lý trong khi provider đang trả dữ liệu, sau đó gửi từng phần của câu trả lời đã kiểm duyệt và bản ghi cuối gồm thẻ, nguồn và yêu cầu xác nhận nếu có. Khi so sánh hai chế độ, đo riêng thời điểm nhận dữ liệu đầu tiên và thời điểm văn bản xuất hiện vì backend kiểm tra toàn bộ phản hồi trước khi hiển thị. Nút **Dừng** hủy việc nhận luồng.
 
 Khi cần rút gọn, chỉ loại cặp hội thoại cũ hoàn chỉnh, giữ system policy, câu hỏi hiện tại và tool-call/result cùng nhau. Nếu vẫn vượt ngân sách, trả `AI_CONTEXT_LIMIT` 422 và đề nghị thu hẹp câu hỏi/tạo hội thoại mới. Có tối đa 8 tool call tổng cộng trong một request. Sau retrieval chính sách, lượt sinh câu trả lời không được phép thực thi tool. RAG kiểm tra ID citation thuộc lượt truy xuất, số liệu có trong cited content và phản hồi bằng tiếng Việt. Có tối đa một lượt sửa; nếu vẫn không hợp lệ thì từ chối trả lời có nguồn. Khi không có nguồn phù hợp, không gọi thêm model chỉ để sinh câu từ chối.
 

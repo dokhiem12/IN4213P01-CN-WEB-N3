@@ -14,7 +14,9 @@ public sealed partial class ChatService(IAiRepository repository, IAiProvider pr
     private const string Prompt = """
         Bạn là trợ lý hệ thống lao động sinh viên. Trả lời bằng tiếng Việt, đúng phạm vi.
         Với lịch, chỗ trống, số buổi công nhận và lịch sử, phải dùng công cụ. Chỉ đọc dữ liệu của người dùng hiện tại.
-        Mức công nhận theo buổi lấy từ creditSessions hoặc recognizedSessions. Số giờ cũ chỉ là dữ liệu tham chiếu, không suy ra số buổi từ số giờ hoặc thời lượng.
+        Khi sinh viên hỏi mình đạt bao nhiêu, cần bao nhiêu hoặc còn thiếu bao nhiêu buổi, gọi GetMyLaborTotals.
+        Mốc và số buổi còn thiếu trong thẻ tiến độ là dữ liệu DEMO nếu isDemo=true. Nếu mốc là null thì chưa có cấu hình.
+        Mức công nhận luôn theo buổi và lấy từ creditSessions hoặc recognizedSessions. Nếu hội thoại cũ có số liệu khác, dùng thông tin mới nhất từ công cụ.
         Các thẻ kết quả do ứng dụng trình bày. Không tự đoán số liệu.
         Với đăng ký, tìm đợt và chỉ gọi RegisterActivity khi yêu cầu rõ đợt. Có nhiều kết quả thì hỏi ngày hoặc tên.
         Công cụ RegisterActivity chỉ tạo yêu cầu chờ. Người dùng phải bấm Xác nhận trong giao diện.
@@ -55,7 +57,8 @@ public sealed partial class ChatService(IAiRepository repository, IAiProvider pr
             .ToArray(), page, turns.HasMore);
     }
 
-    public async Task<ChatDto> SendAsync(Guid userId, Guid conversationId, ChatInput input, CancellationToken ct)
+    public async Task<ChatDto> SendAsync(Guid userId, Guid conversationId, ChatInput input, CancellationToken ct,
+        Func<CancellationToken, Task>? onProviderUpdate = null)
     {
         var conversation = await RequireAsync(userId, conversationId, ct);
         if (!settings.Configured) throw new AppException("AI_NOT_CONFIGURED", "Trợ lý AI chưa được cấu hình.", 503);
@@ -84,7 +87,9 @@ public sealed partial class ChatService(IAiRepository repository, IAiProvider pr
         await repository.SaveAsync(ct);
         try
         {
-            return await CompleteAsync(turn, userId, requestId, now, timeout.Token);
+            if (OpenActivityCountQuestion().IsMatch(turn.Question))
+                return await ReplyWithOpenActivityCountsAsync(turn, requestId, timeout.Token);
+            return await CompleteAsync(turn, userId, requestId, now, onProviderUpdate, timeout.Token);
         }
         catch (AppException error)
         {
@@ -100,9 +105,28 @@ public sealed partial class ChatService(IAiRepository repository, IAiProvider pr
         }
     }
 
-    private async Task<ChatDto> CompleteAsync(ChatTurn turn, Guid userId, Guid requestId, DateTimeOffset now,
-        CancellationToken ct)
+    private async Task<ChatDto> ReplyWithOpenActivityCountsAsync(ChatTurn turn, Guid requestId, CancellationToken ct)
     {
+        var counts = await tools.CountOpenAsync(ct);
+        var answer = counts.Open == 0
+            ? "Hiện có 0 đợt lao động đang mở đăng ký."
+            : $"Hiện có {counts.Open} đợt lao động đang mở đăng ký, trong đó có {counts.Available} đợt còn chỗ.";
+        turn.Answer = await ModerateAnswerAsync($"{answer}\nSố liệu được tra trực tiếp từ hệ thống.", requestId, ct);
+        await repository.SaveAsync(ct);
+        return Describe(turn, null);
+    }
+
+    [GeneratedRegex(@"^\s*(?:(?:hiện(?: tại)?|bây giờ)\s+)?(?:có\s+|còn\s+)?(?:bao nhiêu|mấy)\s+đợt(?:\s+lao động)?\s+(?:đang|còn)\s+mở(?:\s+đăng ký)?[\s.?!]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
+    private static partial Regex OpenActivityCountQuestion();
+
+    private async Task<ChatDto> CompleteAsync(ChatTurn turn, Guid userId, Guid requestId, DateTimeOffset now,
+        Func<CancellationToken, Task>? onProviderUpdate, CancellationToken ct)
+    {
+        Task<AiReply> AskAsync(IReadOnlyList<AiMessage> input, IReadOnlyList<AiTool> definitions) =>
+            onProviderUpdate is null
+                ? provider.ChatAsync(input, definitions, requestId, ct)
+                : provider.StreamChatAsync(input, definitions, requestId, onProviderUpdate, ct);
+
         var localTime = now.ToOffset(VietnamTime.Offset);
         var messages = new List<AiMessage> { new("system",
             $"{Prompt}\nGiờ Việt Nam hiện tại: {localTime:yyyy-MM-dd HH:mm zzz} ({localTime.DayOfWeek}).") };
@@ -127,7 +151,7 @@ public sealed partial class ChatService(IAiRepository repository, IAiProvider pr
         {
             var definitions = searchedPolicies || round == settings.MaxToolRounds ? [] : AiToolDispatcher.Definitions;
             budget.TrimHistoryAndValidate(messages, definitions, currentQuestion);
-            reply = await provider.ChatAsync(messages, definitions, requestId, ct);
+            reply = await AskAsync(messages, definitions);
             if (reply.Calls.Count == 0 || round == settings.MaxToolRounds) break;
             toolCalls += reply.Calls.Count;
             if (toolCalls > 8)
@@ -154,15 +178,11 @@ public sealed partial class ChatService(IAiRepository repository, IAiProvider pr
         {
             messages.Add(new("system", """Trả lại câu trả lời ngắn gọn chỉ bằng tiếng Việt, dựa trên nguồn đã truy xuất. Không thêm số liệu ngoài nguồn; giữ đúng điều kiện và từ phủ định của nguồn. Chỉ xuất đúng hai trường JSON {"answer":"câu trả lời tiếng Việt","citationChunkIds":["ID chunk thực từ kết quả công cụ"]}. Nếu nguồn không trả lời câu hỏi, dùng answer nói chưa đủ thông tin và citationChunkIds rỗng."""));
             budget.TrimHistoryAndValidate(messages, [], currentQuestion);
-            reply = await provider.ChatAsync(messages, [], requestId, ct);
+            reply = await AskAsync(messages, []);
         }
 
         var (answer, citations) = BuildAnswer(reply, cards, sources, searchedPolicies, pending);
-        answer = Redact(answer);
-        if (await provider.FlaggedAsync(answer, requestId, ct))
-            throw new AppException("AI_CONTENT_BLOCKED", "Phản hồi của trợ lý đã bị chặn.", 422);
-
-        turn.Answer = answer;
+        turn.Answer = await ModerateAnswerAsync(answer, requestId, ct);
         turn.ActionId = pending?.Id;
         turn.CardsJson = cards.Count == 0 ? null : JsonSerializer.Serialize(cards.TakeLast(4), AiToolDispatcher.Json);
         turn.Context = pending is null ? turn.CardsJson : JsonSerializer.Serialize(new
@@ -173,6 +193,14 @@ public sealed partial class ChatService(IAiRepository repository, IAiProvider pr
         turn.SourcesJson = citations.Count == 0 ? null : JsonSerializer.Serialize(citations, AiToolDispatcher.Json);
         await repository.SaveAsync(ct);
         return Describe(turn, pending);
+    }
+
+    private async Task<string> ModerateAnswerAsync(string answer, Guid requestId, CancellationToken ct)
+    {
+        answer = Redact(answer);
+        if (await provider.FlaggedAsync(answer, requestId, ct))
+            throw new AppException("AI_CONTENT_BLOCKED", "Phản hồi của trợ lý đã bị chặn.", 422);
+        return answer;
     }
 
     private async Task<ToolResponse> DispatchAsync(AiCall call, Guid userId, Guid conversationId, Guid requestId, string question,
