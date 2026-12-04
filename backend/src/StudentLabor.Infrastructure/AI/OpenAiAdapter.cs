@@ -23,10 +23,17 @@ public sealed class OpenAiOptions
     public string ChatModel { get; set; } = "";
     public string EmbeddingModel { get; set; } = "";
     public string ModerationModel { get; set; } = "";
+    public string CloudflareTranslationModel { get; set; } = "";
     public int EmbeddingDimensions { get; set; } = 1536;
     public int MaxOutputTokens { get; set; } = 800;
     public bool UseJsonResponseFormat { get; set; } = true;
     public bool RequireInitialToolCall { get; set; }
+    public bool CloudflareDisableThinking { get; set; }
+
+    public bool IsConfigured =>
+        new[] { KeyFor("chat"), KeyFor("embedding"), KeyFor("moderation"), ChatModel, EmbeddingModel, ModerationModel }
+            .All(value => !string.IsNullOrWhiteSpace(value)) &&
+        (!CloudflareModerationClient.IsEndpoint(EndpointFor("moderation")) || !string.IsNullOrWhiteSpace(CloudflareTranslationModel));
 
     public Uri EndpointUri(string? endpoint = null)
     {
@@ -73,7 +80,8 @@ public static class OpenAiErrors
         value.GetString() is "credit_balance_exhausted" or "insufficient_quota";
 }
 
-public sealed class OpenAiAdapter(IOptions<OpenAiOptions> options, ILogger<OpenAiAdapter> log, AiUsageWriter usage) : IAiProvider, IAiDiagnostics
+public sealed class OpenAiAdapter(IOptions<OpenAiOptions> options, ILogger<OpenAiAdapter> log, AiUsageWriter usage,
+    GeminiModerationClient geminiModeration, CloudflareModerationClient cloudflareModeration) : IAiProvider, IAiDiagnostics
 {
     public void Recommendation(Guid requestId, string status) =>
         log.LogInformation("AI recommendations {RequestId} {Status}", requestId, status);
@@ -122,6 +130,12 @@ public sealed class OpenAiAdapter(IOptions<OpenAiOptions> options, ILogger<OpenA
                 ? ChatToolChoice.CreateRequiredChoice() : null,
             ResponseFormat = tools.Count == 0 && options.Value.UseJsonResponseFormat ? ChatResponseFormat.CreateJsonObjectFormat() : null
         };
+        if (options.Value.CloudflareDisableThinking && options.Value.EndpointFor("chat").Host == "api.cloudflare.com")
+        {
+#pragma warning disable SCME0001 // Provider-specific request property.
+            config.Patch.Set("$.chat_template_kwargs.enable_thinking"u8, false);
+#pragma warning restore SCME0001
+        }
         foreach (var tool in tools)
             config.Tools.Add(ChatTool.CreateFunctionTool(tool.Name, tool.Description, BinaryData.FromString(tool.Parameters)));
         var client = Client("chat").GetChatClient(options.Value.ChatModel);
@@ -190,9 +204,43 @@ public sealed class OpenAiAdapter(IOptions<OpenAiOptions> options, ILogger<OpenA
         public string? Name { get; set; }
         public StringBuilder Arguments { get; } = new();
     }
-    public Task<bool> FlaggedAsync(string text, Guid requestId, CancellationToken ct) =>
-        RunAsync("moderation", options.Value.ModerationModel, requestId, async () =>
-            new ProviderResult<bool>((await Client("moderation").GetModerationClient(options.Value.ModerationModel).ClassifyTextAsync(text, ct)).Value.Flagged), ct);
+    public async Task<bool> FlaggedAsync(string text, Guid requestId, CancellationToken ct)
+    {
+        var endpoint = options.Value.EndpointFor("moderation");
+        var key = options.Value.KeyFor("moderation");
+        var model = options.Value.ModerationModel;
+        if (CloudflareModerationClient.IsEndpoint(endpoint))
+        {
+            var translationModel = options.Value.CloudflareTranslationModel;
+            var translation = await RunAsync("moderation", translationModel, requestId, async () =>
+            {
+                var reply = await cloudflareModeration.TranslateAsync(endpoint, key, translationModel, text, ct);
+                return new ProviderResult<string>(reply.Text, reply.InputTokens, reply.OutputTokens);
+            }, ct);
+            if (await ClassifyCloudflareAsync(translation))
+                return true;
+            return !string.Equals(translation.Trim(), text.Trim(), StringComparison.Ordinal) &&
+                await ClassifyCloudflareAsync(text);
+        }
+
+        return await RunAsync("moderation", model, requestId, async () =>
+        {
+            if (endpoint == GeminiModerationClient.Endpoint)
+            {
+                var decision = await geminiModeration.ClassifyAsync(key, model, text, ct);
+                return new ProviderResult<bool>(decision.Flagged, decision.InputTokens, decision.OutputTokens);
+            }
+
+            var response = await Client("moderation").GetModerationClient(model).ClassifyTextAsync(text, ct);
+            return new ProviderResult<bool>(response.Value.Flagged);
+        }, ct);
+
+        Task<bool> ClassifyCloudflareAsync(string content) => RunAsync("moderation", model, requestId, async () =>
+        {
+            var decision = await cloudflareModeration.ClassifyAsync(endpoint, key, model, content, ct);
+            return new ProviderResult<bool>(decision.Flagged, decision.InputTokens, decision.OutputTokens);
+        }, ct);
+    }
     public Task<float[]> EmbedAsync(string text, Guid requestId, CancellationToken ct) =>
         RunAsync("embedding", options.Value.EmbeddingModel, requestId, async () =>
         {
@@ -218,22 +266,12 @@ public sealed class OpenAiAdapter(IOptions<OpenAiOptions> options, ILogger<OpenA
         }
         catch (ClientResultException error)
         {
-            entry.Status = "http_" + error.Status;
-            log.LogWarning("AI {RequestId} {Operation} {Model} HTTP {Status} {LatencyMs}",
-                requestId, operation, model, error.Status, stopwatch.ElapsedMilliseconds);
-            if (error.Status == 429 && OpenAiErrors.IsQuotaExhausted(error.GetRawResponse()?.Content?.ToString()))
-            {
-                entry.Status = "quota_exhausted";
-                throw new AppException("AI_QUOTA_EXHAUSTED", "Dịch vụ AI đã hết credits hoặc quota. Vui lòng kiểm tra số dư API của provider.", 503);
-            }
-            if (error.Status == 429)
-                throw new AppException("AI_RATE_LIMITED", "Provider AI đang giới hạn lượt gọi. Vui lòng thử lại sau.", 503);
-            throw new AppException("AI_PROVIDER_UNAVAILABLE", operation switch
-            {
-                "moderation" => "Dịch vụ kiểm duyệt AI chưa khả dụng. Vui lòng kiểm tra cấu hình provider.",
-                "embedding" => "Dịch vụ embedding chưa khả dụng. Vui lòng kiểm tra cấu hình provider.",
-                _ => "Dịch vụ AI đang gặp sự cố. Vui lòng thử lại sau."
-            }, 503);
+            var quotaExhausted = error.Status == 429 && OpenAiErrors.IsQuotaExhausted(error.GetRawResponse()?.Content?.ToString());
+            throw ProviderError(error.Status, quotaExhausted);
+        }
+        catch (HttpRequestException error) when (error.StatusCode is { } status)
+        {
+            throw ProviderError((int)status, quotaExhausted: false);
         }
         catch (HttpRequestException)
         {
@@ -253,6 +291,23 @@ public sealed class OpenAiAdapter(IOptions<OpenAiOptions> options, ILogger<OpenA
         {
             entry.LatencyMs = stopwatch.ElapsedMilliseconds;
             await usage.WriteAsync(entry);
+        }
+
+        AppException ProviderError(int status, bool quotaExhausted)
+        {
+            entry.Status = quotaExhausted ? "quota_exhausted" : "http_" + status;
+            log.LogWarning("AI {RequestId} {Operation} {Model} HTTP {Status} {LatencyMs}",
+                requestId, operation, model, status, stopwatch.ElapsedMilliseconds);
+            if (quotaExhausted)
+                return new("AI_QUOTA_EXHAUSTED", "Dịch vụ AI đã hết credits hoặc quota. Vui lòng kiểm tra số dư API của provider.", 503);
+            if (status == 429)
+                return new("AI_RATE_LIMITED", "Provider AI đang giới hạn lượt gọi. Vui lòng thử lại sau.", 503);
+            return new("AI_PROVIDER_UNAVAILABLE", operation switch
+            {
+                "moderation" => "Dịch vụ kiểm duyệt AI chưa khả dụng. Vui lòng kiểm tra cấu hình provider.",
+                "embedding" => "Dịch vụ embedding chưa khả dụng. Vui lòng kiểm tra cấu hình provider.",
+                _ => "Dịch vụ AI đang gặp sự cố. Vui lòng thử lại sau."
+            }, 503);
         }
     }
     public void Tool(Guid requestId, string name, string status) =>

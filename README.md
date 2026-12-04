@@ -94,6 +94,38 @@ Script local đọc tùy chọn `.local/ai-provider.json` với object `OpenAI`,
 
 Theo phương án người dùng chấp thuận, chat dùng FreeLLMAPI, embedding dùng Ollama local và moderation dùng OpenAI trực tiếp. Có thể ghi đè riêng `OpenAI__EmbeddingEndpoint`, `OpenAI__EmbeddingApiKey`, `OpenAI__ModerationEndpoint`, `OpenAI__ModerationApiKey`. Khi chỉ định endpoint riêng, ứng dụng yêu cầu khóa của dịch vụ đó. Script local đọc khóa OpenAI trực tiếp từ `.local/openai-direct-key.txt` và chỉ áp dụng cho dịch vụ chưa có khóa riêng. Embedding local dùng giá trị `ollama` theo giao thức tương thích. Khởi động lại API sau khi thay cấu hình.
 
+### Gemini cho bản DEMO
+
+Lưu key của dự án Google AI Studio vào `.local/gemini-api-key.txt` hoặc đặt `GEMINI_API_KEY` trong môi trường backend. Chọn project Free Tier và sử dụng dữ liệu DEMO. Bật Ollama local theo mục bên dưới và chọn Gemini khi khởi động API từ PowerShell.
+
+~~~powershell
+Set-ExecutionPolicy -Scope Process Bypass
+$env:STUDENT_LABOR_AI_PROVIDER = 'gemini'
+. ./scripts/local-env.ps1
+dotnet run --project backend/src/StudentLabor.WebAPI
+~~~
+
+Cùng một key xác thực Chat Completions của Gemini 3.1 Flash-Lite qua OpenAI SDK và Decisions API của Gemini Decision 1 để phân loại đầu vào trước khi gọi công cụ và kiểm tra đầu ra. Phần embedding vẫn dùng `embeddinggemma:300m` 768 chiều qua Ollama. Để quay lại cấu hình mặc định, chạy lệnh khởi động tại mục đầu README trong một terminal mới.
+
+### Cloudflare Workers AI Free cho bản DEMO
+
+Trong Cloudflare Dashboard, mở [Workers AI](https://developers.cloudflare.com/workers-ai/get-started/rest-api/), chọn **Use REST API** và tạo token giới hạn trong tài khoản Workers AI. Lưu token vào `.local/cloudflare-workers-ai-token.txt` và Account ID vào `.local/cloudflare-account-id.txt`. Có thể dùng biến môi trường backend `CLOUDFLARE_API_TOKEN` và `CLOUDFLARE_ACCOUNT_ID`. Gói [Workers Free](https://developers.cloudflare.com/workers-ai/platform/pricing/) có hạn mức 10.000 Neurons/ngày.
+
+Mỗi thành viên có thể tạo token riêng. Nếu nhóm dùng chung một token DEMO, chủ tài khoản chia sẻ qua kênh riêng và thành viên lưu vào `.local` trên máy của mình. Sau khi chạy migrate/seed theo phần khởi động local và bật Ollama theo mục bên dưới, chạy từ thư mục gốc để nạp kho kiến thức và mở API bằng profile Cloudflare.
+
+~~~powershell
+Set-ExecutionPolicy -Scope Process Bypass
+$env:STUDENT_LABOR_AI_PROVIDER = 'cloudflare'
+. ./scripts/local-env.ps1
+$env:KnowledgeFile = Join-Path (Get-Location) 'docs/knowledge-demo.md'
+dotnet run --project backend/src/StudentLabor.WebAPI -- --ingest
+dotnet run --project backend/src/StudentLabor.WebAPI --no-build
+~~~
+
+Profile này dùng một token cho chat Gemma 4 và kiểm duyệt Llama Guard 3. Bật PostgreSQL và Ollama local như hướng dẫn bên dưới. Phần RAG tiếp tục sử dụng vector `embeddinggemma:300m` 768 chiều. Khi thiếu thông tin Cloudflare, trợ lý báo chưa được cấu hình và các chức năng nghiệp vụ vẫn dùng bình thường.
+
+Llama Guard 3 chưa liệt kê tiếng Việt trong các ngôn ngữ hỗ trợ chính thức. Backend gọi M2M100 bằng cùng token để dịch sang tiếng Anh, kiểm duyệt bản dịch trước rồi kiểm duyệt riêng bản gốc khi hai bản khác nhau. Bản dịch chỉ phục vụ kiểm duyệt và không được gửi cho công cụ nghiệp vụ. Profile tắt chế độ suy luận của Gemma 4 để giảm độ trễ khi gọi công cụ. [Phạm vi ngôn ngữ của Llama Guard 3](https://huggingface.co/meta-llama/Llama-Guard-3-8B)
+
 ### Embedding local
 
 Ollama Windows portable 0.40.19 đã được tải từ bản phát hành chính thức, xác minh SHA256 và giải nén tại `.local/ollama`. Model `embeddinggemma:300m` đã tải vào `.local/ollama-models`. Vector được kiểm tra thực tế có 768 chiều. Lựa chọn provider embedding này cập nhật quyết định OpenAI trực tiếp trong đặc tả theo đồng ý của người dùng, vẫn dùng SDK OpenAI .NET và pgvector.
@@ -139,7 +171,7 @@ Bật **Truyền luồng** trước khi gửi để gọi `POST /api/ai/conversa
 
 Khi cần rút gọn, chỉ loại cặp hội thoại cũ hoàn chỉnh, giữ system policy, câu hỏi hiện tại và tool-call/result cùng nhau. Nếu vẫn vượt ngân sách, trả `AI_CONTEXT_LIMIT` 422 và đề nghị thu hẹp câu hỏi/tạo hội thoại mới. Có tối đa 8 tool call tổng cộng trong một request. Sau retrieval chính sách, lượt sinh câu trả lời không được phép thực thi tool. RAG kiểm tra ID citation thuộc lượt truy xuất, số liệu có trong cited content và phản hồi bằng tiếng Việt. Có tối đa một lượt sửa; nếu vẫn không hợp lệ thì từ chối trả lời có nguồn. Khi không có nguồn phù hợp, không gọi thêm model chỉ để sinh câu từ chối.
 
-Ingest tài liệu DEMO sau khi cấu hình provider
+Ingest [tài liệu DEMO](docs/knowledge-demo.md) sau khi chọn provider đang dùng. Mục **Mở rộng DEMO** trong bản 1.3 tóm tắt các luồng dự kiến từ [đặc tả mở rộng](DAC_TA_NGHIEP_VU_MO_RONG.md). Chatbot phân biệt các nguồn này với thao tác đang có trên web.
 
 ```powershell
 . ./scripts/local-env.ps1
@@ -147,7 +179,7 @@ $env:KnowledgeFile = Join-Path (Get-Location) 'docs/knowledge-demo.md'
 dotnet run --project backend/src/StudentLabor.WebAPI -- --ingest
 ```
 
-Ingest chuẩn hóa nội dung, chia đoạn theo đề mục, gọi embedding và xuất bản nguyên tử theo source. Cùng nội dung/model/metadata được bỏ qua khi ingest lại. Truy xuất chỉ chọn tài liệu active đúng model và kích thước vector. Citation được kiểm tra theo chunk thực đã truy xuất. Khi đổi model/dimension, ingest lại tài liệu trước khi dùng chỉ mục mới.
+Ingest chuẩn hóa nội dung, chia đoạn theo đề mục, gọi embedding và xuất bản nguyên tử theo source. Cùng nội dung/model/metadata được bỏ qua khi ingest lại. Truy xuất chỉ chọn tài liệu active đúng model và kích thước vector. Nếu model bỏ qua công cụ ở câu hỏi nghiệp vụ, backend thử truy xuất trực tiếp một lần và chỉ gọi model tổng hợp khi có nguồn phù hợp. Citation được kiểm tra theo chunk thực đã truy xuất. Khi đổi model/dimension, ingest lại tài liệu trước khi dùng chỉ mục mới.
 
 Log kỹ thuật chứa request ID, model, thao tác, trạng thái, thời gian và token khi SDK cung cấp. Bảng `ai_usage_logs` lưu các lần gọi provider. Adapter embedding đọc input token từ usage của phản hồi SDK, token thiếu metadata giữ null. Chưa có báo cáo chi phí hoặc đơn giá được xác minh.
 

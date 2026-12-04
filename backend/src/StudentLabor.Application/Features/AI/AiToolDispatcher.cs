@@ -22,6 +22,21 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
 {
     internal Task<OpenActivityCounts> CountOpenAsync(CancellationToken ct) => activities.CountOpenAsync(ct);
 
+    internal async Task<ToolResponse> SearchPoliciesAsync(string question, string query, Guid requestId, CancellationToken ct)
+    {
+        var sources = await knowledge.SearchAsync(question, requestId, ct);
+        if (sources.Count == 0 && !string.Equals(question, query, StringComparison.Ordinal))
+            sources = await knowledge.SearchAsync(query, requestId, ct);
+        return new(sources.Select(x => new
+        {
+            id = x.Citation.ChunkId,
+            x.Citation.Title,
+            x.Citation.Section,
+            x.Citation.IsDemo,
+            x.Content
+        }).ToArray(), Sources: sources);
+    }
+
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() }
@@ -37,11 +52,11 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
             """{"type":"object","additionalProperties":false,"properties":{"activityId":{"type":"string","format":"uuid"}},"required":["activityId"]}"""),
         new("GetMyRegistrations", "Tra lịch sử của sinh viên đang đăng nhập.",
             """{"type":"object","additionalProperties":false,"properties":{"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"status":{"type":"string","enum":["Registered","Completed","Absent"]}}}"""),
-        new("GetMyLaborTotals", "Tra tiến độ của sinh viên đang đăng nhập: buổi đã công nhận, mốc DEMO và số buổi còn thiếu khi đã cấu hình.",
+        new("GetMyLaborTotals", "Chỉ tra tiến độ cá nhân của sinh viên đang đăng nhập: buổi đã công nhận và số buổi còn thiếu theo mốc DEMO. Dùng SearchLaborPolicies cho câu hỏi về quy định chung.",
             """{"type":"object","additionalProperties":false,"properties":{}}"""),
         new("RegisterActivity", "Đề xuất thao tác chờ xác nhận. Chỉ dùng khi người dùng yêu cầu đăng ký và đã xác định đúng một đợt; công cụ chưa ghi đăng ký.",
             """{"type":"object","additionalProperties":false,"properties":{"activityId":{"type":"string","format":"uuid"}},"required":["activityId"]}"""),
-        new("SearchLaborPolicies", "Truy xuất tài liệu đã duyệt về quy trình, quy định hoặc điều kiện.",
+        new("SearchLaborPolicies", "Tìm hướng dẫn DEMO hiện tại và thiết kế mở rộng về đăng ký, trùng lịch, hủy, điểm danh, minh chứng, công nhận, phiếu và hồ sơ gửi khoa.",
             """{"type":"object","additionalProperties":false,"properties":{"query":{"type":"string","maxLength":400}},"required":["query"]}""")
     ];
 
@@ -116,17 +131,7 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
                 {
                     args.Allow("query");
                     var query = args.Read("query", 400) ?? throw Invalid();
-                    var sources = await knowledge.SearchAsync(question, requestId, ct);
-                    if (sources.Count == 0 && !string.Equals(question, query, StringComparison.Ordinal))
-                        sources = await knowledge.SearchAsync(query, requestId, ct);
-                    return new(sources.Select(x => new
-                    {
-                        id = x.Citation.ChunkId,
-                        x.Citation.Title,
-                        x.Citation.Section,
-                        x.Citation.IsDemo,
-                        x.Content
-                    }).ToArray(), Sources: sources);
+                    return await SearchPoliciesAsync(question, query, requestId, ct);
                 }
             default:
                 throw new InvalidOperationException("The allowlist and dispatch cases must agree.");

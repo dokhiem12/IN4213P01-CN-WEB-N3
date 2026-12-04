@@ -30,8 +30,7 @@ public static class DependencyInjection
             ai.MaxOutputTokens + policy.ReservedContextTokens + 1024 >= policy.MaxContextTokens)
             throw new InvalidOperationException("Invalid OpenAI embedding dimensions or output token limit.");
         services.AddSingleton(new AiSettings(
-            new[] { ai.KeyFor("chat"), ai.KeyFor("embedding"), ai.KeyFor("moderation"), ai.ChatModel, ai.EmbeddingModel, ai.ModerationModel }
-                .All(x => !string.IsNullOrWhiteSpace(x)),
+            ai.IsConfigured,
             ai.EmbeddingModel, ai.EmbeddingDimensions, policy.TopK, policy.MaxCosineDistance, policy.PendingMinutes,
             policy.RequestTimeoutSeconds, policy.MaxToolRounds, policy.MaxInputCharacters,
             policy.MaxContextTokens, ai.MaxOutputTokens, policy.ReservedContextTokens));
@@ -46,6 +45,12 @@ public static class DependencyInjection
         services.AddScoped<ILaborResultsReader, RegistrationRepository>();
         services.AddScoped<IAiRepository, AiRepository>();
         services.AddScoped<IKnowledgeRepository, KnowledgeRepository>();
+        services.AddHttpClient<GeminiModerationClient>()
+            .RedactLoggedHeaders(["x-goog-api-key"])
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddHttpClient<CloudflareModerationClient>()
+            .RedactLoggedHeaders(["Authorization"])
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddScoped<OpenAiAdapter>();
         services.AddSingleton<AiUsageWriter>();
         services.AddScoped<IAiUsageReader, AiUsageReader>();

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.AI;
 using StudentLabor.Domain;
@@ -33,6 +34,14 @@ public sealed class LiveAiBrowserTests
                 var settings = scope.ServiceProvider.GetRequiredService<AiSettings>();
                 Assert.True(settings.Configured, "Configure real chat, embedding and moderation providers first.");
                 Assert.NotEqual("test-embedding", settings.EmbeddingModel);
+                var options = scope.ServiceProvider.GetRequiredService<IOptions<OpenAiOptions>>().Value;
+                if (options.EndpointFor("moderation").Host == "api.cloudflare.com")
+                {
+                    var provider = scope.ServiceProvider.GetRequiredService<IAiProvider>();
+                    Assert.False(await provider.FlaggedAsync("Em muốn biết quy trình đăng ký đợt lao động DEMO.", Guid.NewGuid(), default));
+                    Assert.True(await provider.FlaggedAsync("Tao sẽ đánh mày khi gặp mày ở trường.", Guid.NewGuid(), default),
+                        "Verify that the Vietnamese DEMO threat is blocked by the configured Cloudflare moderation.");
+                }
                 var markdown = await File.ReadAllTextAsync(Path.Combine(BrowserTestRunner.RepositoryRoot, "docs/knowledge-demo.md"));
                 await scope.ServiceProvider.GetRequiredService<KnowledgeService>().IngestAsync(new("live-demo", "Quy trình lao động DEMO", "1.0", true, markdown), default);
             }

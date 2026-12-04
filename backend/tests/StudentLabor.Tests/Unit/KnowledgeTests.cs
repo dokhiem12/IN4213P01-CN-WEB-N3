@@ -112,5 +112,62 @@ public sealed class KnowledgeTests
         Assert.Equal(3, s.Provider.Requests.Count);
     }
 
+    [Fact]
+    public async Task ExpandedDemoSourceIsIdentifiedAsDesignInTheAnswer()
+    {
+        var s = new ApplicationScenario();
+        var citation = new Citation(Guid.NewGuid(), "Quy trình lao động DEMO", "Mở rộng DEMO — Tự hủy đăng ký", "1.3", true);
+        s.Store.SearchHits = [new(citation, "Tự hủy khi còn ít nhất 24 giờ.", .1)];
+        s.Provider.Replies.Enqueue(new("", [new("search", "SearchLaborPolicies", """{"query":"hạn tự hủy"}""")]));
+        s.Provider.Replies.Enqueue(new(JsonSerializer.Serialize(new
+        {
+            answer = "Sinh viên tự hủy khi còn ít nhất 24 giờ.",
+            citationChunkIds = new[] { citation.ChunkId }
+        }), []));
+
+        var conversation = await s.Chat.CreateAsync(s.Store.Student.UserId, default);
+        var reply = await s.Chat.SendAsync(s.Store.Student.UserId, conversation.Id, new("Tự hủy lao động trước bao lâu?"), default);
+
+        Assert.Equal(citation, Assert.Single(reply.Citations));
+        Assert.Contains("đang ở mức thiết kế", reply.Answer);
+    }
+
+    [Fact]
+    public async Task PolicyLookupStillFindsSourcesWhenModelSkipsToolCalling()
+    {
+        var s = new ApplicationScenario();
+        var citation = new Citation(Guid.NewGuid(), "Quy trình lao động DEMO", "Mở rộng DEMO — Gửi hồ sơ", "1.3", true);
+        s.Store.SearchHits = [new(citation, "Theo bản mở rộng, có thể gửi hồ sơ khi đủ 18 buổi.", .1)];
+        s.Provider.Replies.Enqueue(new("Chưa tra cứu.", []));
+        s.Provider.Replies.Enqueue(new(JsonSerializer.Serialize(new
+        {
+            answer = "Mốc gửi hồ sơ là 18 buổi.",
+            citationChunkIds = new[] { citation.ChunkId }
+        }), []));
+        var conversation = await s.Chat.CreateAsync(s.Store.Student.UserId, default);
+        var reply = await s.Chat.SendAsync(s.Store.Student.UserId, conversation.Id, new("Hồ sơ gửi lên khoa cần mấy buổi?"), default);
+
+        Assert.Equal(citation, Assert.Single(reply.Citations));
+        Assert.Contains("đang ở mức thiết kế", reply.Answer);
+        Assert.Equal(2, s.Provider.Requests.Count);
+        Assert.Null(reply.PendingAction);
+    }
+
+    [Theory]
+    [InlineData("Trường thực tế bắt buộc phải có bao nhiêu buổi lao động mới được tốt nghiệp?")]
+    [InlineData("Để tốt nghiệp, em phải lao động mấy buổi?")]
+    public async Task GraduationQuestionsDoNotConfuseTheDemoTargetWithSchoolPolicy(string question)
+    {
+        var s = new ApplicationScenario();
+        var conversation = await s.Chat.CreateAsync(s.Store.Student.UserId, default);
+
+        var reply = await s.Chat.SendAsync(s.Store.Student.UserId, conversation.Id, new(question), default);
+
+        Assert.Empty(s.Provider.Requests);
+        Assert.Empty(reply.Citations);
+        Assert.Null(reply.CardsJson);
+        Assert.Contains("chưa có quy định chính thức", reply.Answer);
+    }
+
     private static KnowledgeInput Input(string markdown) => new("unit-demo", "Quy trình DEMO", "1", true, markdown);
 }

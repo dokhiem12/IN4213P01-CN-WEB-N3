@@ -44,8 +44,7 @@ public sealed class ApiTestFactory(PostgresTestDatabase database, bool useRealAi
                 var ai = sp.GetRequiredService<IOptions<OpenAiOptions>>().Value;
                 var policy = sp.GetRequiredService<IConfiguration>().GetSection("AiPolicy").Get<AiPolicyOptions>() ?? new();
                 policy.Validate();
-                return new AiSettings(new[] { ai.KeyFor("chat"), ai.KeyFor("embedding"), ai.KeyFor("moderation"), ai.ChatModel, ai.EmbeddingModel, ai.ModerationModel }
-                    .All(value => !string.IsNullOrWhiteSpace(value)), ai.EmbeddingModel, ai.EmbeddingDimensions,
+                return new AiSettings(ai.IsConfigured, ai.EmbeddingModel, ai.EmbeddingDimensions,
                     policy.TopK, policy.MaxCosineDistance, policy.PendingMinutes, policy.RequestTimeoutSeconds,
                     policy.MaxToolRounds, policy.MaxInputCharacters, policy.MaxContextTokens, ai.MaxOutputTokens, policy.ReservedContextTokens);
             });

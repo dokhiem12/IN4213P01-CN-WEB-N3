@@ -82,7 +82,10 @@ internal static class BrowserTestRunner
                          key.StartsWith("OpenAI__", StringComparison.OrdinalIgnoreCase) ||
                          key.StartsWith("Jwt__", StringComparison.OrdinalIgnoreCase) ||
                          key.StartsWith("ConnectionStrings__", StringComparison.OrdinalIgnoreCase) ||
-                         key.StartsWith("Demo__", StringComparison.OrdinalIgnoreCase) || key == "POSTGRES_PASSWORD" || key == "OPENAI_API_KEY").ToArray())
+                         key.StartsWith("Demo__", StringComparison.OrdinalIgnoreCase) ||
+                         key is "POSTGRES_PASSWORD" or "OPENAI_API_KEY" ||
+                         key.Equals("GEMINI_API_KEY", StringComparison.OrdinalIgnoreCase) ||
+                         key.Equals("CLOUDFLARE_API_TOKEN", StringComparison.OrdinalIgnoreCase)).ToArray())
                 start.Environment.Remove(key);
             start.Environment["WORKFLOW_API_URL"] = address.GetLeftPart(UriPartial.Authority);
             start.Environment["WORKFLOW_DEMO_PASSWORD"] = database.Configuration["Demo:Password"];
