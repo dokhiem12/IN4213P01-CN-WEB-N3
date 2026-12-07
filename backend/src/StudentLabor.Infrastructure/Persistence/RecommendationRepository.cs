@@ -10,10 +10,11 @@ public sealed class RecommendationRepository(LaborDbContext db) : IRecommendatio
     public async Task<IReadOnlyList<ActivityDto>> CandidatesAsync(Guid studentId, DateTimeOffset from,
         DateTimeOffset to, DateTimeOffset now, int limit, CancellationToken ct)
     {
-        var activities = db.Activities.AsNoTracking().Where(activity =>
-            activity.Status == ActivityStatus.Open && activity.StartAt > now &&
+        var activeRegistrations = RegistrationRepository.NotCancelled(db);
+        var available = ActivityRepository.OpenForRegistration(db.Activities.AsNoTracking(), now);
+        var activities = ActivityRepository.ForParticipant(available, db.Students, studentId).Where(activity =>
             activity.StartAt >= from && activity.EndAt <= to &&
-            !db.Registrations.Any(r => r.StudentId == studentId && r.ActivityId == activity.Id) &&
+            !activeRegistrations.Any(r => r.StudentId == studentId && r.ActivityId == activity.Id) &&
             !db.Registrations.Any(r => r.StudentId == studentId && r.Status == RegistrationStatus.Registered &&
                 db.Activities.Any(booked => booked.Id == r.ActivityId && booked.EndAt > now &&
                     booked.StartAt < activity.EndAt && activity.StartAt < booked.EndAt)));

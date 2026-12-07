@@ -108,7 +108,9 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
         Use<LaborDbContext, int>(db => db.Registrations.CountAsync(x => x.ActivityId == activityId));
 
     public static ActivityInput Input(ActivityDto activity) =>
-        new(activity.Title, activity.Description, activity.Location, activity.StartAt, activity.EndAt, activity.CreditSessions, activity.Capacity);
+        new(activity.Title, activity.Description, activity.Location, activity.StartAt, activity.EndAt,
+            activity.CreditSessions, activity.Capacity, activity.RegistrationDeadline, activity.EnrollmentMode,
+            activity.EligibleFaculty, activity.EligibleClassName, activity.CompletionCriteria);
 }
 
 public sealed record TestStudent(Guid Id, Guid UserId);

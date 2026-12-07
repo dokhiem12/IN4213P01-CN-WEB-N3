@@ -617,7 +617,8 @@ main {
   color: var(--warning);
 }
 
-.status-draft {
+.status-draft,
+.status-cancelled {
   background: var(--surface-muted);
   border-color: var(--border);
   color: var(--text-muted);
@@ -1063,6 +1064,68 @@ tbody tr:last-child td {
 
 .num {
   font-variant-numeric: tabular-nums;
+}
+
+.roster-assignment {
+  margin-top: 1.25rem;
+}
+
+.activity-cancel {
+  margin-top: 1.25rem;
+}
+
+.activity-cancel summary {
+  padding: 1rem 1.25rem;
+  cursor: pointer;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.activity-cancellation-notices {
+  margin-block: 1rem;
+  padding: 1.25rem;
+}
+
+.roster-outcomes {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.roster-outcomes li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+}
+
+.participation-actions {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.participation-actions summary {
+  cursor: pointer;
+  color: var(--accent);
+  white-space: normal;
+}
+
+.participation-actions form,
+.participation-actions label {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.participation-actions form {
+  justify-items: start;
+  margin-top: 0.5rem;
+}
+
+.participation-actions label {
+  width: 100%;
+  white-space: normal;
 }
 
 .record-actions {

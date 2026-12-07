@@ -46,7 +46,7 @@ public sealed class IdentityRepository(LaborDbContext db) : IIdentityRepository
                               (from registration in db.Registrations
                                join result in db.Results on registration.Id equals result.RegistrationId
                                where registration.StudentId == student.Id && registration.Status == RegistrationStatus.Completed
-                               select (long?)result.RecognizedSessions).Sum() ?? 0))
+                               select result.RecognizedSessions).Sum() ?? 0m))
             .Skip(Page<StudentDto>.Offset(page)).Take(Page<StudentDto>.Size + 1).ToListAsync(ct);
         return Page<StudentDto>.From(rows, page);
     }

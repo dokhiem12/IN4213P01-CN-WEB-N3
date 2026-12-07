@@ -230,4 +230,4 @@ Nếu sinh viên chuyển khoa khi hồ sơ đang chờ duyệt, hồ sơ chuy�
 
 ## Phạm vi triển khai
 
-Đây là đặc tả nghiệp vụ để nhóm thống nhất trước khi triển khai. Trên nhánh `develop` hiện có hai vai trò `Student` và `Admin` cùng các luồng tạo đợt theo buổi, đăng ký, điểm danh, công nhận, quy đổi đợt cũ và trợ lý AI. Quy định tự hủy trước 24 giờ, gán danh sách lớp, check-in/check-out, dời lịch có trả suất, minh chứng tùy chọn, công nhận buổi lẻ và hồ sơ gửi khoa là phần thiết kế mở rộng trong bản này.
+Nhánh `develop` chứa bản giữa kỳ với vai trò `Student` và `Admin`. Nhánh `feature/expanded-labor-workflows` triển khai hạn đăng ký riêng, tự hủy trước ít nhất 24 giờ, check-in/check-out và công nhận một phần hoặc 0 buổi sau khi kiểm tra trực tiếp. Nhánh này cũng có gán danh sách theo mã sinh viên, giới hạn khoa và lớp, tiêu chí hoàn thành và hủy cả đợt trước giờ bắt đầu. Các thao tác quản lý sử dụng quyền Admin hiện có. Phân quyền theo phạm vi, dời lịch, xử lý đợt đã diễn ra một phần, tải minh chứng, phiếu và hồ sơ gửi khoa được theo dõi theo các mục tương ứng ở trên.

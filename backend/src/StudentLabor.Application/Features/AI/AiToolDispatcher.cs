@@ -51,7 +51,7 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
         new("GetRemainingSlots", "Tra số chỗ hiện tại theo ID đợt thực đã thấy.",
             """{"type":"object","additionalProperties":false,"properties":{"activityId":{"type":"string","format":"uuid"}},"required":["activityId"]}"""),
         new("GetMyRegistrations", "Tra lịch sử của sinh viên đang đăng nhập.",
-            """{"type":"object","additionalProperties":false,"properties":{"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"status":{"type":"string","enum":["Registered","Completed","Absent"]}}}"""),
+            """{"type":"object","additionalProperties":false,"properties":{"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"status":{"type":"string","enum":["Registered","Completed","Absent","Cancelled"]}}}"""),
         new("GetMyLaborTotals", "Chỉ tra tiến độ cá nhân của sinh viên đang đăng nhập: buổi đã công nhận và số buổi còn thiếu theo mốc DEMO. Dùng SearchLaborPolicies cho câu hỏi về quy định chung.",
             """{"type":"object","additionalProperties":false,"properties":{}}"""),
         new("RegisterActivity", "Đề xuất thao tác chờ xác nhận. Chỉ dùng khi người dùng yêu cầu đăng ký và đã xác định đúng một đợt; công cụ chưa ghi đăng ký.",
@@ -74,7 +74,7 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
                 {
                     args.Allow("from", "to", "keyword");
                     var (from, to) = args.Dates();
-                    var page = await activities.ListAsync(new(args.Read("keyword", 100), From: from, To: to), true, true, ct);
+                    var page = await registrations.AvailableActivitiesAsync(userId, new(args.Read("keyword", 100), From: from, To: to), ct);
                     var data = new { items = page.Items.Take(10).Select(Summary).ToArray(), hasMore = page.HasMore || page.Items.Count > 10 };
                     return new(data, new("activities", data));
                 }
@@ -97,6 +97,7 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
                         "Registered" => RegistrationStatus.Registered,
                         "Completed" => RegistrationStatus.Completed,
                         "Absent" => RegistrationStatus.Absent,
+                        "Cancelled" => RegistrationStatus.Cancelled,
                         _ => throw Invalid()
                     };
                     var page = await registrations.MyHistoryAsync(userId, status, 1, from, to, ct);
@@ -109,6 +110,8 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
                             x.StartAt,
                             x.EndAt,
                             x.Status,
+                            x.CancelledAt,
+                            x.ActivityCancellationReason,
                             x.RecognizedSessions
                         }).ToArray(),
                         hasMore = page.HasMore || page.Items.Count > 10
@@ -144,6 +147,7 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
         x.Title,
         x.StartAt,
         x.EndAt,
+        x.RegistrationDeadline,
         x.Location,
         x.CreditSessions,
         x.Capacity,

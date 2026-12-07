@@ -13,8 +13,16 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         (await db.Students.FromSqlInterpolated($"""SELECT * FROM students WHERE "Id" = {studentId} FOR UPDATE""")
             .AsNoTracking().ToListAsync(ct)).Count > 0;
 
+    public async Task<IReadOnlyList<Student>> LockStudentsByCodesAsync(string[] codes, CancellationToken ct) =>
+        await db.Students.FromSqlInterpolated(
+            $"""SELECT * FROM students WHERE "StudentCode" = ANY ({codes}) ORDER BY "Id" FOR UPDATE""")
+            .AsNoTracking().ToListAsync(ct);
+
     public Task<bool> AlreadyRegisteredAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
-        db.Registrations.AnyAsync(x => x.ActivityId == activityId && x.StudentId == studentId, ct);
+        NotCancelled(db).AnyAsync(x => x.ActivityId == activityId && x.StudentId == studentId, ct);
+
+    public Task<bool> HasCancellationNoticeAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
+        db.Registrations.AnyAsync(x => x.ActivityId == activityId && x.StudentId == studentId && x.CancelledByActivity, ct);
 
     public Task<bool> ScheduleConflictAsync(Guid studentId, DateTimeOffset start, DateTimeOffset end,
         DateTimeOffset now, CancellationToken ct) =>
@@ -54,7 +62,9 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                           orderby registration.RegisteredAt, registration.Id
                           select new ActivityRegistration(registration.Id, student.StudentCode, student.FullName, student.ClassName,
                               registration.RegisteredAt, registration.Status, (AttendanceStatus?)attendance.Status,
-                              result.RecognizedHours, result.RecognizedSessions))
+                              result.RecognizedHours, result.RecognizedSessions, registration.CancelledAt,
+                              attendance.CheckedInAt, attendance.CheckedOutAt, result.RecognitionReason,
+                              registration.AssignedBy != null))
             .Skip(Page<ActivityRegistration>.Offset(page)).Take(Page<ActivityRegistration>.Size + 1).ToListAsync(ct);
         return Page<ActivityRegistration>.From(rows, page);
     }
@@ -87,7 +97,8 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                             where registration.StudentId == studentId && registration.Status == RegistrationStatus.Completed
                             group result by registration.StudentId into matches
                             select new LaborTotals(matches.Sum(x => x.RecognizedSessions == null ? x.RecognizedHours : null) ?? 0,
-                                matches.Count(), matches.Sum(x => (long?)x.RecognizedSessions) ?? 0))
+                                matches.Count(x => x.RecognizedSessions == null || x.RecognizedSessions > 0),
+                                matches.Sum(x => x.RecognizedSessions) ?? 0m))
             .SingleOrDefaultAsync(ct);
         return totals ?? new LaborTotals(0, 0, 0);
     }
@@ -95,20 +106,25 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
     public async Task<StudentDashboard> StudentDashboardAsync(Guid studentId, DateTimeOffset now, CancellationToken ct)
     {
         var totals = await GetTotalsAsync(studentId, ct);
-        var registrations = await db.Registrations.CountAsync(x => x.StudentId == studentId, ct);
+        var registrations = await NotCancelled(db).CountAsync(x => x.StudentId == studentId, ct);
         var upcomingQuery = History(studentId).Where(x => x.Status == RegistrationStatus.Registered && x.StartAt > now);
         var upcomingCount = await upcomingQuery.CountAsync(ct);
         var upcoming = await upcomingQuery.OrderBy(x => x.StartAt).ThenBy(x => x.Id).Take(10).ToListAsync(ct);
+        var cancellations = await History(studentId).Where(x => x.ActivityCancellationReason != null)
+            .OrderByDescending(x => x.CancelledAt).ThenBy(x => x.Id).Take(5).ToListAsync(ct);
         return new(totals.TotalRecognizedHours, totals.CompletedCount, registrations, upcomingCount, upcoming,
-            totals.TotalRecognizedSessions);
+            totals.TotalRecognizedSessions, cancellations);
     }
 
     public async Task<AdminDashboard> AdminDashboardAsync(DateTimeOffset now, CancellationToken ct)
     {
         var students = await db.Students.CountAsync(ct);
         var activities = await db.Activities.CountAsync(ct);
-        var registrations = await db.Registrations.CountAsync(ct);
-        var completed = await db.Registrations.CountAsync(x => x.Status == RegistrationStatus.Completed, ct);
+        var registrations = await NotCancelled(db).CountAsync(ct);
+        var completed = await (from registration in db.Registrations
+                               join result in db.Results on registration.Id equals result.RegistrationId
+                               where registration.Status == RegistrationStatus.Completed && result.RecognizedSessions != 0
+                               select result.RegistrationId).CountAsync(ct);
         var recent = await ActivityRepository.WithCounts(db.Activities.AsNoTracking()
             .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Take(6), db).ToListAsync(ct);
         return new(students, activities, registrations, completed,
@@ -132,9 +148,18 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
             StartAt = activity.StartAt,
             EndAt = activity.EndAt,
             RegisteredAt = registration.RegisteredAt,
+            CancelledAt = registration.CancelledAt,
+            IsAssigned = registration.AssignedBy != null,
+            ActivityCancellationReason = registration.CancelledByActivity ? activity.CancellationReason : null,
             Status = registration.Status,
             Attendance = (AttendanceStatus?)attendance.Status,
+            CheckedInAt = attendance.CheckedInAt,
+            CheckedOutAt = attendance.CheckedOutAt,
             RecognizedHours = result.RecognizedHours,
-            RecognizedSessions = result.RecognizedSessions
+            RecognizedSessions = result.RecognizedSessions,
+            RecognitionReason = result.RecognitionReason
         };
+
+    internal static IQueryable<LaborRegistration> NotCancelled(LaborDbContext db) =>
+        db.Registrations.Where(registration => registration.Status != RegistrationStatus.Cancelled);
 }

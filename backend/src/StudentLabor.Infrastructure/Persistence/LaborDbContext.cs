@@ -36,48 +36,84 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         activities.ToTable("labor_activities", table =>
         {
             table.HasCheckConstraint("ck_activities_window", """ "EndAt" > "StartAt"  """);
+            table.HasCheckConstraint("ck_activities_registration_deadline",
+                """ "RegistrationDeadline" IS NULL OR "RegistrationDeadline" <= "StartAt" """);
             table.HasCheckConstraint("ck_activities_capacity", """ "Capacity" > 0 """);
             table.HasCheckConstraint("ck_activities_credit", """
                 ("CreditHours" IS NOT NULL OR "CreditSessions" IS NOT NULL)
                 AND ("CreditHours" IS NULL OR "CreditHours" > 0)
                 AND ("CreditSessions" IS NULL OR "CreditSessions" > 0)
                 """);
-            table.HasCheckConstraint("ck_activities_status", """ "Status" IN ('Draft','Open','Closed','Completed') """);
+            table.HasCheckConstraint("ck_activities_status", """ "Status" IN ('Draft','Open','Closed','Completed','Cancelled') """);
+            table.HasCheckConstraint("ck_activities_enrollment_mode",
+                """ "EnrollmentMode" IN ('SelfRegistration','Assigned','Mixed') """);
+            table.HasCheckConstraint("ck_activities_cancellation_details", """
+                CASE WHEN "Status" = 'Cancelled' THEN
+                    "CancelledAt" IS NOT NULL AND "CancelledBy" IS NOT NULL AND "CancellationReason" IS NOT NULL
+                ELSE "CancelledAt" IS NULL AND "CancelledBy" IS NULL AND "CancellationReason" IS NULL END
+                """);
         });
         activities.Property(x => x.Title).HasMaxLength(200);
         activities.Property(x => x.Description).HasMaxLength(4000);
         activities.Property(x => x.Location).HasMaxLength(300);
+        activities.Property(x => x.EligibleFaculty).HasMaxLength(120);
+        activities.Property(x => x.EligibleClassName).HasMaxLength(100);
+        activities.Property(x => x.CompletionCriteria).HasMaxLength(4000);
+        activities.Property(x => x.CancellationReason).HasMaxLength(1000);
+        activities.Property(x => x.EnrollmentMode).HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(EnrollmentMode.SelfRegistration);
         activities.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
         activities.Property(x => x.CreditHours).HasPrecision(9, 2);
         activities.HasIndex(x => new { x.Status, x.StartAt });
         activities.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.Restrict);
+        activities.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CancelledBy).OnDelete(DeleteBehavior.Restrict);
 
         var registrations = model.Entity<LaborRegistration>();
         registrations.ToTable("labor_registrations", table =>
-            table.HasCheckConstraint("ck_registrations_status", """ "Status" IN ('Registered','Completed','Absent') """));
+        {
+            table.HasCheckConstraint("ck_registrations_status", """ "Status" IN ('Registered','Completed','Absent','Cancelled') """);
+            table.HasCheckConstraint("ck_registrations_cancelled_at", """ ("Status" = 'Cancelled') = ("CancelledAt" IS NOT NULL) """);
+            table.HasCheckConstraint("ck_registrations_activity_cancellation",
+                """ NOT "CancelledByActivity" OR "Status" = 'Cancelled' """);
+        });
         registrations.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
-        registrations.HasIndex(x => new { x.ActivityId, x.StudentId }).IsUnique().HasDatabaseName("ux_registrations_activity_student");
+        registrations.HasIndex(x => new { x.ActivityId, x.StudentId }).IsUnique()
+            .HasFilter(""" "Status" <> 'Cancelled' """).HasDatabaseName("ux_registrations_activity_student");
         registrations.HasIndex(x => new { x.StudentId, x.Status });
         registrations.HasIndex(x => new { x.ActivityId, x.Status });
         registrations.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         registrations.HasOne<LaborActivity>().WithMany().HasForeignKey(x => x.ActivityId).OnDelete(DeleteBehavior.Restrict);
+        registrations.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.AssignedBy).OnDelete(DeleteBehavior.Restrict);
 
         var attendance = model.Entity<Attendance>();
         attendance.ToTable("attendance", table =>
-            table.HasCheckConstraint("ck_attendance_status", """ "Status" IN ('Present','Absent') """));
+        {
+            table.HasCheckConstraint("ck_attendance_status", """ "Status" IN ('Present','Absent') """);
+            table.HasCheckConstraint("ck_attendance_visit_order",
+                """ "CheckedInAt" IS NULL OR "CheckedOutAt" IS NULL OR "CheckedInAt" <= "CheckedOutAt" """);
+            table.HasCheckConstraint("ck_attendance_visit_recorded_by", """
+                ("CheckedInAt" IS NULL) = ("CheckedInBy" IS NULL)
+                AND ("CheckedOutAt" IS NULL) = ("CheckedOutBy" IS NULL)
+                AND ("Status" = 'Present' OR ("CheckedInAt" IS NULL AND "CheckedOutAt" IS NULL))
+                """);
+        });
         attendance.HasKey(x => x.RegistrationId);
         attendance.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
         attendance.HasOne<LaborRegistration>().WithOne().HasForeignKey<Attendance>(x => x.RegistrationId).OnDelete(DeleteBehavior.Restrict);
         attendance.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.MarkedBy).OnDelete(DeleteBehavior.Restrict);
+        attendance.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CheckedInBy).OnDelete(DeleteBehavior.Restrict);
+        attendance.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CheckedOutBy).OnDelete(DeleteBehavior.Restrict);
 
         var results = model.Entity<LaborResult>();
         results.ToTable("labor_results", table => table.HasCheckConstraint("ck_results_credit", """
             ("RecognizedHours" IS NOT NULL OR "RecognizedSessions" IS NOT NULL)
             AND ("RecognizedHours" IS NULL OR "RecognizedHours" > 0)
-            AND ("RecognizedSessions" IS NULL OR "RecognizedSessions" > 0)
+            AND ("RecognizedSessions" IS NULL OR "RecognizedSessions" >= 0)
             """));
         results.HasKey(x => x.RegistrationId);
         results.Property(x => x.RecognizedHours).HasPrecision(9, 2);
+        results.Property(x => x.RecognizedSessions).HasPrecision(12, 2);
+        results.Property(x => x.RecognitionReason).HasMaxLength(1000);
         results.HasOne<LaborRegistration>().WithOne().HasForeignKey<LaborResult>(x => x.RegistrationId).OnDelete(DeleteBehavior.Restrict);
         results.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.ConfirmedBy).OnDelete(DeleteBehavior.Restrict);
 

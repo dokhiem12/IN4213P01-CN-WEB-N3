@@ -29,6 +29,18 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("RegistrationId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("CheckedInAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CheckedInBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CheckedOutAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CheckedOutBy")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("MarkedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -42,11 +54,19 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.HasKey("RegistrationId");
 
+                    b.HasIndex("CheckedInBy");
+
+                    b.HasIndex("CheckedOutBy");
+
                     b.HasIndex("MarkedBy");
 
                     b.ToTable("attendance", null, t =>
                         {
                             t.HasCheckConstraint("ck_attendance_status", " \"Status\" IN ('Present','Absent') ");
+
+                            t.HasCheckConstraint("ck_attendance_visit_order", " \"CheckedInAt\" IS NULL OR \"CheckedOutAt\" IS NULL OR \"CheckedInAt\" <= \"CheckedOutAt\" ");
+
+                            t.HasCheckConstraint("ck_attendance_visit_recorded_by", "(\"CheckedInAt\" IS NULL) = (\"CheckedInBy\" IS NULL)\nAND (\"CheckedOutAt\" IS NULL) = (\"CheckedOutBy\" IS NULL)\nAND (\"Status\" = 'Present' OR (\"CheckedInAt\" IS NULL AND \"CheckedOutAt\" IS NULL))");
                         });
                 });
 
@@ -119,8 +139,22 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Capacity")
                         .HasColumnType("integer");
+
+                    b.Property<string>("CompletionCriteria")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -140,13 +174,31 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
 
+                    b.Property<string>("EligibleClassName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("EligibleFaculty")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
                     b.Property<DateTimeOffset>("EndAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EnrollmentMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("SelfRegistration");
 
                     b.Property<string>("Location")
                         .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
+
+                    b.Property<DateTimeOffset?>("RegistrationDeadline")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset>("StartAt")
                         .HasColumnType("timestamp with time zone");
@@ -166,17 +218,25 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CancelledBy");
+
                     b.HasIndex("CreatedBy");
 
                     b.HasIndex("Status", "StartAt");
 
                     b.ToTable("labor_activities", null, t =>
                         {
+                            t.HasCheckConstraint("ck_activities_cancellation_details", "CASE WHEN \"Status\" = 'Cancelled' THEN\n    \"CancelledAt\" IS NOT NULL AND \"CancelledBy\" IS NOT NULL AND \"CancellationReason\" IS NOT NULL\nELSE \"CancelledAt\" IS NULL AND \"CancelledBy\" IS NULL AND \"CancellationReason\" IS NULL END");
+
                             t.HasCheckConstraint("ck_activities_capacity", " \"Capacity\" > 0 ");
 
                             t.HasCheckConstraint("ck_activities_credit", "(\"CreditHours\" IS NOT NULL OR \"CreditSessions\" IS NOT NULL)\nAND (\"CreditHours\" IS NULL OR \"CreditHours\" > 0)\nAND (\"CreditSessions\" IS NULL OR \"CreditSessions\" > 0)");
 
-                            t.HasCheckConstraint("ck_activities_status", " \"Status\" IN ('Draft','Open','Closed','Completed') ");
+                            t.HasCheckConstraint("ck_activities_enrollment_mode", " \"EnrollmentMode\" IN ('SelfRegistration','Assigned','Mixed') ");
+
+                            t.HasCheckConstraint("ck_activities_registration_deadline", " \"RegistrationDeadline\" IS NULL OR \"RegistrationDeadline\" <= \"StartAt\" ");
+
+                            t.HasCheckConstraint("ck_activities_status", " \"Status\" IN ('Draft','Open','Closed','Completed','Cancelled') ");
 
                             t.HasCheckConstraint("ck_activities_window", " \"EndAt\" > \"StartAt\"  ");
                         });
@@ -191,6 +251,15 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ActivityId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AssignedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("CancelledByActivity")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset>("RegisteredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -204,17 +273,24 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AssignedBy");
+
                     b.HasIndex("ActivityId", "Status");
 
                     b.HasIndex("ActivityId", "StudentId")
                         .IsUnique()
-                        .HasDatabaseName("ux_registrations_activity_student");
+                        .HasDatabaseName("ux_registrations_activity_student")
+                        .HasFilter(" \"Status\" <> 'Cancelled' ");
 
                     b.HasIndex("StudentId", "Status");
 
                     b.ToTable("labor_registrations", null, t =>
                         {
-                            t.HasCheckConstraint("ck_registrations_status", " \"Status\" IN ('Registered','Completed','Absent') ");
+                            t.HasCheckConstraint("ck_registrations_activity_cancellation", " NOT \"CancelledByActivity\" OR \"Status\" = 'Cancelled' ");
+
+                            t.HasCheckConstraint("ck_registrations_cancelled_at", " (\"Status\" = 'Cancelled') = (\"CancelledAt\" IS NOT NULL) ");
+
+                            t.HasCheckConstraint("ck_registrations_status", " \"Status\" IN ('Registered','Completed','Absent','Cancelled') ");
                         });
                 });
 
@@ -229,12 +305,17 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ConfirmedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("RecognitionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.Property<decimal?>("RecognizedHours")
                         .HasPrecision(9, 2)
                         .HasColumnType("numeric(9,2)");
 
-                    b.Property<int?>("RecognizedSessions")
-                        .HasColumnType("integer");
+                    b.Property<decimal?>("RecognizedSessions")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
 
                     b.HasKey("RegistrationId");
 
@@ -242,7 +323,7 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.ToTable("labor_results", null, t =>
                         {
-                            t.HasCheckConstraint("ck_results_credit", "(\"RecognizedHours\" IS NOT NULL OR \"RecognizedSessions\" IS NOT NULL)\nAND (\"RecognizedHours\" IS NULL OR \"RecognizedHours\" > 0)\nAND (\"RecognizedSessions\" IS NULL OR \"RecognizedSessions\" > 0)");
+                            t.HasCheckConstraint("ck_results_credit", "(\"RecognizedHours\" IS NOT NULL OR \"RecognizedSessions\" IS NOT NULL)\nAND (\"RecognizedHours\" IS NULL OR \"RecognizedHours\" > 0)\nAND (\"RecognizedSessions\" IS NULL OR \"RecognizedSessions\" >= 0)");
                         });
                 });
 
@@ -487,6 +568,16 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                 {
                     b.HasOne("StudentLabor.Domain.UserAccount", null)
                         .WithMany()
+                        .HasForeignKey("CheckedInBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CheckedOutBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
                         .HasForeignKey("MarkedBy")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
@@ -511,6 +602,11 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                 {
                     b.HasOne("StudentLabor.Domain.UserAccount", null)
                         .WithMany()
+                        .HasForeignKey("CancelledBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
                         .HasForeignKey("CreatedBy")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
@@ -523,6 +619,11 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ActivityId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("StudentLabor.Domain.Student", null)
                         .WithMany()

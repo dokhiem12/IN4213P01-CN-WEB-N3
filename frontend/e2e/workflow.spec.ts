@@ -49,9 +49,59 @@ test("Admin usage screen aggregates seeded TEST metadata through real HTTP and P
   await expect(moderation.getByText("Chưa có số liệu", { exact: true })).toHaveCount(2);
 });
 
-test("Real API: create/edit Student and Activity, register, attend and recognize sessions exactly once", async ({ page, request }) => {
+test("Real API: assign a roster and notify the registered student when the organizer cancels", async ({ page, request }) => {
   page.on("dialog", dialog => dialog.accept());
-  let adminToken = await login(page, "demo.admin");
+  await login(page, "demo.admin");
+  await navigate(page, "Đợt lao động");
+  await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
+  const title = "Lao động theo lớp DEMO " + suffix;
+  await fill(page, {
+    title, description: "Đợt theo danh sách DEMO.", location: "Khu A DEMO",
+    startAt: "2030-01-09T08:00", endAt: "2030-01-09T10:00",
+    capacity: "2", creditSessions: "2", eligibleClassName: "DEMO01",
+  });
+  await page.getByLabel("Cách nhận danh sách").selectOption("Assigned");
+  await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
+  await page.getByRole("link", { name: title, exact: true }).click();
+  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+  const activityId = new URL(page.url()).pathname.split("/").at(-1)!;
+  await page.getByRole("button", { name: "Mở đăng ký", exact: true }).click();
+  await page.getByLabel("Danh sách mã sinh viên").fill("demo002\nMAKHONGTONTAI");
+  await page.getByRole("button", { name: "Gán danh sách", exact: true }).click();
+  await expect(page.getByText("1 đã gán · 1 cần kiểm tra", { exact: true })).toBeVisible();
+  await expect(page.getByText("Không tìm thấy sinh viên theo mã này.")).toBeVisible();
+  await expect(page.getByText("1 / 2", { exact: true })).toBeVisible();
+
+  const studentPage = await page.context().newPage();
+  const student = await login(studentPage, "demo.student.b");
+  const attempt = await request.post(apiUrl + "/api/admin/activities/" + activityId + "/registrations/assign",
+    { headers: bearer(student), data: { studentCodes: ["DEMO001"] } });
+  expect(attempt.status()).toBe(403);
+  await navigate(studentPage, "Lao động của tôi");
+  await expect(studentPage.getByRole("row").filter({ hasText: title })).toContainText("Cán bộ gán");
+  await studentPage.getByRole("link", { name: title, exact: true }).click();
+  await expect(studentPage.getByRole("button", { name: "Nhận theo danh sách", exact: true })).toBeDisabled();
+
+  await page.getByText("Hủy cả đợt lao động", { exact: true }).click();
+  const reason = "Địa điểm cần sửa chữa DEMO.";
+  await page.getByLabel("Lý do hủy đợt").fill(reason);
+  await page.getByRole("button", { name: "Xác nhận hủy đợt", exact: true }).click();
+  await expect(page.getByText(reason, { exact: true })).toBeVisible();
+  await expect(page.getByText("2 / 2", { exact: true })).toBeVisible();
+
+  await navigate(studentPage, "Tổng quan");
+  const notice = studentPage.getByRole("region", { name: "Thông báo hủy đợt" });
+  await expect(notice).toContainText(title);
+  await expect(notice).toContainText(reason);
+  await navigate(studentPage, "Lao động của tôi");
+  const registration = studentPage.getByRole("row").filter({ hasText: title });
+  await expect(registration).toContainText("Đã hủy");
+  await expect(registration).toContainText(reason);
+});
+
+test("Real API: manage an activity, cancel and re-register, record visits and recognize a partial result once", async ({ page, request }) => {
+  page.on("dialog", dialog => dialog.accept());
+  const adminToken = await login(page, "demo.admin");
   await navigate(page, "Sinh viên");
   await page.getByRole("link", { name: "Thêm sinh viên", exact: true }).click();
   await fill(page, student);
@@ -75,7 +125,8 @@ test("Real API: create/edit Student and Activity, register, attend and recognize
   await navigate(page, "Đợt lao động");
   await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
   await fill(page, { title, description: "Công việc kiểm thử E2E DEMO", location: "Khu A DEMO",
-    startAt: "2030-01-05T08:00", endAt: "2030-01-05T07:00", creditSessions: "3", capacity: "1" });
+    startAt: "2030-01-05T08:00", endAt: "2030-01-05T07:00", registrationDeadline: "2030-01-05T07:30",
+    creditSessions: "3", capacity: "1" });
   await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
   await expect(page.locator("#endAt-error")).toBeVisible();
   await expect(page.locator("#title")).toHaveValue(title);
@@ -84,6 +135,7 @@ test("Real API: create/edit Student and Activity, register, attend and recognize
   await page.getByRole("link", { name: title, exact: true }).click();
   await expect(page.getByRole("heading", { name: title, exact: true, level: 1 })).toBeVisible();
   await expect(page.getByText("Bản nháp", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Hạn đăng ký /)).toBeVisible();
   const activityId = new URL(page.url()).pathname.split("/").at(-1)!;
   await page.getByRole("link", { name: "Sửa thông tin", exact: true }).click();
   await page.locator("#location").fill("Khu B cập nhật DEMO");
@@ -91,56 +143,71 @@ test("Real API: create/edit Student and Activity, register, attend and recognize
   await page.getByRole("link", { name: title, exact: true }).click();
   await expect(page.getByText("Khu B cập nhật DEMO", { exact: false })).toBeVisible();
 
-  const studentToken = await login(page, student.username, student.initialPassword);
-  await navigate(page, "Hồ sơ");
-  await expect(page.getByText("Sinh viên cập nhật E2E DEMO", { exact: true })).toBeVisible();
-  await expect(page.getByText("0 buổi đã công nhận", { exact: true })).toBeVisible();
+  const studentPage = await page.context().newPage();
+  studentPage.on("dialog", dialog => dialog.accept());
+  const studentToken = await login(studentPage, student.username, student.initialPassword);
+  await navigate(studentPage, "Hồ sơ");
+  await expect(studentPage.getByText("Sinh viên cập nhật E2E DEMO", { exact: true })).toBeVisible();
+  await expect(studentPage.getByText("0 buổi đã công nhận", { exact: true })).toBeVisible();
   const hiddenDraft = await request.get(apiUrl + "/api/activities/" + activityId, { headers: bearer(studentToken) });
   expect(hiddenDraft.status()).toBe(404);
 
-  adminToken = await login(page, "demo.admin");
   await navigate(page, "Đợt lao động");
   await page.getByRole("link", { name: title, exact: true }).click();
   await page.getByRole("button", { name: "Mở đăng ký", exact: true }).click();
   await expect(page.getByText("Đang mở", { exact: true })).toBeVisible();
-  await login(page, student.username, student.initialPassword);
-  await navigate(page, "Đợt lao động");
-  await page.getByRole("link", { name: title, exact: true }).click();
-  await page.getByRole("button", { name: "Đăng ký tham gia", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Bạn đã đăng ký", exact: true })).toBeDisabled();
-  await navigate(page, "Lao động của tôi");
-  await expect(page.getByRole("columnheader", { name: "Đăng ký lúc", exact: true })).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: title })).toContainText("Chưa công nhận");
+  await navigate(studentPage, "Đợt lao động");
+  await studentPage.getByRole("link", { name: title, exact: true }).click();
+  await studentPage.getByRole("button", { name: "Đăng ký tham gia", exact: true }).click();
+  await expect(studentPage.getByRole("button", { name: "Bạn đã đăng ký", exact: true })).toBeDisabled();
+  await navigate(studentPage, "Lao động của tôi");
+  await expect(studentPage.getByRole("columnheader", { name: "Đăng ký lúc", exact: true })).toBeVisible();
+  const booking = studentPage.getByRole("row").filter({ hasText: title });
+  await expect(booking).toContainText("Chưa công nhận");
+  await booking.getByRole("button", { name: "Tự hủy", exact: true }).click();
+  await expect(studentPage.getByRole("status").filter({ hasText: "Đã hủy đăng ký và trả suất" })).toBeVisible();
+  await expect(booking).toContainText("Đã hủy");
+  await booking.getByRole("link", { name: title, exact: true }).click();
+  await expect(studentPage.getByText("1 / 1", { exact: true })).toBeVisible();
+  await studentPage.getByRole("button", { name: "Đăng ký tham gia", exact: true }).click();
+  await expect(studentPage.getByRole("button", { name: "Bạn đã đăng ký", exact: true })).toBeDisabled();
 
-  await login(page, "demo.student.b");
-  await navigate(page, "Đợt lao động");
-  await page.getByRole("link", { name: title, exact: true }).click();
-  await expect(page.getByRole("button", { name: "Đã hết chỗ", exact: true })).toBeDisabled();
+  const secondStudentPage = await page.context().newPage();
+  await login(secondStudentPage, "demo.student.b");
+  await navigate(secondStudentPage, "Đợt lao động");
+  await secondStudentPage.getByRole("link", { name: title, exact: true }).click();
+  await expect(secondStudentPage.getByRole("button", { name: "Đã hết chỗ", exact: true })).toBeDisabled();
 
-  await login(page, "demo.admin");
   await navigate(page, "Đợt lao động");
   await page.getByRole("link", { name: title, exact: true }).click();
   await page.getByRole("button", { name: "Đóng đăng ký", exact: true }).click();
   await expect(page.getByText("Đã đóng", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Điểm danh & kết quả", exact: true }).click();
-  row = page.getByRole("row").filter({ hasText: student.studentCode });
-  await row.getByRole("button", { name: "Có mặt", exact: true }).click();
+  row = page.getByRole("row").filter({ hasText: student.studentCode, hasNotText: "Đã hủy" });
+  await row.getByRole("button", { name: "Check-in", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "chưa bắt đầu" })).toBeVisible();
   const advance = await request.post(apiUrl + "/api/__tests/clock", { headers: bearer(adminToken), data: { now: "2030-01-05T01:30:00Z" } });
   expect(advance.ok()).toBeTruthy();
-  await row.getByRole("button", { name: "Có mặt", exact: true }).click();
-  await expect(row.getByRole("cell", { name: "Có mặt", exact: true })).toBeVisible();
+  await row.getByRole("button", { name: "Check-in", exact: true }).click();
+  await expect(row.getByText("Có mặt", { exact: true })).toBeVisible();
+  await expect(row.getByText(/^Check-in /)).toBeVisible();
   const beforeResult = await request.get(apiUrl + "/api/students/me", { headers: bearer(studentToken) });
   expect((await beforeResult.json()).totalRecognizedSessions).toBe(0);
   await row.getByRole("button", { name: "Công nhận kết quả", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "chưa kết thúc" })).toBeVisible();
   const finish = await request.post(apiUrl + "/api/__tests/clock", { headers: bearer(adminToken), data: { now: "2030-01-05T04:01:00Z" } });
   expect(finish.ok()).toBeTruthy();
+  await row.getByRole("button", { name: "Check-out", exact: true }).click();
+  await expect(row.getByText(/^Check-out /)).toBeVisible();
   const saved = await request.get(apiUrl + "/api/admin/activities/" + activityId + "/registrations", { headers: bearer(adminToken) });
-  const registration = (await saved.json()).items.find((item: { studentCode: string }) => item.studentCode === student.studentCode);
-  await row.getByRole("button", { name: "Công nhận kết quả", exact: true }).click();
+  const registration = (await saved.json()).items.find((item: { studentCode: string; status: string }) =>
+    item.studentCode === student.studentCode && item.status === "Registered");
+  await row.getByText("Công nhận một phần hoặc 0 buổi", { exact: true }).click();
+  await row.getByLabel("Số buổi được công nhận").fill("0.5");
+  await row.getByLabel("Lý do", { exact: true }).fill("Kiểm tra trực tiếp phần việc DEMO.");
+  await row.getByRole("button", { name: "Lưu kết quả", exact: true }).click();
   await expect(row.getByRole("cell", { name: "Hoàn thành", exact: true })).toBeVisible();
-  await expect(row.getByRole("cell", { name: "3 buổi", exact: true })).toBeVisible();
+  await expect(row.getByText("0,5 buổi", { exact: true })).toBeVisible();
   await expect(row.getByRole("button", { name: "Công nhận kết quả", exact: true })).toBeDisabled();
   const repeated = await request.post(apiUrl + "/api/admin/activities/" + activityId + "/registrations/" + registration.id + "/confirm", { headers: bearer(adminToken) });
   expect(repeated.ok()).toBeTruthy();
@@ -149,13 +216,12 @@ test("Real API: create/edit Student and Activity, register, attend and recognize
   await page.getByRole("button", { name: "Hoàn tất đợt", exact: true }).click();
   await expect(page.getByText("Hoàn thành", { exact: true })).toBeVisible();
 
-  await login(page, student.username, student.initialPassword);
-  await navigate(page, "Hồ sơ");
-  await expect(page.getByText("3 buổi đã công nhận", { exact: true })).toBeVisible();
-  await navigate(page, "Tổng quan");
-  await expect(page.locator(".stat").filter({ hasText: "Buổi đã công nhận" }).locator("strong")).toHaveText("3");
-  await navigate(page, "Lao động của tôi");
-  await expect(page.getByRole("row").filter({ hasText: title })).toContainText("Hoàn thành");
+  await navigate(studentPage, "Hồ sơ");
+  await expect(studentPage.getByText("0,5 buổi đã công nhận", { exact: true })).toBeVisible();
+  await navigate(studentPage, "Tổng quan");
+  await expect(studentPage.locator(".stat").filter({ hasText: "Buổi đã công nhận" }).locator("strong")).toHaveText("0,5");
+  await navigate(studentPage, "Lao động của tôi");
+  await expect(studentPage.getByRole("row").filter({ hasText: title, hasNotText: "Đã hủy" })).toContainText("Hoàn thành");
 });
 
 test("Real API with scripted AI provider: pending card requires confirmation and retry stays idempotent", async ({ page, request }) => {

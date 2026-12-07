@@ -9,7 +9,7 @@ public sealed record StudentInput(string? StudentCode, string? FullName, string?
     string? Username, string? InitialPassword);
 public sealed record StudentUpdate(string? FullName, string? ClassName, string? Faculty);
 public sealed record StudentDto(Guid Id, string StudentCode, string FullName, string ClassName,
-    string Faculty, decimal TotalRecognizedHours, long TotalRecognizedSessions);
+    string Faculty, decimal TotalRecognizedHours, decimal TotalRecognizedSessions);
 
 public interface IIdentityRepository
 {
@@ -136,7 +136,7 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
     }
 }
 
-public sealed record LaborTotals(decimal TotalRecognizedHours, int CompletedCount, long TotalRecognizedSessions);
+public sealed record LaborTotals(decimal TotalRecognizedHours, int CompletedCount, decimal TotalRecognizedSessions);
 
 public interface ILaborResultsReader
 {

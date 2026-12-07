@@ -18,7 +18,7 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
     }
 
     public async Task<Page<ActivityDto>> ListActivitiesAsync(ActivityFilter filter, bool publishedOnly, bool availableOnly,
-        DateTimeOffset now, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
+        DateTimeOffset now, DateTimeOffset? from, DateTimeOffset? to, Guid? eligibleStudentId, CancellationToken ct)
     {
         var activities = db.Activities.AsNoTracking().AsQueryable();
         if (publishedOnly) activities = activities.Where(x => x.Status != ActivityStatus.Draft);
@@ -31,6 +31,7 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
             activities = activities.Where(x => EF.Functions.ILike(x.Title, pattern, "\\"));
         }
 
+        if (eligibleStudentId is Guid studentId) activities = ForParticipant(activities, db.Students, studentId);
         var rows = WithCounts(availableOnly ? OpenForRegistration(activities, now) : activities, db);
         if (availableOnly) rows = rows.Where(x => x.Count < x.Activity.Capacity);
 
@@ -38,7 +39,10 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
             .ThenBy(x => x.Activity.StartAt >= now ? x.Activity.StartAt : DateTimeOffset.MaxValue)
             .ThenByDescending(x => x.Activity.StartAt).ThenBy(x => x.Activity.Id)
             .Skip(Page<ActivityDto>.Offset(filter.Page)).Take(Page<ActivityDto>.Size + 1).ToListAsync(ct);
-        return Page<ActivityDto>.From(page.Select(x => ActivityService.Describe(x.Activity, x.Count, now)).ToList(), filter.Page);
+        var summaries = page.Select(x => ActivityService.Describe(x.Activity, x.Count, now)).ToList();
+        return Page<ActivityDto>.From(publishedOnly
+            ? summaries.Select(x => x with { CancellationReason = null }).ToList()
+            : summaries, filter.Page);
     }
 
     public Task AddActivityAsync(LaborActivity activity, CancellationToken ct)
@@ -48,10 +52,23 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
     }
 
     public Task<int> CountRegistrationsAsync(Guid activityId, CancellationToken ct) =>
-        db.Registrations.CountAsync(x => x.ActivityId == activityId, ct);
+        RegistrationRepository.NotCancelled(db).CountAsync(x => x.ActivityId == activityId, ct);
+
+    public Task<bool> HasRegistrationHistoryAsync(Guid activityId, CancellationToken ct) =>
+        db.Registrations.AnyAsync(x => x.ActivityId == activityId, ct);
+
+    public Task<bool> IsEligibleAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
+        ForParticipant(db.Activities, db.Students, studentId).AnyAsync(x => x.Id == activityId, ct);
 
     public Task<int> CountUnresolvedAsync(Guid activityId, CancellationToken ct) =>
         db.Registrations.CountAsync(x => x.ActivityId == activityId && x.Status == RegistrationStatus.Registered, ct);
+
+    public Task CancelRegistrationsAsync(Guid activityId, DateTimeOffset cancelledAt, CancellationToken ct) =>
+        db.Registrations.Where(x => x.ActivityId == activityId && x.Status == RegistrationStatus.Registered)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.Status, RegistrationStatus.Cancelled)
+                .SetProperty(x => x.CancelledAt, cancelledAt)
+                .SetProperty(x => x.CancelledByActivity, true), ct);
 
     public async Task<OpenActivityCounts> CountOpenAsync(DateTimeOffset now, CancellationToken ct)
     {
@@ -61,8 +78,16 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
         return counts ?? new OpenActivityCounts(0, 0);
     }
 
-    private static IQueryable<LaborActivity> OpenForRegistration(IQueryable<LaborActivity> activities, DateTimeOffset now) =>
-        activities.Where(activity => activity.Status == ActivityStatus.Open && activity.StartAt > now);
+    internal static IQueryable<LaborActivity> OpenForRegistration(IQueryable<LaborActivity> activities, DateTimeOffset now) =>
+        activities.Where(activity => activity.Status == ActivityStatus.Open && activity.StartAt > now &&
+            activity.EnrollmentMode != EnrollmentMode.Assigned &&
+            (activity.RegistrationDeadline == null || activity.RegistrationDeadline > now));
+
+    internal static IQueryable<LaborActivity> ForParticipant(IQueryable<LaborActivity> activities,
+        IQueryable<Student> students, Guid studentId) =>
+        activities.Where(activity => students.Any(student => student.Id == studentId &&
+            (activity.EligibleFaculty == null || activity.EligibleFaculty.ToUpper() == student.Faculty.ToUpper()) &&
+            (activity.EligibleClassName == null || activity.EligibleClassName.ToUpper() == student.ClassName.ToUpper())));
 
     public async Task ApplySessionsToLegacyResultsAsync(Guid activityId, int sessions, CancellationToken ct)
     {
@@ -71,11 +96,15 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
             .Select(x => x.Id);
         await db.Results.Where(x => x.RecognizedHours != null && x.RecognizedSessions == null &&
                 registrations.Contains(x.RegistrationId))
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.RecognizedSessions, (int?)sessions), ct);
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.RecognizedSessions, (decimal?)sessions), ct);
     }
 
     internal static IQueryable<ActivityCount> WithCounts(IQueryable<LaborActivity> activities, LaborDbContext db) =>
-        activities.Select(activity => new ActivityCount { Activity = activity, Count = db.Registrations.Count(r => r.ActivityId == activity.Id) });
+        activities.Select(activity => new ActivityCount
+        {
+            Activity = activity,
+            Count = db.Registrations.Count(r => r.ActivityId == activity.Id && r.Status != RegistrationStatus.Cancelled)
+        });
 
     internal sealed record ActivityCount
     {

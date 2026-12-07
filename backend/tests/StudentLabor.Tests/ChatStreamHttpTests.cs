@@ -65,9 +65,9 @@ public sealed class ChatStreamHttpTests(ApiTestFixture fixture) : IClassFixture<
 
             var cards = JsonSerializer.Deserialize<JsonElement>(turn.GetProperty("cardsJson").GetString()!);
             var progress = cards[0].GetProperty("data");
-            Assert.Equal(recognized, progress.GetProperty("totalRecognizedSessions").GetInt32());
+            Assert.Equal(recognized, progress.GetProperty("totalRecognizedSessions").GetDecimal());
             Assert.Equal(18, progress.GetProperty("requiredSessions").GetInt32());
-            Assert.Equal(18 - recognized, progress.GetProperty("remainingSessions").GetInt32());
+            Assert.Equal(18 - recognized, progress.GetProperty("remainingSessions").GetDecimal());
             Assert.True(progress.GetProperty("isDemo").GetBoolean());
             var history = await client.GetFromJsonAsync<JsonElement>(route[..^"/stream".Length]);
             Assert.Equal(turn.GetProperty("messageId").GetGuid(), history.GetProperty("items")[0].GetProperty("messageId").GetGuid());

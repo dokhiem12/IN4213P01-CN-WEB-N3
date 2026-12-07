@@ -71,11 +71,16 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
         return Task.FromResult(id == Activity.Id ? Activity : ExtraActivities.FirstOrDefault(x => x.Id == id));
     }
     public Task<Page<ActivityDto>> ListActivitiesAsync(ActivityFilter filter, bool publishedOnly, bool availableOnly,
-        DateTimeOffset now, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct) =>
+        DateTimeOffset now, DateTimeOffset? from, DateTimeOffset? to, Guid? eligibleStudentId, CancellationToken ct) =>
         Task.FromResult(new Page<ActivityDto>([ActivityService.Describe(Activity, Registrations.Count, now)], 1, false));
     public Task AddActivityAsync(LaborActivity activity, CancellationToken ct) => throw Unused();
-    public Task<int> CountRegistrationsAsync(Guid id, CancellationToken ct) => Task.FromResult(Registrations.Count(x => x.ActivityId == id));
+    public Task<int> CountRegistrationsAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(Registrations.Count(x => x.ActivityId == id && x.Status != RegistrationStatus.Cancelled));
+    public Task<bool> HasRegistrationHistoryAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(Registrations.Any(x => x.ActivityId == id));
+    public Task<bool> IsEligibleAsync(Guid activityId, Guid studentId, CancellationToken ct) => throw Unused();
     public Task<int> CountUnresolvedAsync(Guid id, CancellationToken ct) => Task.FromResult(Registrations.Count(x => x.ActivityId == id && x.Status == RegistrationStatus.Registered));
+    public Task CancelRegistrationsAsync(Guid activityId, DateTimeOffset cancelledAt, CancellationToken ct) => throw Unused();
     public Task<OpenActivityCounts> CountOpenAsync(DateTimeOffset now, CancellationToken ct)
     {
         var open = ExtraActivities.Prepend(Activity).Where(activity =>
@@ -85,8 +90,11 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     }
     public Task ApplySessionsToLegacyResultsAsync(Guid activityId, int sessions, CancellationToken ct) => throw Unused();
     public Task<bool> LockStudentAsync(Guid id, CancellationToken ct) { LockOrder.Add("student"); return Task.FromResult(StudentLockSucceeds); }
+    public Task<IReadOnlyList<Student>> LockStudentsByCodesAsync(string[] codes, CancellationToken ct) => throw Unused();
     public Task<bool> AlreadyRegisteredAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
-        Task.FromResult(Registrations.Any(x => x.ActivityId == activityId && x.StudentId == studentId));
+        Task.FromResult(Registrations.Any(x => x.ActivityId == activityId && x.StudentId == studentId &&
+            x.Status != RegistrationStatus.Cancelled));
+    public Task<bool> HasCancellationNoticeAsync(Guid activityId, Guid studentId, CancellationToken ct) => throw Unused();
     public Task<bool> ScheduleConflictAsync(Guid studentId, DateTimeOffset start, DateTimeOffset end, DateTimeOffset now, CancellationToken ct) => Task.FromResult(Conflict);
     public Task AddRegistrationAsync(LaborRegistration item, CancellationToken ct) { Registrations.Add(item); return Task.CompletedTask; }
     public Task<Page<HistoryItem>> HistoryAsync(Guid studentId, RegistrationStatus? status, int page, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct) => throw Unused();
@@ -99,7 +107,7 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     public Task AddResultAsync(LaborResult item, CancellationToken ct) { Results.Add(item); return Task.CompletedTask; }
     public Task<LaborTotals> GetTotalsAsync(Guid id, CancellationToken ct) => Task.FromResult(new LaborTotals(
         Results.Where(x => x.RecognizedSessions is null).Sum(x => x.RecognizedHours) ?? 0,
-        Results.Count, Results.Sum(x => (long?)x.RecognizedSessions) ?? 0));
+        Results.Count(x => x.RecognizedSessions != 0), Results.Sum(x => x.RecognizedSessions) ?? 0m));
     public Task<StudentDashboard> StudentDashboardAsync(Guid id, DateTimeOffset now, CancellationToken ct) => throw Unused();
     public Task<AdminDashboard> AdminDashboardAsync(DateTimeOffset now, CancellationToken ct) => throw Unused();
     public Task<Conversation?> GetConversationAsync(Guid userId, Guid id, CancellationToken ct) => Task.FromResult(Conversations.SingleOrDefault(x => x.Id == id && x.UserId == userId));

@@ -6,7 +6,17 @@ MVP môn Công nghệ Web, theo đặc tả v1.1 trong repo. Dữ liệu seed v�
 
 Backend gồm bốn project Domain, Application, Infrastructure, WebAPI, target net10.0. Frontend dùng Next.js 16.4.6 App Router, React 19, TypeScript, Tailwind và Button theo cấu trúc shadcn/ui. PostgreSQL 17 và pgvector 0.8.1 chạy trong Docker Compose.
 
-Đã có API và giao diện đăng nhập, quản lý sinh viên, quản lý đợt, đăng ký, điểm danh, xác nhận giờ, dashboard và hội thoại AI. Migration, seed và các test nằm trong repo. Các mốc M1–M7 đang được kiểm chứng theo từng tiêu chí. Bảng bằng chứng và việc còn lại nằm trong [verification.md](docs/verification.md).
+Đã có API và giao diện đăng nhập, quản lý sinh viên, quản lý đợt, đăng ký, điểm danh, công nhận buổi, dashboard và hội thoại AI. Migration, seed và các test nằm trong repo. Bảng bằng chứng và việc còn lại nằm trong [verification.md](docs/verification.md).
+
+### Luồng đăng ký và công nhận của bài tập lớn
+
+- Admin có thể đặt **Hạn đăng ký** trên form tạo hoặc sửa đợt. Để trống thì đợt nhận đăng ký đến trước khi bắt đầu. Cùng hạn này được áp dụng khi đăng ký trên web, dùng chatbot hoặc tìm gợi ý.
+- Admin chọn cách nhận danh sách gồm tự đăng ký, gán theo danh sách hoặc kết hợp hai cách. Có thể giới hạn khoa, lớp và ghi tiêu chí hoàn thành. Trong đợt đang mở có cho phép gán, Admin dán mã sinh viên vào **Gán danh sách sinh viên** ở trang chi tiết. Kết quả trả theo từng mã. Suất gán và suất tự đăng ký dùng chung sức chứa. Thay đổi đối tượng chỉ áp dụng cho lượt ghi danh mới.
+- Sinh viên mở **Lao động của tôi → Tự hủy** khi còn ít nhất 24 giờ. Hệ thống trả suất và giữ lịch sử của lượt đã hủy. Đăng ký lại tạo một lượt mới.
+- Admin có thể **Hủy cả đợt lao động** đã công bố trước giờ bắt đầu và lưu lý do. Các lượt đang giữ suất chuyển sang **Đã hủy**. Sinh viên liên quan nhận thông báo trên **Tổng quan** và xem lý do ở **Lao động của tôi**.
+- Admin mở **Điểm danh & kết quả** để check-in, check-out hoặc ghi thời điểm thực tế bị thiếu. Khi đợt đã đóng và kết thúc, Admin có thể công nhận đủ mức hoặc nhập mức từ 0 đến số buổi của đợt, tối đa hai chữ số thập phân. Mức chưa đủ cần có lý do. Sinh viên xem giờ tham gia, kết quả và lý do trong lịch sử.
+
+Trước khi chạy nhánh bài tập lớn trên cơ sở dữ liệu đã dùng cho bản giữa kỳ, chạy lệnh `--migrate` ở phần dưới. Các thay đổi schema giữ dữ liệu hiện có. Sau khi migrate, dùng `--ingest` để cập nhật kho hỏi đáp DEMO lên bản 1.5.
 
 ## Khởi động local trên Windows
 
@@ -74,7 +84,7 @@ Thời gian API là UTC/ISO 8601, giao diện hiển thị giờ Việt Nam. B�
 
 Migration tạo schema ban đầu, bảng `ai_usage_logs` và các cột công nhận theo buổi. Lệnh `--migrate` áp dụng migration tường minh, ứng dụng không migrate tự động khi chạy web.
 
-Khi tạo đợt, Admin nhập **Số buổi công nhận** là số nguyên dương. Giờ bắt đầu và kết thúc dùng để xếp lịch. Khi chạy `--migrate`, hệ thống tự cập nhật các đợt seed DEMO nhận diện được theo mức buổi của từng đợt, đồng thời bổ sung số buổi cho kết quả đã duyệt theo mức đã có. Các mức đã cài và số giờ gốc được giữ để đối chiếu. Nếu một đợt khác chưa có mức buổi, Admin có thể cài tại trang chi tiết. Chạy lại `--ingest` để cập nhật tài liệu quy trình DEMO phiên bản 1.2.
+Khi tạo đợt, Admin nhập **Số buổi công nhận** là số nguyên dương. Giờ bắt đầu và kết thúc dùng để xếp lịch. Khi chạy `--migrate`, hệ thống tự cập nhật các đợt seed DEMO nhận diện được theo mức buổi của từng đợt, đồng thời bổ sung số buổi cho kết quả đã duyệt theo mức đã có. Các mức đã cài và số giờ gốc được giữ để đối chiếu. Nếu một đợt khác chưa có mức buổi, Admin có thể cài tại trang chi tiết.
 
 Tạo migration khi cần thay đổi schema, với dotnet-ef 10.0.11 đã cài
 
@@ -171,7 +181,7 @@ Bật **Truyền luồng** trước khi gửi để gọi `POST /api/ai/conversa
 
 Khi cần rút gọn, chỉ loại cặp hội thoại cũ hoàn chỉnh, giữ system policy, câu hỏi hiện tại và tool-call/result cùng nhau. Nếu vẫn vượt ngân sách, trả `AI_CONTEXT_LIMIT` 422 và đề nghị thu hẹp câu hỏi/tạo hội thoại mới. Có tối đa 8 tool call tổng cộng trong một request. Sau retrieval chính sách, lượt sinh câu trả lời không được phép thực thi tool. RAG kiểm tra ID citation thuộc lượt truy xuất, số liệu có trong cited content và phản hồi bằng tiếng Việt. Có tối đa một lượt sửa; nếu vẫn không hợp lệ thì từ chối trả lời có nguồn. Khi không có nguồn phù hợp, không gọi thêm model chỉ để sinh câu từ chối.
 
-Ingest [tài liệu DEMO](docs/knowledge-demo.md) sau khi chọn provider đang dùng. Mục **Mở rộng DEMO** trong bản 1.3 tóm tắt các luồng dự kiến từ [đặc tả mở rộng](DAC_TA_NGHIEP_VU_MO_RONG.md). Chatbot phân biệt các nguồn này với thao tác đang có trên web.
+Ingest [tài liệu DEMO](docs/knowledge-demo.md) sau khi chọn provider đang dùng. Bản 1.5 bổ sung gán danh sách, giới hạn đối tượng và hủy cả đợt trước giờ bắt đầu. Mục **Mở rộng DEMO** tóm tắt các luồng còn ở mức thiết kế trong [đặc tả mở rộng](DAC_TA_NGHIEP_VU_MO_RONG.md).
 
 ```powershell
 . ./scripts/local-env.ps1

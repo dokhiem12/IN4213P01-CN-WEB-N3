@@ -9,6 +9,11 @@ export type Session = {
   account: Account;
 };
 export type Page<T> = { items: T[]; pageNumber: number; hasMore: boolean };
+export const enrollmentModes = {
+  SelfRegistration: "Sinh viên tự đăng ký",
+  Assigned: "Cán bộ gán danh sách",
+  Mixed: "Tự đăng ký và gán danh sách",
+};
 export type Activity = {
   id: string;
   title: string;
@@ -16,6 +21,15 @@ export type Activity = {
   location: string;
   startAt: string;
   endAt: string;
+  registrationDeadline?: string | null;
+  enrollmentMode?: keyof typeof enrollmentModes;
+  eligibleFaculty?: string | null;
+  eligibleClassName?: string | null;
+  completionCriteria?: string | null;
+  canAssign?: boolean;
+  canCancel?: boolean;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
   creditSessions: number | null;
   capacity: number;
   registeredCount: number;
@@ -39,9 +53,17 @@ export type History = {
   startAt: string;
   endAt: string;
   registeredAt: string;
+  cancelledAt?: string | null;
+  cancellationDeadline?: string | null;
+  canCancel?: boolean;
+  isAssigned?: boolean;
+  activityCancellationReason?: string | null;
   status: string;
   attendance: string | null;
+  checkedInAt?: string | null;
+  checkedOutAt?: string | null;
   recognizedSessions: number | null;
+  recognitionReason?: string | null;
   studentCode?: string;
   fullName?: string;
   className?: string;
@@ -52,6 +74,7 @@ export type StudentDashboard = {
   registrationCount: number;
   upcomingCount: number;
   upcoming: History[];
+  cancelledActivities?: History[];
 };
 export type AdminDashboard = {
   studentCount: number;
@@ -89,6 +112,7 @@ export const labels: Record<string, string> = {
   Completed: "Hoàn thành",
   Registered: "Đã đăng ký",
   Absent: "Vắng mặt",
+  Cancelled: "Đã hủy",
   Present: "Có mặt",
   Pending: "Chờ xác nhận",
   Confirmed: "Đã xác nhận",
@@ -98,7 +122,11 @@ export const labels: Record<string, string> = {
   SCHEDULE_CONFLICT: "Trùng lịch",
   ACTIVITY_FULL: "Đã hết chỗ",
   ACTIVITY_STARTED: "Đã bắt đầu",
+  ACTIVITY_CANCELLED: "Đợt đã hủy",
   REGISTRATION_CLOSED: "Đã đóng đăng ký",
+  REGISTRATION_DEADLINE_PASSED: "Đã hết hạn đăng ký",
+  ASSIGNMENT_ONLY: "Nhận theo danh sách",
+  PARTICIPANT_NOT_ELIGIBLE: "Không thuộc đối tượng tham gia",
 };
 export function time(value: string) {
   return new Intl.DateTimeFormat("vi-VN", {
@@ -108,7 +136,10 @@ export function time(value: string) {
   }).format(new Date(value));
 }
 export function laborCreditLabel(sessions: number | null) {
-  return sessions != null ? `${sessions} buổi` : "Chưa có số buổi";
+  return sessions != null ? `${formatSessions(sessions)} buổi` : "Chưa có số buổi";
+}
+export function formatSessions(sessions: number) {
+  return sessions.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
 }
 export class ApiError extends Error {
   constructor(

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using StudentLabor.Application;
@@ -66,14 +67,24 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
     [HttpPost("{id:guid}/open")] public Task<ActivityDto> Open(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Open, ct);
     [HttpPost("{id:guid}/close")] public Task<ActivityDto> Close(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Closed, ct);
     [HttpPost("{id:guid}/complete")] public Task<ActivityDto> Complete(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Completed, ct);
+    [HttpPost("{id:guid}/cancel")] public Task<ActivityDto> Cancel(Guid id, CancelActivityInput input, CancellationToken ct) =>
+        service.CancelAsync(UserId, id, input, ct);
     [HttpGet("{id:guid}/registrations")]
     public Task<StudentLabor.Application.Page<ActivityRegistration>> Registrations(Guid id, int page = 1, CancellationToken ct = default) =>
         registrations.ForActivityAsync(id, page, ct);
+    [HttpPost("{id:guid}/registrations/assign")]
+    public Task<IReadOnlyList<AssignmentOutcome>> Assign(Guid id, AssignRegistrationsInput input, CancellationToken ct) =>
+        registrations.AssignAsync(UserId, id, input, ct);
     [HttpPut("{id:guid}/registrations/{registrationId:guid}/attendance")]
     public Task<AttendanceDto> Mark(Guid id, Guid registrationId, AttendanceInput input, CancellationToken ct) =>
         participation.MarkAsync(UserId, id, registrationId, input.Status, ct);
+    [HttpPut("{id:guid}/registrations/{registrationId:guid}/attendance/visit")]
+    public Task<AttendanceDto> RecordVisit(Guid id, Guid registrationId, AttendanceVisitInput input, CancellationToken ct) =>
+        participation.RecordVisitAsync(UserId, id, registrationId, input, ct);
     [HttpPost("{id:guid}/registrations/{registrationId:guid}/confirm")]
-    public Task<ResultDto> Confirm(Guid id, Guid registrationId, CancellationToken ct) => participation.ConfirmAsync(UserId, id, registrationId, ct);
+    public Task<ResultDto> Confirm(Guid id, Guid registrationId,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LaborResultInput? input, CancellationToken ct) =>
+        participation.ConfirmAsync(UserId, id, registrationId, ct, input);
 }
 public sealed record AttendanceInput(AttendanceStatus Status);
 
@@ -85,6 +96,9 @@ public sealed class ActivitiesController(ActivityService activities, Registratio
         activities.ListAsync(filter, true, false, ct);
     [HttpGet("{id:guid}")] public Task<ActivityDto> Get(Guid id, CancellationToken ct) => registrations.GetDetailsAsync(UserId, id, ct);
     [HttpPost("{id:guid}/registrations")] public Task<RegistrationDto> Register(Guid id, CancellationToken ct) => registrations.RegisterAsync(UserId, id, ct);
+    [HttpPost("{id:guid}/registrations/{registrationId:guid}/cancel")]
+    public Task<RegistrationDto> Cancel(Guid id, Guid registrationId, CancellationToken ct) =>
+        registrations.CancelAsync(UserId, id, registrationId, ct);
 }
 [Authorize(Roles = "Admin"), Route("api/admin/dashboard")]
 public sealed class DashboardController(RegistrationService service) : ControllerBase

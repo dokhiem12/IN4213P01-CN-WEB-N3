@@ -5,16 +5,22 @@ using StudentLabor.Domain;
 namespace StudentLabor.Application.Features.Registrations;
 
 public sealed record ActivitySnapshot(Guid Id, string Title, string Location, DateTimeOffset StartAt,
-    DateTimeOffset EndAt, int? CreditSessions)
+    DateTimeOffset EndAt, int? CreditSessions, DateTimeOffset? RegistrationDeadline = null,
+    EnrollmentMode EnrollmentMode = EnrollmentMode.SelfRegistration, string? CompletionCriteria = null)
 {
     public static ActivitySnapshot From(LaborActivity activity) =>
-        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditSessions);
+        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditSessions,
+            activity.RegistrationDeadline, activity.EnrollmentMode, activity.CompletionCriteria);
 
     public static ActivitySnapshot From(ActivityDto activity) =>
-        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditSessions);
+        new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditSessions,
+            activity.RegistrationDeadline, activity.EnrollmentMode, activity.CompletionCriteria);
 }
 
-public sealed record RegistrationDto(Guid Id, Guid ActivityId, RegistrationStatus Status, int RemainingSlots);
+public sealed record RegistrationDto(Guid Id, Guid ActivityId, RegistrationStatus Status, int RemainingSlots,
+    DateTimeOffset? CancelledAt = null);
+public sealed record AssignRegistrationsInput(string?[]? StudentCodes);
+public sealed record AssignmentOutcome(string StudentCode, Guid? RegistrationId, string? Code, string? Message);
 public sealed record HistoryItem
 {
     public Guid Id { get; init; }
@@ -24,28 +30,40 @@ public sealed record HistoryItem
     public DateTimeOffset StartAt { get; init; }
     public DateTimeOffset EndAt { get; init; }
     public DateTimeOffset RegisteredAt { get; init; }
+    public DateTimeOffset? CancelledAt { get; init; }
+    public DateTimeOffset? CancellationDeadline { get; init; }
+    public bool CanCancel { get; init; }
+    public bool IsAssigned { get; init; }
+    public string? ActivityCancellationReason { get; init; }
     public RegistrationStatus Status { get; init; }
     public AttendanceStatus? Attendance { get; init; }
+    public DateTimeOffset? CheckedInAt { get; init; }
+    public DateTimeOffset? CheckedOutAt { get; init; }
     public decimal? RecognizedHours { get; init; }
-    public int? RecognizedSessions { get; init; }
+    public decimal? RecognizedSessions { get; init; }
+    public string? RecognitionReason { get; init; }
 }
 public sealed record ActivityRegistration(Guid Id, string StudentCode, string FullName, string ClassName,
     DateTimeOffset RegisteredAt, RegistrationStatus Status, AttendanceStatus? Attendance, decimal? RecognizedHours,
-    int? RecognizedSessions);
+    decimal? RecognizedSessions, DateTimeOffset? CancelledAt = null, DateTimeOffset? CheckedInAt = null,
+    DateTimeOffset? CheckedOutAt = null, string? RecognitionReason = null, bool IsAssigned = false);
 public sealed record StudentDashboard(decimal TotalRecognizedHours, int CompletedCount, int RegistrationCount,
-    int UpcomingCount, IReadOnlyList<HistoryItem> Upcoming, long TotalRecognizedSessions);
+    int UpcomingCount, IReadOnlyList<HistoryItem> Upcoming, decimal TotalRecognizedSessions,
+    IReadOnlyList<HistoryItem>? CancelledActivities = null);
 public sealed record AdminDashboard(int StudentCount, int ActivityCount, int RegistrationCount, int CompletedCount,
     IReadOnlyList<ActivityDto> RecentActivities);
 public sealed record ResultsDto(decimal TotalRecognizedHours, int CompletedCount, Page<HistoryItem> Results,
-    long TotalRecognizedSessions);
+    decimal TotalRecognizedSessions);
 public sealed record LaborProgressPolicy(int? DemoRequiredSessions);
-public sealed record LaborProgress(long TotalRecognizedSessions, int CompletedCount,
-    int? RequiredSessions, long? RemainingSessions, bool IsDemo);
+public sealed record LaborProgress(decimal TotalRecognizedSessions, int CompletedCount,
+    int? RequiredSessions, decimal? RemainingSessions, bool IsDemo);
 
 public interface IRegistrationRepository
 {
     Task<bool> LockStudentAsync(Guid studentId, CancellationToken ct);
+    Task<IReadOnlyList<Student>> LockStudentsByCodesAsync(string[] codes, CancellationToken ct);
     Task<bool> AlreadyRegisteredAsync(Guid activityId, Guid studentId, CancellationToken ct);
+    Task<bool> HasCancellationNoticeAsync(Guid activityId, Guid studentId, CancellationToken ct);
     Task<bool> ScheduleConflictAsync(Guid studentId, DateTimeOffset start, DateTimeOffset end,
         DateTimeOffset now, CancellationToken ct);
     Task AddRegistrationAsync(LaborRegistration registration, CancellationToken ct);
@@ -64,17 +82,34 @@ public interface IRegistrationRepository
 public static class RegistrationRules
 {
     public static string? ActivityBlock(ActivityStatus status, DateTimeOffset start, int capacity,
-        int count, DateTimeOffset now)
+        int count, DateTimeOffset now, DateTimeOffset? registrationDeadline = null,
+        EnrollmentMode enrollmentMode = EnrollmentMode.SelfRegistration)
     {
+        if (status == ActivityStatus.Cancelled) return "ACTIVITY_CANCELLED";
         if (status != ActivityStatus.Open) return "REGISTRATION_CLOSED";
         if (now >= start) return "ACTIVITY_STARTED";
+        if (enrollmentMode == EnrollmentMode.Assigned) return "ASSIGNMENT_ONLY";
+        if (now >= registrationDeadline) return "REGISTRATION_DEADLINE_PASSED";
         return count >= capacity ? "ACTIVITY_FULL" : null;
+    }
+
+    public static string? AssignmentBlock(LaborActivity activity, DateTimeOffset now)
+    {
+        if (activity.Status == ActivityStatus.Cancelled) return "ACTIVITY_CANCELLED";
+        if (activity.Status != ActivityStatus.Open) return "REGISTRATION_CLOSED";
+        if (now >= activity.StartAt) return "ACTIVITY_STARTED";
+        return activity.EnrollmentMode == EnrollmentMode.SelfRegistration ? "ASSIGNMENT_NOT_ALLOWED" : null;
     }
 
     public static AppException Error(string code) => code switch
     {
         "ACTIVITY_STARTED" => Started(),
+        "ACTIVITY_CANCELLED" => new(code, "Đợt lao động đã bị hủy."),
         "REGISTRATION_CLOSED" => new(code, "Đợt hiện không nhận đăng ký."),
+        "REGISTRATION_DEADLINE_PASSED" => new(code, "Đợt đã hết hạn đăng ký."),
+        "ASSIGNMENT_ONLY" => new(code, "Đợt này nhận sinh viên qua danh sách do cán bộ gán."),
+        "ASSIGNMENT_NOT_ALLOWED" => new(code, "Cách nhận danh sách của đợt chỉ cho phép sinh viên tự đăng ký."),
+        "PARTICIPANT_NOT_ELIGIBLE" => new(code, "Sinh viên không thuộc khoa hoặc lớp được nhận vào đợt."),
         "ALREADY_REGISTERED" => new(code, "Bạn đã đăng ký đợt này."),
         "ACTIVITY_FULL" => new(code, "Đợt lao động đã hết chỗ."),
         "SCHEDULE_CONFLICT" => new(code, "Đợt này trùng lịch với một đợt bạn đã đăng ký."),
@@ -83,12 +118,20 @@ public static class RegistrationRules
 
     public static AppException Started() => new("ACTIVITY_STARTED", "Đợt lao động đã bắt đầu.");
     public static AppException NotEnded() => new("ACTIVITY_NOT_ENDED", "Đợt lao động chưa kết thúc.");
+
+    public static DateTimeOffset CancellationDeadline(DateTimeOffset start) => start.AddHours(-24);
 }
 
 public sealed class RegistrationService(ActivityService activities, IActivityRepository activityRepository,
     IRegistrationRepository repository, ILaborResultsReader results, IdentityService identity,
     ITransaction transaction, TimeProvider clock, LaborProgressPolicy progressPolicy)
 {
+    public async Task<Page<ActivityDto>> AvailableActivitiesAsync(Guid userId, ActivityFilter filter, CancellationToken ct)
+    {
+        var student = await identity.RequireStudentAsync(userId, ct);
+        return await activities.ListAsync(filter, true, true, ct, student.Id);
+    }
+
     public async Task<ActivityDto> GetDetailsAsync(Guid userId, Guid activityId, CancellationToken ct)
     {
         var student = await identity.RequireStudentAsync(userId, ct);
@@ -96,7 +139,10 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
         var count = await activityRepository.CountRegistrationsAsync(activityId, ct);
         var now = clock.GetUtcNow();
         var reason = await GetBlockAsync(activity, student.Id, count, now, ct);
-        return ActivityService.Describe(activity, count, now) with { RegistrationBlockCode = reason };
+        var details = ActivityService.Describe(activity, count, now) with { RegistrationBlockCode = reason };
+        if (details.CancellationReason is not null && !await repository.HasCancellationNoticeAsync(activityId, student.Id, ct))
+            details = details with { CancellationReason = null };
+        return details;
     }
 
     public Task<RegistrationDto> RegisterAsync(Guid userId, Guid activityId, CancellationToken ct,
@@ -113,15 +159,88 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
             var now = clock.GetUtcNow();
             var reason = await GetBlockAsync(activity, student.Id, count, now, token);
             if (reason is not null) throw RegistrationRules.Error(reason);
-            var registration = new LaborRegistration
-            {
-                ActivityId = activityId,
-                StudentId = student.Id,
-                RegisteredAt = now
-            };
-            await repository.AddRegistrationAsync(registration, token);
+            var registration = await AddAsync(activityId, student.Id, now, null, token);
             return new RegistrationDto(registration.Id, activityId, registration.Status, activity.Capacity - count - 1);
         }, ct);
+
+    public Task<IReadOnlyList<AssignmentOutcome>> AssignAsync(Guid adminId, Guid activityId,
+        AssignRegistrationsInput input, CancellationToken ct)
+    {
+        const int maxBatchSize = 200;
+        if (input.StudentCodes is not { Length: >= 1 and <= maxBatchSize } codes)
+            throw AppException.Invalid(new() { ["studentCodes"] = [$"Nhập danh sách từ 1 đến {maxBatchSize} mã sinh viên."] });
+
+        var normalized = codes.Select(code => code?.Trim().ToUpperInvariant() ?? "").ToArray();
+        var lookupCodes = normalized.Where(code => code.Length is >= 1 and <= 40).Distinct().ToArray();
+        return transaction.RunAsync<IReadOnlyList<AssignmentOutcome>>(async token =>
+        {
+            var students = (await repository.LockStudentsByCodesAsync(lookupCodes, token))
+                .ToDictionary(student => student.StudentCode, student => student.Id);
+            var activity = await activities.RequireAsync(activityId, false, true, token);
+            var now = clock.GetUtcNow();
+            if (RegistrationRules.AssignmentBlock(activity, now) is { } blocked)
+                throw RegistrationRules.Error(blocked);
+
+            var count = await activityRepository.CountRegistrationsAsync(activityId, token);
+            var visitedCodes = new HashSet<string>();
+            var outcomes = new List<AssignmentOutcome>(normalized.Length);
+            foreach (var code in normalized)
+            {
+                if (code.Length is < 1 or > 40)
+                    outcomes.Add(new(code, null, "INVALID_STUDENT_CODE", "Mã sinh viên phải có từ 1 đến 40 ký tự."));
+                else if (!visitedCodes.Add(code))
+                    outcomes.Add(new(code, null, "INPUT_DUPLICATE", "Mã này đã xuất hiện trong danh sách vừa nhập."));
+                else if (!students.TryGetValue(code, out var studentId))
+                    outcomes.Add(new(code, null, "STUDENT_NOT_FOUND", "Không tìm thấy sinh viên theo mã này."));
+                else if (await GetParticipantBlockAsync(activity, studentId, count, now, token) is { } reason)
+                    outcomes.Add(new(code, null, reason, RegistrationRules.Error(reason).Message));
+                else
+                {
+                    var registration = await AddAsync(activityId, studentId, now, adminId, token);
+                    count++;
+                    outcomes.Add(new(code, registration.Id, null, null));
+                }
+            }
+            return outcomes;
+        }, ct);
+    }
+
+    public Task<RegistrationDto> CancelAsync(Guid userId, Guid activityId, Guid registrationId, CancellationToken ct) =>
+        transaction.RunAsync(async token =>
+        {
+            var student = await identity.RequireStudentAsync(userId, token);
+            if (!await repository.LockStudentAsync(student.Id, token)) throw AppException.Forbidden();
+            var activity = await activities.RequireAsync(activityId, true, true, token);
+            var registration = await RequireOwnedRegistrationAsync(student.Id, activityId, registrationId, token);
+
+            var count = await activityRepository.CountRegistrationsAsync(activityId, token);
+            if (registration.Status == RegistrationStatus.Cancelled)
+                return new RegistrationDto(registration.Id, activityId, registration.Status,
+                    activity.Capacity - count, registration.CancelledAt);
+            if (registration.Status != RegistrationStatus.Registered)
+                throw new AppException("REGISTRATION_CANCELLATION_LOCKED", "Đăng ký này không thể tự hủy.");
+
+            var now = clock.GetUtcNow();
+            if (now > RegistrationRules.CancellationDeadline(activity.StartAt))
+                throw new AppException("REGISTRATION_CANCELLATION_DEADLINE_PASSED",
+                    "Chỉ có thể tự hủy khi còn ít nhất 24 giờ trước giờ bắt đầu.");
+
+            registration.Status = RegistrationStatus.Cancelled;
+            registration.CancelledAt = now;
+            return new RegistrationDto(registration.Id, activityId, registration.Status,
+                activity.Capacity - count + 1, now);
+        }, ct);
+
+    public async Task<RegistrationDto> GetRegistrationAsync(Guid userId, Guid activityId, Guid registrationId,
+        CancellationToken ct)
+    {
+        var student = await identity.RequireStudentAsync(userId, ct);
+        var registration = await RequireOwnedRegistrationAsync(student.Id, activityId, registrationId, ct);
+        var activity = await activities.RequireAsync(activityId, true, false, ct);
+        var count = await activityRepository.CountRegistrationsAsync(activityId, ct);
+        return new RegistrationDto(registration.Id, activityId, registration.Status, activity.Capacity - count,
+            registration.CancelledAt);
+    }
 
     public async Task<Page<HistoryItem>> MyHistoryAsync(Guid userId, RegistrationStatus? status, int page,
         DateOnly? from, DateOnly? to, CancellationToken ct)
@@ -130,7 +249,17 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
             throw AppException.Invalid(new() { ["status"] = ["Trạng thái không hợp lệ."] });
         var (start, end) = VietnamTime.Filter(from, to);
         var student = await identity.RequireStudentAsync(userId, ct);
-        return await repository.HistoryAsync(student.Id, status, page, start, end, ct);
+        var history = await repository.HistoryAsync(student.Id, status, page, start, end, ct);
+        var now = clock.GetUtcNow();
+        return history with
+        {
+            Items = history.Items.Select(item =>
+            {
+                if (item.Status != RegistrationStatus.Registered) return item;
+                var deadline = RegistrationRules.CancellationDeadline(item.StartAt);
+                return item with { CancellationDeadline = deadline, CanCancel = now <= deadline };
+            }).ToArray()
+        };
     }
 
     public async Task<Page<ActivityRegistration>> ForActivityAsync(Guid activityId, int page, CancellationToken ct)
@@ -147,7 +276,7 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
         var totals = await MyTotalsAsync(userId, ct);
         var required = progressPolicy.DemoRequiredSessions;
         return new(totals.TotalRecognizedSessions, totals.CompletedCount, required,
-            required is int target ? Math.Max(0L, target - totals.TotalRecognizedSessions) : null,
+            required is int target ? Math.Max(0m, target - totals.TotalRecognizedSessions) : null,
             required.HasValue);
     }
 
@@ -164,14 +293,47 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
     public Task<AdminDashboard> AdminDashboardAsync(CancellationToken ct) =>
         repository.AdminDashboardAsync(clock.GetUtcNow(), ct);
 
+    private async Task<LaborRegistration> RequireOwnedRegistrationAsync(Guid studentId, Guid activityId,
+        Guid registrationId, CancellationToken ct)
+    {
+        var registration = await repository.FindRegistrationAsync(activityId, registrationId, ct);
+        if (registration is null || registration.StudentId != studentId)
+            throw AppException.Missing("REGISTRATION_NOT_FOUND", "Không tìm thấy đăng ký.");
+        return registration;
+    }
+
     private async Task<string?> GetBlockAsync(LaborActivity activity, Guid studentId, int count,
         DateTimeOffset now, CancellationToken ct)
     {
-        var reason = RegistrationRules.ActivityBlock(activity.Status, activity.StartAt, activity.Capacity, count, now);
-        if (reason is "REGISTRATION_CLOSED" or "ACTIVITY_STARTED") return reason;
+        var reason = RegistrationRules.ActivityBlock(activity.Status, activity.StartAt, activity.Capacity, count, now,
+            activity.RegistrationDeadline, activity.EnrollmentMode);
+        if (reason is not null && reason != "ACTIVITY_FULL") return reason;
+        return await GetParticipantBlockAsync(activity, studentId, count, now, ct);
+    }
+
+    private async Task<string?> GetParticipantBlockAsync(LaborActivity activity, Guid studentId, int count,
+        DateTimeOffset now, CancellationToken ct)
+    {
         if (await repository.AlreadyRegisteredAsync(activity.Id, studentId, ct)) return "ALREADY_REGISTERED";
-        if (reason is not null) return reason;
+        if ((activity.EligibleFaculty is not null || activity.EligibleClassName is not null) &&
+            !await activityRepository.IsEligibleAsync(activity.Id, studentId, ct))
+            return "PARTICIPANT_NOT_ELIGIBLE";
+        if (count >= activity.Capacity) return "ACTIVITY_FULL";
         return await repository.ScheduleConflictAsync(studentId, activity.StartAt, activity.EndAt, now, ct)
             ? "SCHEDULE_CONFLICT" : null;
+    }
+
+    private async Task<LaborRegistration> AddAsync(Guid activityId, Guid studentId, DateTimeOffset now, Guid? assignedBy,
+        CancellationToken ct)
+    {
+        var registration = new LaborRegistration
+        {
+            ActivityId = activityId,
+            StudentId = studentId,
+            RegisteredAt = now,
+            AssignedBy = assignedBy
+        };
+        await repository.AddRegistrationAsync(registration, ct);
+        return registration;
     }
 }
