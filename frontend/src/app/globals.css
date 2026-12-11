@@ -647,6 +647,19 @@ main {
   margin: 0;
 }
 
+.badge-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.phase-chip {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
 .hours-chip {
   display: inline-flex;
   align-items: center;

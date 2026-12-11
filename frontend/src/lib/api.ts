@@ -14,6 +14,16 @@ export const enrollmentModes = {
   Assigned: "Cán bộ gán danh sách",
   Mixed: "Tự đăng ký và gán danh sách",
 };
+// Display phase computed by the backend from status and time (spec MO_RONG 3.2).
+export const activityPhases = {
+  Draft: "Nháp",
+  Open: "Mở đăng ký",
+  RosterLocked: "Chốt danh sách",
+  InProgress: "Đang diễn ra",
+  AwaitingResults: "Chờ xử lý kết quả",
+  Completed: "Hoàn thành",
+  Cancelled: "Đã hủy",
+};
 export type Activity = {
   id: string;
   title: string;
@@ -35,6 +45,8 @@ export type Activity = {
   registeredCount: number;
   remainingSlots: number;
   status: string;
+  phase?: keyof typeof activityPhases;
+  selfCancellationDeadline?: string | null;
   registrationBlockCode: string | null;
 };
 export type Student = {
@@ -82,6 +94,7 @@ export type AdminDashboard = {
   registrationCount: number;
   completedCount: number;
   recentActivities: Activity[];
+  awaitingResultsCount?: number;
 };
 export type Pending = {
   id: string;

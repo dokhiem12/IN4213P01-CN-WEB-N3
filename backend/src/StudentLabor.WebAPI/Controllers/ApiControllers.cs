@@ -78,6 +78,9 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
     [HttpPut("{id:guid}/registrations/{registrationId:guid}/attendance")]
     public Task<AttendanceDto> Mark(Guid id, Guid registrationId, AttendanceInput input, CancellationToken ct) =>
         participation.MarkAsync(UserId, id, registrationId, input.Status, ct);
+    [HttpPost("{id:guid}/attendance/mark-unrecorded-absent")]
+    public Task<BulkAbsenceDto> MarkUnrecordedAbsent(Guid id, CancellationToken ct) =>
+        participation.MarkUnrecordedAbsentAsync(UserId, id, ct);
     [HttpPut("{id:guid}/registrations/{registrationId:guid}/attendance/visit")]
     public Task<AttendanceDto> RecordVisit(Guid id, Guid registrationId, AttendanceVisitInput input, CancellationToken ct) =>
         participation.RecordVisitAsync(UserId, id, registrationId, input, ct);

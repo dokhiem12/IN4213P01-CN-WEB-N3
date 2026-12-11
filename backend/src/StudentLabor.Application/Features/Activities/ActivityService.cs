@@ -17,7 +17,8 @@ public sealed record ActivityDto(Guid Id, string Title, string Description, stri
     ActivityStatus Status, bool CanRegisterByActivityState, string? RegistrationBlockCode, DateTimeOffset ObservedAt,
     int? CreditSessions, DateTimeOffset? RegistrationDeadline = null, EnrollmentMode EnrollmentMode = EnrollmentMode.SelfRegistration,
     string? EligibleFaculty = null, string? EligibleClassName = null, string? CompletionCriteria = null,
-    bool CanAssign = false, bool CanCancel = false, DateTimeOffset? CancelledAt = null, string? CancellationReason = null);
+    bool CanAssign = false, bool CanCancel = false, DateTimeOffset? CancelledAt = null, string? CancellationReason = null,
+    ActivityPhase Phase = ActivityPhase.Draft, DateTimeOffset? SelfCancellationDeadline = null);
 
 public interface IActivityRepository
 {
@@ -106,7 +107,7 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             var legacyHours = activity.CreditSessions is null ? activity.CreditHours : null;
             if (legacyHours is not null && input.CreditSessions is > 0)
                 throw new AppException("ACTIVITY_LEGACY_CREDIT_REQUIRED", "Hãy cài số buổi ở trang chi tiết đợt cũ.");
-            var data = Validate(input, now, legacyHours);
+            var data = Validate(input, now, legacyHours, activity.RegistrationDeadline);
             var count = await repository.CountRegistrationsAsync(id, token);
             if ((activity.StartAt != data.StartAt || activity.EndAt != data.EndAt || activity.CreditSessions != data.CreditSessions ||
                  activity.CompletionCriteria != data.CompletionCriteria) &&
@@ -220,10 +221,11 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             activity.EligibleFaculty, activity.EligibleClassName, activity.CompletionCriteria,
             RegistrationRules.AssignmentBlock(activity, now) is null,
             (activity.Status is ActivityStatus.Open or ActivityStatus.Closed) && now < activity.StartAt,
-            activity.CancelledAt, activity.CancellationReason);
+            activity.CancelledAt, activity.CancellationReason, activity.PhaseAt(now), activity.SelfCancellationDeadline);
     }
 
-    private static ActivityInput Validate(ActivityInput input, DateTimeOffset now, decimal? legacyHours = null)
+    private static ActivityInput Validate(ActivityInput input, DateTimeOffset now, decimal? legacyHours = null,
+        DateTimeOffset? currentDeadline = null)
     {
         var validation = new InputValidation();
         var title = validation.Required(input.Title, 200, "title");
@@ -243,6 +245,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             validation.Add("endAt", "Thời điểm kết thúc phải sau thời điểm bắt đầu.");
         if (input.RegistrationDeadline > input.StartAt || input.RegistrationDeadline is { Year: < 2000 or > 2099 })
             validation.Add("registrationDeadline", "Hạn đăng ký phải chậm nhất là giờ bắt đầu đợt.");
+        else if (input.RegistrationDeadline is { } deadline && deadline != currentDeadline && deadline <= now)
+            validation.Add("registrationDeadline", "Hạn đăng ký mới phải ở tương lai.");
         if (input.Capacity <= 0) validation.Add("capacity", "Sức chứa phải là số nguyên dương.");
         if (input.CreditSessions is <= 0 || input.CreditSessions is null && legacyHours is null)
             validation.Add("creditSessions", "Nhập số buổi công nhận là số nguyên dương.");

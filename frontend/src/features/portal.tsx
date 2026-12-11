@@ -39,6 +39,7 @@ import { RosterAssignment } from "@/features/roster-assignment";
 import { ActivityCancellation } from "@/features/activity-cancellation";
 import { streamChat } from "@/lib/chat-stream";
 import {
+  activityPhases,
   api,
   ApiError,
   enrollmentModes,
@@ -269,6 +270,12 @@ function Pagination({
     </div>
   );
 }
+// Extra lifecycle hint shown next to the stored status only when it adds information.
+function PhaseChip({ activity }: { activity: Activity }) {
+  const phase = activity.phase;
+  if (phase !== "RosterLocked" && phase !== "InProgress" && phase !== "AwaitingResults") return null;
+  return <span className="badge phase-chip">{activityPhases[phase]}</span>;
+}
 function ActivityCard({
   activity,
   base,
@@ -283,8 +290,11 @@ function ActivityCard({
   return (
     <article className="card activity-card">
       <div className="activity-head">
-        <span className={"badge status-" + (block ? "closed" : activity.status.toLowerCase())}>
-          {status}
+        <span className="badge-group">
+          <span className={"badge status-" + (block ? "closed" : activity.status.toLowerCase())}>
+            {status}
+          </span>
+          <PhaseChip activity={activity} />
         </span>
         <span className="hours-chip">{laborCreditLabel(activity.creditSessions)}</span>
       </div>
@@ -436,7 +446,7 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
         creditSessions !== undefined
           ? `Áp dụng ${creditSessions} buổi cho toàn bộ kết quả đã duyệt của đợt này?`
           : name === "registrations"
-          ? "Xác nhận đăng ký đợt lao động này?"
+          ? registrationPrompt(data)
           : "Xác nhận thay đổi trạng thái đợt?",
       )
     )
@@ -465,7 +475,10 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
       {data && (
         <>
           <PageHeading title={data.title} icon={Briefcase} actions={
-            <span className={"badge status-" + data.status.toLowerCase()}>{labels[data.status]}</span>
+            <span className="badge-group">
+              <span className={"badge status-" + data.status.toLowerCase()}>{labels[data.status]}</span>
+              <PhaseChip activity={data} />
+            </span>
           } />
           {data.cancellationReason && (
             <div className="note-box" role="status">
@@ -512,6 +525,13 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
               {data.eligibleClassName && <p className="detail-registration-count">Lớp {data.eligibleClassName}</p>}
               {data.registrationDeadline && (
                 <p className="detail-registration-count">Hạn đăng ký {time(data.registrationDeadline)}</p>
+              )}
+              {!admin && data.selfCancellationDeadline && data.status === "Open" && (
+                <p className="detail-registration-count">
+                  {new Date(data.selfCancellationDeadline) > new Date()
+                    ? "Có thể tự hủy đến " + time(data.selfCancellationDeadline)
+                    : "Đã qua hạn tự hủy: sau khi đăng ký sẽ không thể tự hủy"}
+                </p>
               )}
               {admin && data.creditSessions === null && (
                 <form className="legacy-session-form" onSubmit={event => {
@@ -588,6 +608,15 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
       )}
     </>
   );
+}
+// The backend enforces the 24-hour rule; this text only warns the student before they commit.
+function registrationPrompt(activity: Activity | null | undefined) {
+  const deadline = activity?.selfCancellationDeadline;
+  if (deadline && new Date(deadline) <= new Date())
+    return "Đợt bắt đầu trong vòng 24 giờ nên sau khi đăng ký bạn sẽ không thể tự hủy. Vẫn đăng ký?";
+  return deadline
+    ? `Xác nhận đăng ký đợt lao động này? Bạn có thể tự hủy đến ${time(deadline)}.`
+    : "Xác nhận đăng ký đợt lao động này?";
 }
 function dateParts(value: string) {
   const parts = new Intl.DateTimeFormat("vi-VN", {
@@ -676,6 +705,15 @@ function Dashboard({ session }: { session: Session }) {
         </div>
       )}
       <Feedback error={error} loading={!data} />
+      {admin && !!adminData?.awaitingResultsCount && (
+        <div className="note-box" role="status">
+          <p>
+            <strong>{adminData.awaitingResultsCount} đợt đã kết thúc đang chờ xử lý kết quả.</strong>{" "}
+            Hoàn tất điểm danh và công nhận để chốt đợt.{" "}
+            <Link href="/admin/activities">Xem danh sách đợt</Link>
+          </p>
+        </div>
+      )}
       {data && (
         <>
           <div className="stats">
@@ -1149,6 +1187,26 @@ function Registrations({
       setBusy(false);
     }
   }
+  async function markUnrecordedAbsent() {
+    if (!window.confirm(
+      "Ghi vắng cho mọi sinh viên chưa có check-in, check-out hoặc điểm danh? Người đã có ghi nhận được giữ nguyên.",
+    )) return;
+    setBusy(true);
+    setFailure("");
+    setMessage("");
+    try {
+      const result = await api<{ markedCount: number }>(
+        "admin/activities/" + activityId + "/attendance/mark-unrecorded-absent", session, "POST");
+      setMessage(result.markedCount > 0
+        ? `Đã ghi vắng ${result.markedCount} sinh viên chưa điểm danh.`
+        : "Không còn sinh viên nào chưa điểm danh.");
+      reload();
+    } catch (error) {
+      setFailure((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function cancel(item: History) {
     if (!window.confirm("Hủy đăng ký đợt này và trả suất cho người khác?")) return;
     setBusy(true);
@@ -1176,7 +1234,11 @@ function Registrations({
           ? "Ghi nhận điểm danh và công nhận kết quả lao động cho sinh viên tham gia."
           : "Theo dõi các đợt đã đăng ký, trạng thái điểm danh và số buổi được công nhận."}
         icon={ClipboardList}
-        actions={!activityId && (
+        actions={activityId ? (
+          <Button variant="outline" disabled={busy} onClick={() => void markUnrecordedAbsent()}>
+            Ghi vắng người chưa điểm danh
+          </Button>
+        ) : (
           <Link className="btn primary" href="/student/activities">
             <Briefcase size={15} strokeWidth={1.75} aria-hidden="true" />
             Tìm đợt lao động

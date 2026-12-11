@@ -75,6 +75,12 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
     public Task<Attendance?> FindAttendanceAsync(Guid registrationId, CancellationToken ct) =>
         db.Attendances.SingleOrDefaultAsync(x => x.RegistrationId == registrationId, ct);
 
+    public async Task<IReadOnlyList<LaborRegistration>> FindUnrecordedRegistrationsAsync(Guid activityId, CancellationToken ct) =>
+        await db.Registrations
+            .Where(x => x.ActivityId == activityId && x.Status == RegistrationStatus.Registered &&
+                !db.Attendances.Any(a => a.RegistrationId == x.Id))
+            .OrderBy(x => x.Id).ToListAsync(ct);
+
     public Task<LaborResult?> FindResultAsync(Guid registrationId, CancellationToken ct) =>
         db.Results.SingleOrDefaultAsync(x => x.RegistrationId == registrationId, ct);
 
@@ -127,8 +133,11 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                                select result.RegistrationId).CountAsync(ct);
         var recent = await ActivityRepository.WithCounts(db.Activities.AsNoTracking()
             .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Take(6), db).ToListAsync(ct);
+        // Same rule as LaborActivity.PhaseAt: published, not finalized and already ended.
+        var awaitingResults = await db.Activities.CountAsync(x =>
+            (x.Status == ActivityStatus.Open || x.Status == ActivityStatus.Closed) && x.EndAt <= now, ct);
         return new(students, activities, registrations, completed,
-            recent.Select(x => ActivityService.Describe(x.Activity, x.Count, now)).ToArray());
+            recent.Select(x => ActivityService.Describe(x.Activity, x.Count, now)).ToArray(), awaitingResults);
     }
 
     private IQueryable<HistoryItem> History(Guid studentId) =>

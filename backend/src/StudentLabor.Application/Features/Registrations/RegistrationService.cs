@@ -51,7 +51,7 @@ public sealed record StudentDashboard(decimal TotalRecognizedHours, int Complete
     int UpcomingCount, IReadOnlyList<HistoryItem> Upcoming, decimal TotalRecognizedSessions,
     IReadOnlyList<HistoryItem>? CancelledActivities = null);
 public sealed record AdminDashboard(int StudentCount, int ActivityCount, int RegistrationCount, int CompletedCount,
-    IReadOnlyList<ActivityDto> RecentActivities);
+    IReadOnlyList<ActivityDto> RecentActivities, int AwaitingResultsCount = 0);
 public sealed record ResultsDto(decimal TotalRecognizedHours, int CompletedCount, Page<HistoryItem> Results,
     decimal TotalRecognizedSessions);
 public sealed record LaborProgressPolicy(int? DemoRequiredSessions);
@@ -72,6 +72,7 @@ public interface IRegistrationRepository
     Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page, CancellationToken ct);
     Task<LaborRegistration?> FindRegistrationAsync(Guid activityId, Guid id, CancellationToken ct);
     Task<Attendance?> FindAttendanceAsync(Guid registrationId, CancellationToken ct);
+    Task<IReadOnlyList<LaborRegistration>> FindUnrecordedRegistrationsAsync(Guid activityId, CancellationToken ct);
     Task<LaborResult?> FindResultAsync(Guid registrationId, CancellationToken ct);
     Task AddAttendanceAsync(Attendance attendance, CancellationToken ct);
     Task AddResultAsync(LaborResult result, CancellationToken ct);
@@ -119,7 +120,7 @@ public static class RegistrationRules
     public static AppException Started() => new("ACTIVITY_STARTED", "Đợt lao động đã bắt đầu.");
     public static AppException NotEnded() => new("ACTIVITY_NOT_ENDED", "Đợt lao động chưa kết thúc.");
 
-    public static DateTimeOffset CancellationDeadline(DateTimeOffset start) => start.AddHours(-24);
+    public static DateTimeOffset CancellationDeadline(DateTimeOffset start) => LaborActivity.SelfCancellationDeadlineFor(start);
 }
 
 public sealed class RegistrationService(ActivityService activities, IActivityRepository activityRepository,

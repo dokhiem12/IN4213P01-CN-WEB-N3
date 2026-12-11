@@ -110,6 +110,9 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
                             x.StartAt,
                             x.EndAt,
                             x.Status,
+                            x.IsAssigned,
+                            x.CanCancel,
+                            x.CancellationDeadline,
                             x.CancelledAt,
                             x.ActivityCancellationReason,
                             x.RecognizedSessions
@@ -154,6 +157,8 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
         x.RegisteredCount,
         x.RemainingSlots,
         x.Status,
+        x.Phase,
+        x.SelfCancellationDeadline,
         x.CanRegisterByActivityState,
         x.RegistrationBlockCode,
         x.ObservedAt

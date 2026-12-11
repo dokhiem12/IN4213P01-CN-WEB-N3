@@ -2,6 +2,11 @@ namespace StudentLabor.Domain;
 
 public enum UserRole { Student, Admin }
 public enum ActivityStatus { Draft, Open, Closed, Completed, Cancelled }
+/// <summary>
+/// Display phase derived from the stored status and the current time (spec MO_RONG 3.2).
+/// It is never persisted; the stored <see cref="ActivityStatus"/> stays the single source of truth.
+/// </summary>
+public enum ActivityPhase { Draft, Open, RosterLocked, InProgress, AwaitingResults, Completed, Cancelled }
 public enum EnrollmentMode { SelfRegistration, Assigned, Mixed }
 public enum RegistrationStatus { Registered, Completed, Absent, Cancelled }
 public enum AttendanceStatus { Present, Absent }
@@ -54,6 +59,22 @@ public sealed class LaborActivity
     public string? CancellationReason { get; set; }
 
     public bool IsPublished => Status != ActivityStatus.Draft;
+
+    /// <summary>Students may cancel themselves while at least 24 hours remain before the start.</summary>
+    public DateTimeOffset SelfCancellationDeadline => SelfCancellationDeadlineFor(StartAt);
+
+    public static DateTimeOffset SelfCancellationDeadlineFor(DateTimeOffset start) => start.AddHours(-24);
+
+    public ActivityPhase PhaseAt(DateTimeOffset now) => Status switch
+    {
+        ActivityStatus.Draft => ActivityPhase.Draft,
+        ActivityStatus.Completed => ActivityPhase.Completed,
+        ActivityStatus.Cancelled => ActivityPhase.Cancelled,
+        _ when now >= EndAt => ActivityPhase.AwaitingResults,
+        _ when now >= StartAt => ActivityPhase.InProgress,
+        ActivityStatus.Open => ActivityPhase.Open,
+        _ => ActivityPhase.RosterLocked
+    };
 
     public static bool Overlaps(DateTimeOffset firstStart, DateTimeOffset firstEnd,
         DateTimeOffset secondStart, DateTimeOffset secondEnd) =>

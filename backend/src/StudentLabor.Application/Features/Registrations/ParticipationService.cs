@@ -8,6 +8,7 @@ public sealed record AttendanceDto(Guid RegistrationId, RegistrationStatus Statu
     DateTimeOffset MarkedAt, DateTimeOffset? CheckedInAt, DateTimeOffset? CheckedOutAt);
 public sealed record AttendanceVisitInput(AttendanceVisitKind? Kind, DateTimeOffset? OccurredAt);
 public sealed record LaborResultInput(decimal? RecognizedSessions, string? Reason);
+public sealed record BulkAbsenceDto(int MarkedCount);
 public sealed record ResultDto(Guid RegistrationId, RegistrationStatus Status, decimal? RecognizedHours,
     DateTimeOffset ConfirmedAt, decimal TotalRecognizedHours, decimal? RecognizedSessions, decimal TotalRecognizedSessions,
     string? Reason);
@@ -38,6 +39,35 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             attendance.MarkedAt = now;
             registration.Status = status == AttendanceStatus.Present ? RegistrationStatus.Registered : RegistrationStatus.Absent;
             return DescribeAttendance(registration, attendance);
+        }, ct);
+
+    /// <summary>
+    /// After the activity has ended, records every registration that still has no attendance entry
+    /// (no check-in, check-out or manual mark) as absent, so the organizer can close the activity.
+    /// Registrations that already have any attendance entry are left untouched.
+    /// </summary>
+    public Task<BulkAbsenceDto> MarkUnrecordedAbsentAsync(Guid adminId, Guid activityId, CancellationToken ct) =>
+        transaction.RunAsync(async token =>
+        {
+            var activity = await activities.RequireAsync(activityId, false, true, token);
+            var now = clock.GetUtcNow();
+            if (activity.Status is ActivityStatus.Draft or ActivityStatus.Completed or ActivityStatus.Cancelled)
+                throw new AppException("ATTENDANCE_LOCKED", "Không thể sửa điểm danh của đợt này.");
+            if (now < activity.EndAt) throw RegistrationRules.NotEnded();
+
+            var pending = await repository.FindUnrecordedRegistrationsAsync(activityId, token);
+            foreach (var registration in pending)
+            {
+                await repository.AddAttendanceAsync(new Attendance
+                {
+                    RegistrationId = registration.Id,
+                    Status = AttendanceStatus.Absent,
+                    MarkedBy = adminId,
+                    MarkedAt = now
+                }, token);
+                registration.Status = RegistrationStatus.Absent;
+            }
+            return new BulkAbsenceDto(pending.Count);
         }, ct);
 
     public Task<AttendanceDto> RecordVisitAsync(Guid adminId, Guid activityId, Guid registrationId,
