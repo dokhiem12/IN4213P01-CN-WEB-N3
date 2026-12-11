@@ -24,6 +24,13 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
     public Task<bool> HasCancellationNoticeAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
         db.Registrations.AnyAsync(x => x.ActivityId == activityId && x.StudentId == studentId && x.CancelledByActivity, ct);
 
+    public Task<bool> WasRemovedAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
+        db.Registrations.AnyAsync(x => x.ActivityId == activityId && x.StudentId == studentId && x.RemovedBy != null, ct);
+
+    public Task<Guid?> FindRegistrationStudentAsync(Guid activityId, Guid registrationId, CancellationToken ct) =>
+        db.Registrations.AsNoTracking().Where(x => x.ActivityId == activityId && x.Id == registrationId)
+            .Select(x => (Guid?)x.StudentId).SingleOrDefaultAsync(ct);
+
     public Task<bool> ScheduleConflictAsync(Guid studentId, DateTimeOffset start, DateTimeOffset end,
         DateTimeOffset now, CancellationToken ct) =>
         (from registration in db.Registrations
@@ -64,7 +71,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                               registration.RegisteredAt, registration.Status, (AttendanceStatus?)attendance.Status,
                               result.RecognizedHours, result.RecognizedSessions, registration.CancelledAt,
                               attendance.CheckedInAt, attendance.CheckedOutAt, result.RecognitionReason,
-                              registration.AssignedBy != null))
+                              registration.AssignedBy != null, registration.RemovalReason))
             .Skip(Page<ActivityRegistration>.Offset(page)).Take(Page<ActivityRegistration>.Size + 1).ToListAsync(ct);
         return Page<ActivityRegistration>.From(rows, page);
     }
@@ -87,6 +94,12 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
     public Task AddAttendanceAsync(Attendance attendance, CancellationToken ct)
     {
         db.Attendances.Add(attendance);
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveAttendanceAsync(Attendance attendance, CancellationToken ct)
+    {
+        db.Attendances.Remove(attendance);
         return Task.CompletedTask;
     }
 
@@ -160,6 +173,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
             CancelledAt = registration.CancelledAt,
             IsAssigned = registration.AssignedBy != null,
             ActivityCancellationReason = registration.CancelledByActivity ? activity.CancellationReason : null,
+            RemovalReason = registration.RemovalReason,
             Status = registration.Status,
             Attendance = (AttendanceStatus?)attendance.Status,
             CheckedInAt = attendance.CheckedInAt,

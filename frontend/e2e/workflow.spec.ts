@@ -184,10 +184,22 @@ test("Real API: manage an activity, cancel and re-register, record visits and re
   await expect(page.getByText("Đã đóng", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Điểm danh & kết quả", exact: true }).click();
   row = page.getByRole("row").filter({ hasText: student.studentCode, hasNotText: "Đã hủy" });
-  await row.getByRole("button", { name: "Check-in", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "chưa bắt đầu" })).toBeVisible();
+  // Before the start the organizer can only remove a participant; attendance controls appear after it.
+  await expect(row.getByText("Loại khỏi đợt", { exact: true })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Check-in", exact: true })).toHaveCount(0);
+  const roster = await request.get(apiUrl + "/api/admin/activities/" + activityId + "/registrations", { headers: bearer(adminToken) });
+  const registrationId = (await roster.json()).items
+    .find((x: { studentCode: string; status: string }) => x.studentCode === student.studentCode && x.status !== "Cancelled").id;
+  const visitTooEarly = await request.put(apiUrl + "/api/admin/activities/" + activityId + "/registrations/" + registrationId + "/attendance/visit",
+    { headers: bearer(adminToken), data: { kind: "CheckIn" } });
+  expect((await visitTooEarly.json()).code).toBe("ACTIVITY_NOT_STARTED");
   const advance = await request.post(apiUrl + "/api/__tests/clock", { headers: bearer(adminToken), data: { now: "2030-01-05T01:30:00Z" } });
   expect(advance.ok()).toBeTruthy();
+  // The session lives in memory, so re-open the page through navigation instead of a reload.
+  await page.getByRole("link", { name: "Về chi tiết đợt lao động" }).click();
+  await page.getByRole("link", { name: "Điểm danh & kết quả", exact: true }).click();
+  await expect(row.getByRole("button", { name: "Check-out", exact: true })).toBeVisible();
+  await expect(row.getByText("Loại khỏi đợt", { exact: true })).toHaveCount(0);
   await row.getByRole("button", { name: "Check-in", exact: true }).click();
   await expect(row.getByText("Có mặt", { exact: true })).toBeVisible();
   await expect(row.getByText(/^Check-in /)).toBeVisible();

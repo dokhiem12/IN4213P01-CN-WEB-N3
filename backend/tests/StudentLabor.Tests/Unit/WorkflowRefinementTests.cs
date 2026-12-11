@@ -133,6 +133,108 @@ public sealed class WorkflowRefinementTests
         Assert.Empty(scenario.Store.Attendances);
     }
 
+    [Fact]
+    public async Task OrganizerRemovalBeforeStartReturnsTheSlotAndBlocksSelfRegistration()
+    {
+        var scenario = new ApplicationScenario();
+        var activity = scenario.Store.Activity;
+        var userId = scenario.Store.Student.UserId;
+        var registration = await scenario.Registrations.RegisterAsync(userId, activity.Id, default);
+        var adminId = Guid.NewGuid();
+
+        var missingReason = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Registrations.RemoveAsync(adminId, activity.Id, registration.Id, new("  "), default));
+        Assert.Contains("reason", missingReason.FieldErrors!.Keys);
+
+        var removed = await scenario.Registrations.RemoveAsync(adminId, activity.Id, registration.Id,
+            new("Trùng lịch thi DEMO"), default);
+        Assert.Equal(RegistrationStatus.Cancelled, removed.Status);
+        Assert.Equal(activity.Capacity, removed.RemainingSlots);
+        var stored = Assert.Single(scenario.Store.Registrations);
+        Assert.Equal(adminId, stored.RemovedBy);
+        Assert.Equal("Trùng lịch thi DEMO", stored.RemovalReason);
+
+        var repeated = await scenario.Registrations.RemoveAsync(adminId, activity.Id, registration.Id,
+            new("Trùng lịch thi DEMO"), default);
+        Assert.Equal(removed.CancelledAt, repeated.CancelledAt);
+
+        var details = await scenario.Registrations.GetDetailsAsync(userId, activity.Id, default);
+        Assert.Equal("REMOVED_BY_ORGANIZER", details.RegistrationBlockCode);
+        var blocked = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Registrations.RegisterAsync(userId, activity.Id, default));
+        Assert.Equal("REMOVED_BY_ORGANIZER", blocked.Code);
+        Assert.Single(scenario.Store.Registrations);
+    }
+
+    [Fact]
+    public async Task OrganizerRemovalIsRejectedOnceTheActivityHasStarted()
+    {
+        var scenario = new ApplicationScenario();
+        var activity = scenario.Store.Activity;
+        var registration = await scenario.Registrations.RegisterAsync(scenario.Store.Student.UserId, activity.Id, default);
+        scenario.Clock.Now = activity.StartAt;
+
+        var error = await Assert.ThrowsAsync<AppException>(() => scenario.Registrations.RemoveAsync(Guid.NewGuid(),
+            activity.Id, registration.Id, new("DEMO"), default));
+
+        Assert.Equal("ACTIVITY_STARTED", error.Code);
+        Assert.Equal(RegistrationStatus.Registered, Assert.Single(scenario.Store.Registrations).Status);
+    }
+
+    [Fact]
+    public async Task VisitTimeMayPrecedeTheRegistrationButNotBeInTheFuture()
+    {
+        var scenario = new ApplicationScenario();
+        var activity = scenario.Store.Activity;
+        activity.Status = ActivityStatus.Closed;
+        scenario.Clock.Now = activity.EndAt.AddDays(3);
+        var registration = Add(scenario, RegistrationStatus.Registered); // registered "now", after the activity
+        var admin = Guid.NewGuid();
+
+        var visit = await scenario.Participation.RecordVisitAsync(admin, activity.Id, registration.Id,
+            new(AttendanceVisitKind.CheckIn, activity.StartAt.AddMinutes(-30)), default);
+        Assert.Equal(activity.StartAt.AddMinutes(-30), visit.CheckedInAt);
+
+        var future = await Assert.ThrowsAsync<AppException>(() => scenario.Participation.RecordVisitAsync(admin,
+            activity.Id, registration.Id, new(AttendanceVisitKind.CheckOut, scenario.Clock.Now.AddMinutes(1)), default));
+        Assert.Contains("occurredAt", future.FieldErrors!.Keys);
+    }
+
+    [Fact]
+    public async Task ResetClearsOneVisitOrTheWholeEntryUntilTheResultIsConfirmed()
+    {
+        var scenario = new ApplicationScenario();
+        var activity = scenario.Store.Activity;
+        activity.Status = ActivityStatus.Closed;
+        scenario.Clock.Now = activity.EndAt;
+        var registration = Add(scenario, RegistrationStatus.Registered);
+        var admin = Guid.NewGuid();
+        await scenario.Participation.RecordVisitAsync(admin, activity.Id, registration.Id, new(AttendanceVisitKind.CheckIn, activity.StartAt), default);
+        await scenario.Participation.RecordVisitAsync(admin, activity.Id, registration.Id, new(AttendanceVisitKind.CheckOut, activity.EndAt), default);
+
+        var partial = await scenario.Participation.ResetAsync(admin, activity.Id, registration.Id, new(AttendanceVisitKind.CheckOut), default);
+        Assert.NotNull(partial);
+        Assert.Equal(activity.StartAt, partial.CheckedInAt);
+        Assert.Null(partial.CheckedOutAt);
+
+        Assert.Null(await scenario.Participation.ResetAsync(admin, activity.Id, registration.Id, new(null), default));
+        Assert.Empty(scenario.Store.Attendances);
+        Assert.Equal(RegistrationStatus.Registered, registration.Status);
+
+        await scenario.Participation.MarkAsync(admin, activity.Id, registration.Id, AttendanceStatus.Absent, default);
+        Assert.Equal(RegistrationStatus.Absent, registration.Status);
+        Assert.Null(await scenario.Participation.ResetAsync(admin, activity.Id, registration.Id, new(null), default));
+        Assert.Equal(RegistrationStatus.Registered, registration.Status);
+        Assert.Empty(scenario.Store.Attendances);
+
+        await scenario.Participation.RecordVisitAsync(admin, activity.Id, registration.Id, new(AttendanceVisitKind.CheckIn, activity.StartAt), default);
+        await scenario.Participation.ConfirmAsync(admin, activity.Id, registration.Id, default);
+        var locked = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Participation.ResetAsync(admin, activity.Id, registration.Id, new(null), default));
+        Assert.Equal("ATTENDANCE_LOCKED", locked.Code);
+        Assert.Single(scenario.Store.Attendances);
+    }
+
     private static LaborRegistration Add(ApplicationScenario scenario, RegistrationStatus status)
     {
         var registration = new LaborRegistration

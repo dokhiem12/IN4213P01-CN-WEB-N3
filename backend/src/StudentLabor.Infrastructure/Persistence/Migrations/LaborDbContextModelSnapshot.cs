@@ -263,6 +263,13 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("RegisteredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("RemovalReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid?>("RemovedBy")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(12)
@@ -274,6 +281,8 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AssignedBy");
+
+                    b.HasIndex("RemovedBy");
 
                     b.HasIndex("ActivityId", "Status");
 
@@ -289,6 +298,8 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_registrations_activity_cancellation", " NOT \"CancelledByActivity\" OR \"Status\" = 'Cancelled' ");
 
                             t.HasCheckConstraint("ck_registrations_cancelled_at", " (\"Status\" = 'Cancelled') = (\"CancelledAt\" IS NOT NULL) ");
+
+                            t.HasCheckConstraint("ck_registrations_removal", "(\"RemovedBy\" IS NULL) = (\"RemovalReason\" IS NULL)\nAND (\"RemovedBy\" IS NULL OR \"Status\" = 'Cancelled')");
 
                             t.HasCheckConstraint("ck_registrations_status", " \"Status\" IN ('Registered','Completed','Absent','Cancelled') ");
                         });
@@ -623,6 +634,11 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.HasOne("StudentLabor.Domain.UserAccount", null)
                         .WithMany()
                         .HasForeignKey("AssignedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("RemovedBy")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("StudentLabor.Domain.Student", null)

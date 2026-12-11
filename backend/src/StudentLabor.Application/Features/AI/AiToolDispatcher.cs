@@ -115,6 +115,7 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
                             x.CancellationDeadline,
                             x.CancelledAt,
                             x.ActivityCancellationReason,
+                            x.RemovalReason,
                             x.RecognizedSessions
                         }).ToArray(),
                         hasMore = page.HasMore || page.Items.Count > 10

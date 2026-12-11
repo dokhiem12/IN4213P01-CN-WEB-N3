@@ -20,6 +20,7 @@ public sealed record ActivitySnapshot(Guid Id, string Title, string Location, Da
 public sealed record RegistrationDto(Guid Id, Guid ActivityId, RegistrationStatus Status, int RemainingSlots,
     DateTimeOffset? CancelledAt = null);
 public sealed record AssignRegistrationsInput(string?[]? StudentCodes);
+public sealed record RemoveRegistrationInput(string? Reason);
 public sealed record AssignmentOutcome(string StudentCode, Guid? RegistrationId, string? Code, string? Message);
 public sealed record HistoryItem
 {
@@ -35,6 +36,7 @@ public sealed record HistoryItem
     public bool CanCancel { get; init; }
     public bool IsAssigned { get; init; }
     public string? ActivityCancellationReason { get; init; }
+    public string? RemovalReason { get; init; }
     public RegistrationStatus Status { get; init; }
     public AttendanceStatus? Attendance { get; init; }
     public DateTimeOffset? CheckedInAt { get; init; }
@@ -46,7 +48,8 @@ public sealed record HistoryItem
 public sealed record ActivityRegistration(Guid Id, string StudentCode, string FullName, string ClassName,
     DateTimeOffset RegisteredAt, RegistrationStatus Status, AttendanceStatus? Attendance, decimal? RecognizedHours,
     decimal? RecognizedSessions, DateTimeOffset? CancelledAt = null, DateTimeOffset? CheckedInAt = null,
-    DateTimeOffset? CheckedOutAt = null, string? RecognitionReason = null, bool IsAssigned = false);
+    DateTimeOffset? CheckedOutAt = null, string? RecognitionReason = null, bool IsAssigned = false,
+    string? RemovalReason = null);
 public sealed record StudentDashboard(decimal TotalRecognizedHours, int CompletedCount, int RegistrationCount,
     int UpcomingCount, IReadOnlyList<HistoryItem> Upcoming, decimal TotalRecognizedSessions,
     IReadOnlyList<HistoryItem>? CancelledActivities = null);
@@ -64,6 +67,8 @@ public interface IRegistrationRepository
     Task<IReadOnlyList<Student>> LockStudentsByCodesAsync(string[] codes, CancellationToken ct);
     Task<bool> AlreadyRegisteredAsync(Guid activityId, Guid studentId, CancellationToken ct);
     Task<bool> HasCancellationNoticeAsync(Guid activityId, Guid studentId, CancellationToken ct);
+    Task<bool> WasRemovedAsync(Guid activityId, Guid studentId, CancellationToken ct);
+    Task<Guid?> FindRegistrationStudentAsync(Guid activityId, Guid registrationId, CancellationToken ct);
     Task<bool> ScheduleConflictAsync(Guid studentId, DateTimeOffset start, DateTimeOffset end,
         DateTimeOffset now, CancellationToken ct);
     Task AddRegistrationAsync(LaborRegistration registration, CancellationToken ct);
@@ -75,6 +80,7 @@ public interface IRegistrationRepository
     Task<IReadOnlyList<LaborRegistration>> FindUnrecordedRegistrationsAsync(Guid activityId, CancellationToken ct);
     Task<LaborResult?> FindResultAsync(Guid registrationId, CancellationToken ct);
     Task AddAttendanceAsync(Attendance attendance, CancellationToken ct);
+    Task RemoveAttendanceAsync(Attendance attendance, CancellationToken ct);
     Task AddResultAsync(LaborResult result, CancellationToken ct);
     Task<StudentDashboard> StudentDashboardAsync(Guid studentId, DateTimeOffset now, CancellationToken ct);
     Task<AdminDashboard> AdminDashboardAsync(DateTimeOffset now, CancellationToken ct);
@@ -112,6 +118,7 @@ public static class RegistrationRules
         "ASSIGNMENT_NOT_ALLOWED" => new(code, "Cách nhận danh sách của đợt chỉ cho phép sinh viên tự đăng ký."),
         "PARTICIPANT_NOT_ELIGIBLE" => new(code, "Sinh viên không thuộc khoa hoặc lớp được nhận vào đợt."),
         "ALREADY_REGISTERED" => new(code, "Bạn đã đăng ký đợt này."),
+        "REMOVED_BY_ORGANIZER" => new(code, "Ban tổ chức đã loại bạn khỏi đợt này nên không thể tự đăng ký lại."),
         "ACTIVITY_FULL" => new(code, "Đợt lao động đã hết chỗ."),
         "SCHEDULE_CONFLICT" => new(code, "Đợt này trùng lịch với một đợt bạn đã đăng ký."),
         _ => throw new ArgumentOutOfRangeException(nameof(code))
@@ -232,6 +239,54 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
                 activity.Capacity - count + 1, now);
         }, ct);
 
+    /// <summary>
+    /// Organizer removes a student before the activity starts. The slot is returned, the reason is kept for
+    /// the student's history, and the student can no longer self-register for this activity.
+    /// </summary>
+    public async Task<RegistrationDto> RemoveAsync(Guid adminId, Guid activityId, Guid registrationId,
+        RemoveRegistrationInput input, CancellationToken ct)
+    {
+        var validation = new InputValidation();
+        var reason = validation.Required(input.Reason, 1000, "reason");
+        validation.Check();
+
+        return await transaction.RunAsync(async token =>
+        {
+            var studentId = await repository.FindRegistrationStudentAsync(activityId, registrationId, token)
+                ?? throw AppException.Missing("REGISTRATION_NOT_FOUND", "Không tìm thấy đăng ký thuộc đợt này.");
+            // Same lock order as registration and self-cancellation: student, then activity. The tracked
+            // registration is loaded only after both locks so its state cannot be stale.
+            await repository.LockStudentAsync(studentId, token);
+            var activity = await activities.RequireAsync(activityId, false, true, token);
+            var registration = await repository.FindRegistrationAsync(activityId, registrationId, token)
+                ?? throw AppException.Missing("REGISTRATION_NOT_FOUND", "Không tìm thấy đăng ký thuộc đợt này.");
+            var count = await activityRepository.CountRegistrationsAsync(activityId, token);
+            if (registration.Status == RegistrationStatus.Cancelled)
+            {
+                if (registration.RemovedBy is null || registration.RemovalReason != reason)
+                    throw new AppException("REGISTRATION_ALREADY_CANCELLED", "Đăng ký này đã được hủy trước đó.");
+                return new RegistrationDto(registration.Id, activityId, registration.Status,
+                    activity.Capacity - count, registration.CancelledAt);
+            }
+
+            var now = clock.GetUtcNow();
+            if (activity.Status is ActivityStatus.Completed or ActivityStatus.Cancelled)
+                throw new AppException("REGISTRATION_REMOVAL_LOCKED", "Đợt đã chốt hoặc đã hủy.");
+            if (now >= activity.StartAt)
+                throw new AppException("ACTIVITY_STARTED",
+                    "Đợt đã bắt đầu. Hãy ghi nhận tham gia bằng điểm danh thay vì loại sinh viên.");
+            if (registration.Status != RegistrationStatus.Registered)
+                throw new AppException("REGISTRATION_REMOVAL_LOCKED", "Không thể loại đăng ký này.");
+
+            registration.Status = RegistrationStatus.Cancelled;
+            registration.CancelledAt = now;
+            registration.RemovedBy = adminId;
+            registration.RemovalReason = reason;
+            return new RegistrationDto(registration.Id, activityId, registration.Status,
+                activity.Capacity - count + 1, now);
+        }, ct);
+    }
+
     public async Task<RegistrationDto> GetRegistrationAsync(Guid userId, Guid activityId, Guid registrationId,
         CancellationToken ct)
     {
@@ -309,7 +364,9 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
         var reason = RegistrationRules.ActivityBlock(activity.Status, activity.StartAt, activity.Capacity, count, now,
             activity.RegistrationDeadline, activity.EnrollmentMode);
         if (reason is not null && reason != "ACTIVITY_FULL") return reason;
-        return await GetParticipantBlockAsync(activity, studentId, count, now, ct);
+        var participant = await GetParticipantBlockAsync(activity, studentId, count, now, ct);
+        if (participant == "ALREADY_REGISTERED") return participant;
+        return await repository.WasRemovedAsync(activity.Id, studentId, ct) ? "REMOVED_BY_ORGANIZER" : participant;
     }
 
     private async Task<string?> GetParticipantBlockAsync(LaborActivity activity, Guid studentId, int count,

@@ -46,6 +46,8 @@ export type Activity = {
   remainingSlots: number;
   status: string;
   phase?: keyof typeof activityPhases;
+  /** Server time used for the derived fields; compare deadlines with this, not the browser clock. */
+  observedAt?: string;
   selfCancellationDeadline?: string | null;
   registrationBlockCode: string | null;
 };
@@ -70,6 +72,7 @@ export type History = {
   canCancel?: boolean;
   isAssigned?: boolean;
   activityCancellationReason?: string | null;
+  removalReason?: string | null;
   status: string;
   attendance: string | null;
   checkedInAt?: string | null;
@@ -139,6 +142,7 @@ export const labels: Record<string, string> = {
   REGISTRATION_CLOSED: "Đã đóng đăng ký",
   REGISTRATION_DEADLINE_PASSED: "Đã hết hạn đăng ký",
   ASSIGNMENT_ONLY: "Nhận theo danh sách",
+  REMOVED_BY_ORGANIZER: "Đã bị loại khỏi đợt",
   PARTICIPANT_NOT_ELIGIBLE: "Không thuộc đối tượng tham gia",
 };
 export function time(value: string) {

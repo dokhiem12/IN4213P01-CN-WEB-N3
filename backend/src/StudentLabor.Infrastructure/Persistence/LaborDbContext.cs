@@ -75,7 +75,12 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
             table.HasCheckConstraint("ck_registrations_cancelled_at", """ ("Status" = 'Cancelled') = ("CancelledAt" IS NOT NULL) """);
             table.HasCheckConstraint("ck_registrations_activity_cancellation",
                 """ NOT "CancelledByActivity" OR "Status" = 'Cancelled' """);
+            table.HasCheckConstraint("ck_registrations_removal", """
+                ("RemovedBy" IS NULL) = ("RemovalReason" IS NULL)
+                AND ("RemovedBy" IS NULL OR "Status" = 'Cancelled')
+                """);
         });
+        registrations.Property(x => x.RemovalReason).HasMaxLength(1000);
         registrations.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
         registrations.HasIndex(x => new { x.ActivityId, x.StudentId }).IsUnique()
             .HasFilter(""" "Status" <> 'Cancelled' """).HasDatabaseName("ux_registrations_activity_student");
@@ -84,6 +89,7 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         registrations.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         registrations.HasOne<LaborActivity>().WithMany().HasForeignKey(x => x.ActivityId).OnDelete(DeleteBehavior.Restrict);
         registrations.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.AssignedBy).OnDelete(DeleteBehavior.Restrict);
+        registrations.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.RemovedBy).OnDelete(DeleteBehavior.Restrict);
 
         var attendance = model.Entity<Attendance>();
         attendance.ToTable("attendance", table =>

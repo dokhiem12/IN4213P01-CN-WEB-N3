@@ -102,6 +102,11 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     public Task<LaborRegistration?> FindRegistrationAsync(Guid activityId, Guid id, CancellationToken ct) =>
         Task.FromResult(Registrations.SingleOrDefault(x => x.ActivityId == activityId && x.Id == id));
     public Task<Attendance?> FindAttendanceAsync(Guid id, CancellationToken ct) => Task.FromResult(Attendances.SingleOrDefault(x => x.RegistrationId == id));
+    public Task<bool> WasRemovedAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
+        Task.FromResult(Registrations.Any(x => x.ActivityId == activityId && x.StudentId == studentId && x.RemovedBy != null));
+    public Task<Guid?> FindRegistrationStudentAsync(Guid activityId, Guid registrationId, CancellationToken ct) =>
+        Task.FromResult(Registrations.SingleOrDefault(x => x.ActivityId == activityId && x.Id == registrationId)?.StudentId);
+    public Task RemoveAttendanceAsync(Attendance item, CancellationToken ct) { Attendances.Remove(item); return Task.CompletedTask; }
     public Task<IReadOnlyList<LaborRegistration>> FindUnrecordedRegistrationsAsync(Guid activityId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<LaborRegistration>>(Registrations.Where(x => x.ActivityId == activityId &&
             x.Status == RegistrationStatus.Registered && Attendances.All(a => a.RegistrationId != x.Id)).ToArray());

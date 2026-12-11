@@ -91,6 +91,9 @@ public sealed class LaborRegistration
     public DateTimeOffset? CancelledAt { get; set; }
     public bool CancelledByActivity { get; set; }
     public Guid? AssignedBy { get; init; }
+    /// <summary>Organizer who removed the student before the activity started; null for self-cancellation.</summary>
+    public Guid? RemovedBy { get; set; }
+    public string? RemovalReason { get; set; }
 }
 
 public sealed class Attendance

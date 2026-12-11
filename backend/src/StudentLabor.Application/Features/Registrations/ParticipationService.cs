@@ -7,6 +7,7 @@ namespace StudentLabor.Application.Features.Registrations;
 public sealed record AttendanceDto(Guid RegistrationId, RegistrationStatus Status, AttendanceStatus Attendance,
     DateTimeOffset MarkedAt, DateTimeOffset? CheckedInAt, DateTimeOffset? CheckedOutAt);
 public sealed record AttendanceVisitInput(AttendanceVisitKind? Kind, DateTimeOffset? OccurredAt);
+public sealed record AttendanceResetInput(AttendanceVisitKind? Kind);
 public sealed record LaborResultInput(decimal? RecognizedSessions, string? Reason);
 public sealed record BulkAbsenceDto(int MarkedCount);
 public sealed record ResultDto(Guid RegistrationId, RegistrationStatus Status, decimal? RecognizedHours,
@@ -86,9 +87,10 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             if (attendance is not null && recordedAt is not null && (input.OccurredAt is null || input.OccurredAt == recordedAt))
                 return DescribeAttendance(registration, attendance);
 
+            // DEMO scope: once the activity has started the organizer may enter any past time.
             var occurredAt = input.OccurredAt?.ToUniversalTime() ?? now;
-            if (occurredAt < registration.RegisteredAt || occurredAt > now)
-                throw AppException.Invalid(new() { ["occurredAt"] = ["Thời điểm tham gia phải từ lúc đăng ký đến hiện tại."] });
+            if (occurredAt > now || occurredAt.Year < 2000)
+                throw AppException.Invalid(new() { ["occurredAt"] = ["Thời điểm tham gia không được ở tương lai."] });
             if ((isCheckIn && occurredAt > attendance?.CheckedOutAt) ||
                 (!isCheckIn && occurredAt < attendance?.CheckedInAt))
                 throw AppException.Invalid(new() { ["occurredAt"] = ["Check-out phải từ thời điểm check-in trở đi."] });
@@ -112,6 +114,44 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             attendance.MarkedAt = now;
             attendance.MarkedBy = adminId;
             registration.Status = RegistrationStatus.Registered;
+            return DescribeAttendance(registration, attendance);
+        }, ct);
+
+    /// <summary>
+    /// Undoes attendance entered by mistake. With a kind only that check-in/check-out is cleared;
+    /// without one the whole entry (including an absence mark) is removed and the registration is
+    /// back to "not recorded yet". Registrations with a confirmed result stay locked.
+    /// </summary>
+    public Task<AttendanceDto?> ResetAsync(Guid adminId, Guid activityId, Guid registrationId,
+        AttendanceResetInput input, CancellationToken ct) =>
+        transaction.RunAsync(async token =>
+        {
+            if (input.Kind is { } requested && !Enum.IsDefined(requested))
+                throw AppException.Invalid(new() { ["kind"] = ["Chọn check-in, check-out hoặc để trống để hủy toàn bộ."] });
+            var (activity, registration) = await LoadAsync(activityId, registrationId, token);
+            var now = clock.GetUtcNow();
+            EnsureAttendanceEditable(activity, registration, now);
+
+            var attendance = await repository.FindAttendanceAsync(registrationId, token);
+            if (attendance is null) return null;
+            if (input.Kind == AttendanceVisitKind.CheckIn)
+            {
+                attendance.CheckedInAt = null;
+                attendance.CheckedInBy = null;
+            }
+            else if (input.Kind == AttendanceVisitKind.CheckOut)
+            {
+                attendance.CheckedOutAt = null;
+                attendance.CheckedOutBy = null;
+            }
+            registration.Status = RegistrationStatus.Registered;
+            if (input.Kind is null || attendance is { CheckedInAt: null, CheckedOutAt: null })
+            {
+                await repository.RemoveAttendanceAsync(attendance, token);
+                return null;
+            }
+            attendance.MarkedAt = now;
+            attendance.MarkedBy = adminId;
             return DescribeAttendance(registration, attendance);
         }, ct);
 

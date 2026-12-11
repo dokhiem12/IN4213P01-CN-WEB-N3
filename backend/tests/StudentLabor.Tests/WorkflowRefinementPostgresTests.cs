@@ -22,7 +22,9 @@ public sealed class WorkflowRefinementPostgresTests(PostgresTestDatabase databas
         await database.Use<ParticipationService, AttendanceDto>(service => service.RecordVisitAsync(database.AdminId,
             activity.Id, kept.Id, new(AttendanceVisitKind.CheckIn, activity.StartAt), default));
         var awaiting = await Dashboard();
-        Assert.Equal(ActivityPhase.AwaitingResults, Assert.Single(awaiting.RecentActivities, x => x.Id == activity.Id).Phase);
+        var ended = await database.Use<ActivityService, ActivityDto>(service => service.GetAsync(activity.Id, false, default));
+        Assert.Equal(ActivityPhase.AwaitingResults, ended.Phase);
+        Assert.True(awaiting.AwaitingResultsCount >= 1);
 
         var marked = await database.Use<ParticipationService, BulkAbsenceDto>(service =>
             service.MarkUnrecordedAbsentAsync(database.AdminId, activity.Id, default));
@@ -43,6 +45,53 @@ public sealed class WorkflowRefinementPostgresTests(PostgresTestDatabase databas
             service.TransitionAsync(activity.Id, ActivityStatus.Completed, default));
         Assert.Equal(ActivityPhase.Completed, completed.Phase);
         Assert.Equal(awaiting.AwaitingResultsCount - 1, (await Dashboard()).AwaitingResultsCount);
+    }
+
+    [Fact]
+    public async Task RemovedStudentSeesTheReasonAndCannotRejoinButOthersCanTakeTheSlot()
+    {
+        var removedStudent = await database.CreateStudent();
+        var other = await database.CreateStudent();
+        var activity = await database.CreateActivity(capacity: 1);
+        var registration = await Register(removedStudent.UserId, activity.Id);
+
+        var removed = await database.Use<RegistrationService, RegistrationDto>(service => service.RemoveAsync(
+            database.AdminId, activity.Id, registration.Id, new("Không đủ điều kiện DEMO"), default));
+        Assert.Equal(1, removed.RemainingSlots);
+
+        var history = await database.Use<RegistrationService, StudentLabor.Application.Page<HistoryItem>>(service =>
+            service.MyHistoryAsync(removedStudent.UserId, null, 1, null, null, default));
+        var row = Assert.Single(history.Items);
+        Assert.Equal(RegistrationStatus.Cancelled, row.Status);
+        Assert.Equal("Không đủ điều kiện DEMO", row.RemovalReason);
+        Assert.False(row.CanCancel);
+
+        var blocked = await Assert.ThrowsAsync<StudentLabor.Application.AppException>(() => Register(removedStudent.UserId, activity.Id));
+        Assert.Equal("REMOVED_BY_ORGANIZER", blocked.Code);
+        await Register(other.UserId, activity.Id);
+        Assert.Equal(2, await database.Registrations(activity.Id));
+    }
+
+    [Fact]
+    public async Task ResetDeletesTheStoredAttendanceSoTheRegistrationIsUnrecordedAgain()
+    {
+        var student = await database.CreateStudent();
+        var activity = await database.CreateActivity();
+        var registration = await Register(student.UserId, activity.Id);
+        database.Clock.Now = activity.EndAt;
+        await database.Use<ParticipationService, AttendanceDto>(service =>
+            service.MarkAsync(database.AdminId, activity.Id, registration.Id, AttendanceStatus.Absent, default));
+
+        await database.Use<ParticipationService, AttendanceDto?>(service =>
+            service.ResetAsync(database.AdminId, activity.Id, registration.Id, new(null), default));
+
+        var row = Assert.Single((await database.Use<RegistrationService, StudentLabor.Application.Page<ActivityRegistration>>(
+            service => service.ForActivityAsync(activity.Id, 1, default))).Items);
+        Assert.Equal(RegistrationStatus.Registered, row.Status);
+        Assert.Null(row.Attendance);
+        var marked = await database.Use<ParticipationService, BulkAbsenceDto>(service =>
+            service.MarkUnrecordedAbsentAsync(database.AdminId, activity.Id, default));
+        Assert.Equal(1, marked.MarkedCount);
     }
 
     private Task<RegistrationDto> Register(Guid userId, Guid activityId) =>

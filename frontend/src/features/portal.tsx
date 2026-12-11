@@ -528,7 +528,7 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
               )}
               {!admin && data.selfCancellationDeadline && data.status === "Open" && (
                 <p className="detail-registration-count">
-                  {new Date(data.selfCancellationDeadline) > new Date()
+                  {!data.observedAt || new Date(data.selfCancellationDeadline) > new Date(data.observedAt)
                     ? "Có thể tự hủy đến " + time(data.selfCancellationDeadline)
                     : "Đã qua hạn tự hủy: sau khi đăng ký sẽ không thể tự hủy"}
                 </p>
@@ -612,7 +612,7 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
 // The backend enforces the 24-hour rule; this text only warns the student before they commit.
 function registrationPrompt(activity: Activity | null | undefined) {
   const deadline = activity?.selfCancellationDeadline;
-  if (deadline && new Date(deadline) <= new Date())
+  if (deadline && activity?.observedAt && new Date(deadline) <= new Date(activity.observedAt))
     return "Đợt bắt đầu trong vòng 24 giờ nên sau khi đăng ký bạn sẽ không thể tự hủy. Vẫn đăng ký?";
   return deadline
     ? `Xác nhận đăng ký đợt lao động này? Bạn có thể tự hủy đến ${time(deadline)}.`
@@ -1166,10 +1166,22 @@ function Registrations({
     (activityId ? base : "students/me/registrations") + "?page=" + page,
     session,
   );
+  const activityResponse = useData<Activity>(activityId ? "admin/activities/" + activityId : null, session);
+  const activity = activityResponse.data;
+  // Phase is derived on the server clock, so the UI agrees with what the API will accept.
+  const started = activity?.phase === "InProgress" || activity?.phase === "AwaitingResults";
+  const ended = activity?.phase === "AwaitingResults";
+  const locked = activity?.status === "Completed" || activity?.status === "Cancelled";
+  const prompts: Partial<Record<ParticipationAction["path"], string>> = {
+    "attendance/reset": "Hủy lượt điểm danh này? Thao tác chỉ áp dụng khi chưa công nhận kết quả.",
+    remove: "Loại sinh viên khỏi đợt và trả suất? Sinh viên sẽ không thể tự đăng ký lại đợt này.",
+  };
   async function update(id: string, action: ParticipationAction) {
     if (action.path === "confirm" && !window.confirm(
       action.body ? "Lưu số buổi được công nhận và lý do?" : "Xác nhận công nhận đủ mức buổi của đợt?",
     )) return;
+    const prompt = prompts[action.path];
+    if (prompt && !window.confirm(prompt)) return;
     setBusy(true);
     setFailure("");
     setMessage("");
@@ -1177,7 +1189,7 @@ function Registrations({
       await api(
         base + "/" + id + "/" + action.path,
         session,
-        action.path === "confirm" ? "POST" : "PUT",
+        action.path === "attendance" || action.path === "attendance/visit" ? "PUT" : "POST",
         action.body,
       );
       reload();
@@ -1235,9 +1247,11 @@ function Registrations({
           : "Theo dõi các đợt đã đăng ký, trạng thái điểm danh và số buổi được công nhận."}
         icon={ClipboardList}
         actions={activityId ? (
-          <Button variant="outline" disabled={busy} onClick={() => void markUnrecordedAbsent()}>
-            Ghi vắng người chưa điểm danh
-          </Button>
+          ended && !locked && (
+            <Button variant="outline" disabled={busy} onClick={() => void markUnrecordedAbsent()}>
+              Ghi vắng người chưa điểm danh
+            </Button>
+          )
         ) : (
           <Link className="btn primary" href="/student/activities">
             <Briefcase size={15} strokeWidth={1.75} aria-hidden="true" />
@@ -1312,6 +1326,7 @@ function Registrations({
                     {x.cancelledAt && <div className="cell-sub">{time(x.cancelledAt)}</div>}
                     {x.isAssigned && <div className="cell-sub">Cán bộ gán</div>}
                     {x.activityCancellationReason && <div className="cell-sub">{x.activityCancellationReason}</div>}
+                    {x.removalReason && <div className="cell-sub">Bị loại: {x.removalReason}</div>}
                   </td>
                   <td role="cell" data-label="Điểm danh">
                     {x.attendance ? (
@@ -1337,8 +1352,9 @@ function Registrations({
                     {x.recognitionReason && <div className="cell-sub">{x.recognitionReason}</div>}
                   </td>
                   <td role="cell" data-label="Thao tác" className="record-actions">
-                    {activityId && x.status !== "Cancelled" && (
-                      <ParticipationActions record={x} busy={busy} update={(action) => update(x.id, action)} />
+                    {activityId && activity && !locked && x.status !== "Cancelled" && (
+                      <ParticipationActions record={x} busy={busy} started={started}
+                        update={(action) => update(x.id, action)} />
                     )}
                     {!activityId && x.cancellationDeadline && (
                       <div>
