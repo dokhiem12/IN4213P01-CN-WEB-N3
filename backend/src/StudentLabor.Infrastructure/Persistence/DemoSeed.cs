@@ -128,7 +128,69 @@ internal static class DemoSeed
         var completed = Register(first, 5, RegistrationStatus.Completed);
         db.Add(new Attendance { RegistrationId = completed.Id, Status = AttendanceStatus.Present, MarkedBy = admin.Id, MarkedAt = activities[5].EndAt });
         db.Add(new LaborResult { RegistrationId = completed.Id, RecognizedSessions = activities[5].CreditSessions, ConfirmedBy = admin.Id, ConfirmedAt = activities[5].EndAt });
+        db.Add(new SessionCreditEntry { StudentId = completed.StudentId, Sessions = activities[5].CreditSessions ?? 0,
+            SourceKind = CreditSourceKind.ActivityResult, SourceId = completed.Id, RecordedBy = admin.Id, RecordedAt = activities[5].EndAt });
+        SeedReducedStudent(db, CreateStudent("demo.student.c", "DEMO003", "Sinh viên C (DEMO)"), admin.Id, day);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    // DEMO student with a reduced requirement who is waiting for the paper certificate: one regular result,
+    // one result credited because heavy rain ended the work early, and the evidence-backed reduction.
+    private static void SeedReducedStudent(LaborDbContext db, Student student, Guid adminId, DateOnly day)
+    {
+        LaborActivity Past(string title, string description, int daysAgo, int sessions, WorkCategory category)
+        {
+            var start = VietnamTime.StartOfDay(day.AddDays(-daysAgo)).AddHours(7);
+            var activity = new LaborActivity
+            {
+                Title = title, Description = description, Location = Location, StartAt = start, EndAt = start.AddHours(3),
+                Capacity = 10, CreditSessions = sessions, WorkCategory = category, CreatedBy = adminId,
+                CreatedAt = start.AddDays(-7), UpdatedAt = start.AddHours(3), Status = ActivityStatus.Completed
+            };
+            db.Add(activity);
+            return activity;
+        }
+        var completedActivity = Past("Hỗ trợ hội nghị khoa (DEMO)", "Công việc A9, dữ liệu giả lập DEMO.", 8, 2, WorkCategory.EventSupport);
+        var rained = Past("Dọn sân sau mưa (DEMO)", "Công việc A10, dữ liệu giả lập DEMO.", 6, 3, WorkCategory.CampusCleaning);
+        rained.Weather = WeatherCondition.HeavyRain;
+        rained.WeatherNote = "Mưa lớn lúc 8:00 (DEMO)";
+        rained.EndedEarlyAt = rained.StartAt.AddHours(1);
+        void Complete(LaborActivity activity, string? area, bool byWeather)
+        {
+            var endAt = activity.EndedEarlyAt ?? activity.EndAt;
+            var registration = new LaborRegistration
+            {
+                StudentId = student.Id, ActivityId = activity.Id, RegisteredAt = activity.StartAt.AddDays(-2),
+                Status = RegistrationStatus.Completed, WorkArea = area, IsAreaLeader = area is not null
+            };
+            db.Add(registration);
+            db.Add(new Attendance
+            {
+                RegistrationId = registration.Id, Status = AttendanceStatus.Present, CheckedInAt = activity.StartAt.AddMinutes(10),
+                CheckedInBy = adminId, CheckedOutAt = endAt, CheckedOutBy = adminId, MarkedBy = adminId, MarkedAt = endAt
+            });
+            db.Add(new LaborResult
+            {
+                RegistrationId = registration.Id, RecognizedSessions = activity.CreditSessions, ConfirmedBy = adminId, ConfirmedAt = endAt,
+                ByWeather = byWeather, RecognitionReason = byWeather ? "Mưa lớn, sinh viên có mặt được công nhận (DEMO)" : null
+            });
+            db.Add(new SessionCreditEntry
+            {
+                StudentId = student.Id, Sessions = activity.CreditSessions ?? 0, SourceKind = CreditSourceKind.ActivityResult,
+                SourceId = registration.Id, RecordedBy = adminId, RecordedAt = endAt
+            });
+        }
+        Complete(completedActivity, null, false);
+        Complete(rained, "Sân trước nhà A (DEMO)", true);
+        var decidedAt = rained.EndAt.AddHours(1);
+        const string evidence = "Giấy xác nhận hạn chế vận động DEMO-01";
+        var required = (completedActivity.CreditSessions ?? 0) + 3;
+        db.Add(new LaborReduction { StudentId = student.Id, RequiredSessions = required, EvidenceReference = evidence, DecidedBy = adminId, DecidedAt = decidedAt });
+        db.Add(new LaborReductionDecision
+        {
+            StudentId = student.Id, Action = ReductionAction.Set, RequiredSessions = required, EvidenceReference = evidence,
+            DecidedBy = adminId, DecidedAt = decidedAt
+        });
     }
 }

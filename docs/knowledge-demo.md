@@ -1,4 +1,4 @@
-# Hỏi đáp lao động sinh viên — Tài liệu giả lập DEMO 1.5
+# Hỏi đáp lao động sinh viên — Tài liệu giả lập DEMO 1.7
 
 ## DEMO — Điều kiện đăng ký lao động
 Hỏi: Muốn đăng ký một đợt lao động cần điều kiện gì? Vì sao tôi không đăng ký được?
@@ -23,7 +23,7 @@ Từ lúc đợt bắt đầu, quản trị viên ghi check-in, check-out hoặc
 ## DEMO — Công nhận buổi lao động và vắng mặt
 Hỏi: Nếu tôi vắng mặt thì có được công nhận buổi không? Có mặt rồi được cộng buổi ngay không?
 
-Người tạo cài mức tối đa theo số nguyên dương, tùy tính chất từng đợt. Giờ chỉ dùng để xếp lịch. Quản trị viên kiểm tra công việc trực tiếp, sau đó xác nhận kết quả khi đợt đã đóng và kết thúc. Khi đủ tiêu chí, sinh viên được công nhận đúng mức đã cài. Vắng mặt được tính 0 buổi. Kết quả được ghi một lần.
+Người tạo cài mức tối đa theo số nguyên dương, tùy tính chất từng đợt. Giờ chỉ dùng để xếp lịch. Quản trị viên kiểm tra công việc trực tiếp, sau đó xác nhận kết quả khi đợt đã kết thúc. Khi đủ tiêu chí, sinh viên được công nhận đúng mức đã cài. Vắng mặt được tính 0 buổi. Kết quả được ghi một lần.
 
 ## DEMO — Tổng số buổi và đợt cũ lưu theo giờ
 Hỏi: Số buổi của tôi gồm những gì? Đợt lao động trước đây tính giờ thì xem thế nào?
@@ -40,6 +40,11 @@ Hỏi: Lớp gom danh sách lao động thì ai ghi danh? Cán bộ có thể g�
 
 Lớp tổng hợp mã sinh viên. Quản trị viên dán danh sách mã vào trang chi tiết của đợt đang mở, có cho phép gán danh sách, trước khi đợt bắt đầu. Hệ thống báo kết quả theo từng mã và kiểm tra khoa, lớp, đăng ký trùng, lịch cá nhân và sức chứa. Sinh viên được gán thấy đợt trong Lao động của tôi. Suất được gán và suất tự đăng ký dùng chung sức chứa.
 
+## DEMO — Bị ban tổ chức loại khỏi đợt trước giờ bắt đầu
+Hỏi: Vì sao tôi bị loại khỏi đợt lao động? Tôi có tự đăng ký lại đợt đó được không?
+
+Trước giờ bắt đầu, quản trị viên có thể loại một sinh viên khỏi đợt và phải ghi lý do. Suất được trả lại cho người khác. Sinh viên xem lý do trong mục Lao động của tôi. Sinh viên đã bị loại không thể tự đăng ký lại đợt đó. Quản trị viên có thể khôi phục đăng ký trước giờ bắt đầu nếu đợt còn chỗ và lịch của sinh viên không bị trùng. Sau khi đợt bắt đầu, việc tham gia được ghi nhận bằng điểm danh thay vì loại sinh viên.
+
 ## DEMO — Hủy cả đợt lao động trước giờ bắt đầu
 Hỏi: Nếu ban tổ chức hủy một đợt lao động thì sinh viên nhận thông tin ở đâu?
 
@@ -53,7 +58,12 @@ Theo thiết kế mở rộng, khi dời lịch hệ thống báo giờ mới v�
 ## DEMO — Check-in, check-out, đi muộn và về sớm
 Hỏi: Sinh viên đi muộn vẫn được check-in và công nhận buổi không? Quên check-out thì sao?
 
-Ở màn hình Điểm danh & kết quả, quản trị viên ghi check-in lúc đến và check-out lúc kết thúc. Đi muộn vẫn được ghi nhận theo thời điểm thực tế. Nếu thiếu một lượt, quản trị viên kiểm tra rồi bổ sung giờ thực tế trước khi công nhận kết quả. Mức công nhận dựa trên phần việc thực tế và tiêu chí của đợt.
+Ở màn hình Điểm danh & kết quả, quản trị viên ghi check-in lúc đến và check-out lúc kết thúc. Điểm danh chỉ mở từ giờ bắt đầu của đợt. Sinh viên tập trung lúc 7 giờ và ghi danh sách điểm danh đến 7 giờ 15; check-in sau giờ bắt đầu quá 15 phút được đánh dấu Đến muộn. Đi muộn vẫn được ghi nhận theo thời điểm thực tế. Nếu thiếu một lượt, quản trị viên bổ sung giờ thực tế đã qua trước khi công nhận kết quả. Mức công nhận dựa trên phần việc thực tế và tiêu chí của đợt.
+
+## DEMO — Hủy điểm danh nhập nhầm và công nhận nhiều sinh viên
+Hỏi: Quản trị viên ghi nhầm check-in, check-out hoặc vắng mặt thì sửa thế nào? Có công nhận cho cả danh sách một lần được không?
+
+Trước khi công nhận kết quả, quản trị viên có thể hủy riêng lượt check-in, check-out hoặc hủy toàn bộ điểm danh để đăng ký trở về trạng thái chưa điểm danh. Đăng ký đã công nhận kết quả và đợt đã hoàn tất không sửa điểm danh được; sai sót sau khi chốt cần liên hệ bộ phận phụ trách. Sau khi đợt kết thúc, quản trị viên có thể ghi vắng một lần cho những người chưa có điểm danh nào, và công nhận đủ mức buổi một lần cho những người đã có mặt nhưng chưa có kết quả. Trường hợp công nhận một phần hoặc 0 buổi vẫn được xử lý riêng kèm lý do.
 
 ## Mở rộng DEMO — Minh chứng ảnh hoặc video có bắt buộc không
 Hỏi: Sinh viên có bắt buộc chụp ảnh, quay video hoặc nộp minh chứng khi làm xong không? Ai duyệt ảnh hoặc video?
@@ -68,34 +78,54 @@ Quản trị viên chọn mức phù hợp trong giới hạn của đợt sau k
 ## Mở rộng DEMO — Điều chỉnh số buổi sau khi chốt đợt
 Hỏi: Bị ghi vắng nhầm hoặc thiếu buổi khi đợt đã chốt thì xử lý thế nào? Ai xử lý phiếu điều chỉnh?
 
-Theo thiết kế mở rộng, cán bộ dùng phiếu điều chỉnh để sửa sai sau khi chốt. Phiếu ghi kết quả gốc, mức tăng hoặc giảm, lý do, căn cứ, người lập và người duyệt. Người tạo đợt, Admin hoặc cán bộ khoa xử lý trong phạm vi được giao. Người lập và người duyệt khác nhau. Tổng chỉ thay đổi một lần khi phiếu được duyệt.
+Hiện tại hệ thống chưa có phiếu điều chỉnh; sinh viên liên hệ bộ phận phụ trách lao động. Theo đề xuất mở rộng của nhóm, phiếu điều chỉnh ghi kết quả gốc, mức tăng hoặc giảm, lý do, căn cứ, người lập và người duyệt; người lập và người duyệt khác nhau và tổng chỉ thay đổi một lần khi phiếu được duyệt.
 
-## Mở rộng DEMO — Hoạt động bên ngoài và phiếu cộng buổi
-Hỏi: Đi tình nguyện ngoài trường có được cộng buổi lao động không? Ai nộp phiếu cho hoạt động bên ngoài?
+## DEMO — Đơn vị phụ trách lao động sinh viên
+Hỏi: Ai quản lý lao động sinh viên? Dữ liệu buổi lao động nằm ở đâu, khoa có xem được không?
 
-Theo thiết kế mở rộng, sinh viên nộp phiếu đề nghị kèm căn cứ. Chỉ số buổi được người có thẩm quyền duyệt mới được cộng vào tổng, và chỉ cộng một lần. Việc tham gia hoặc gửi phiếu chưa làm thay đổi tổng số buổi.
+Theo mô tả quy trình hiện tại, công tác lao động sinh viên do Phòng Thiết bị và Xây dựng cơ bản quản lý. Dữ liệu tham gia được nhập và quản lý trên hệ thống riêng của bộ phận phụ trách, không thuộc hệ thống của khoa. Quy định về số buổi và chính sách miễn, giảm được công khai trên trang web của trường để sinh viên tải về tra cứu. Sinh viên đăng ký qua đường link trực tuyến của trường, thay cho cách đăng ký qua Zalo trước đây vào năm 2019.
 
-## Mở rộng DEMO — Miễn giảm và mức buổi cần đạt
-Hỏi: Được miễn giảm rồi thì có tự cộng buổi không? Muốn xin miễn giảm lao động cần làm gì?
+## DEMO — Đi theo lớp hoặc đi lẻ
+Hỏi: Sinh viên đi lao động theo lớp hay đi một mình? Lớp phó hoạt động làm gì?
 
-Theo thiết kế mở rộng, sinh viên nộp phiếu đề nghị miễn giảm kèm căn cứ. Khi phiếu được duyệt, hệ thống áp dụng nội dung quyết định. Ví dụ, nếu giảm mốc từ 18 xuống 12 buổi thì dùng mốc 12 khi xét và giữ nguyên số buổi sinh viên thực tế đã làm.
+Sinh viên có thể tham gia theo lớp, lớp chia thành nhiều nhóm, hoặc tham gia cá nhân (đi lẻ). Đi lẻ thì sinh viên tự đăng ký trên web. Đi theo lớp thì lớp gom danh sách và cán bộ gán danh sách theo mã sinh viên. Với lớp đi theo nhóm, lớp phó hoạt động chịu trách nhiệm quản lý và kiểm tra toàn bộ các nhóm; ví dụ lớp chia 5 nhóm thì phải kiểm tra đủ cả 5 nhóm.
 
-## Mở rộng DEMO — Đủ 18 buổi và gửi hồ sơ lên khoa
-Hỏi: Đủ 18 buổi thì có thể gửi hồ sơ lên khoa chưa? Có 19 buổi hoặc còn 17,5 buổi thì sao?
+## DEMO — Chiều thứ Bảy không tổ chức lao động
+Hỏi: Thứ Bảy có lao động không? Khi nào bộ phận phụ trách thống kê buổi và làm giấy xác nhận?
 
-Theo thiết kế mở rộng của nhóm, mốc minh họa là từ 18 buổi trở lên. Có đúng 18 hoặc nhiều hơn như 19 buổi đều đạt ngưỡng để sinh viên tự gửi hồ sơ. Có 17,5 buổi thì còn thiếu 0,5 buổi. Khoa duyệt riêng sau khi sinh viên gửi. Bản web DEMO chưa có luồng gửi hồ sơ, và mốc minh họa không xác nhận quy định tốt nghiệp thực tế của trường.
+Chiều thứ Bảy hằng tuần, bộ phận phụ trách không tổ chức lao động để dành thời gian cho sinh viên đăng ký, thống kê số buổi và lập giấy xác nhận hoàn thành. Hệ thống DEMO không cho xếp đợt lao động vào khung 13 giờ đến 17 giờ thứ Bảy. Buổi sáng thứ Bảy vẫn có thể có đợt lao động.
 
-## Mở rộng DEMO — Khoa duyệt hồ sơ lao động và yêu cầu bổ sung
-Hỏi: Ai ký duyệt hồ sơ xác nhận lao động? Đủ buổi rồi có được tự động duyệt không?
+## DEMO — Các bước của một buổi lao động, phân khu vực và nghiệm thu
+Hỏi: Một buổi lao động diễn ra thế nào? Khi nào sinh viên được ra về?
 
-Theo thiết kế mở rộng, sinh viên chủ động gửi hồ sơ cho khoa quản lý. Cán bộ khoa xem từng khoản buổi và hệ thống tính lại tổng có hiệu lực lúc duyệt. Khoa có thể xác nhận hoặc yêu cầu bổ sung. Đủ buổi mới là điều kiện để gửi hồ sơ, sau đó vẫn cần khoa xác nhận.
+Bước 1: sinh viên có mặt lúc 7 giờ, đến 7 giờ 15 vào ghi danh sách để điểm danh bước đầu. Bước 2: sinh viên được phân khu vực làm việc cụ thể và nhận dụng cụ. Bước 3: với lớp đi theo nhóm, lớp phó hoạt động kiểm tra đủ các nhóm. Bước 4: sinh viên chỉ được ra về sau khi khu vực đã sạch sẽ và hoàn tất kiểm tra; nếu khu vực vẫn còn bẩn, lớp phó hoạt động phải ở lại tự làm. Trên hệ thống, quản trị viên gán khu vực cho sinh viên; khi nghiệm thu một khu vực, mọi sinh viên đã check-in của khu vực đó được check-out cùng lúc.
 
-## Mở rộng DEMO — Đối soát hồ sơ đã duyệt khi tổng buổi giảm
-Hỏi: Đã được khoa duyệt tổng 19 buổi rồi bị thu hồi còn 17 buổi thì sao? Nếu giảm từ 20 còn 18 thì còn đủ không?
+## DEMO — Công việc lao động gồm những gì
+Hỏi: Đi lao động thì làm những việc gì? Có phải khiêng bàn ghế không?
 
-Theo thiết kế mở rộng, tổng giảm từ 19 xuống 17 là dưới mốc DEMO 18 buổi. Hồ sơ đã duyệt chuyển sang trạng thái **Cần đối soát** để cán bộ kiểm tra. Hệ thống lưu quyết định duyệt ban đầu và phiếu điều chỉnh. Nếu tổng giảm từ 20 xuống 18 thì hồ sơ vẫn đủ mốc, hệ thống lưu tổng mới và lý do.
+Phạm vi công việc gồm vệ sinh khuôn viên và phòng ban (quét dọn sân, nhổ cỏ, quét dọn phòng học, phòng ban, hỗ trợ dọn dẹp khi các khoa chuyển địa điểm) và phục vụ sự kiện của trường, bao gồm khiêng bàn ghế. Một số việc nặng như khiêng bàn ghế có thể ưu tiên chọn sinh viên nam thực hiện; cán bộ phân công tại nơi tập trung. Mỗi đợt trên hệ thống ghi rõ loại công việc.
 
-## Mở rộng DEMO — Vai trò và phân quyền
-Hỏi: Hệ thống mở rộng có những vai trò nào? Một người có thể đồng thời tổ chức, điểm danh và công nhận không?
+## DEMO — Trời mưa có được tính buổi lao động không
+Hỏi: Hôm đi lao động trời mưa thì có được tính buổi không? Mưa lớn phải về thì sao?
 
-Theo thiết kế mở rộng có 7 vai trò: sinh viên, cán bộ tổ chức, người điểm danh, người công nhận kết quả, cán bộ khoa, đầu mối của trường và quản trị kỹ thuật. Một tài khoản cán bộ có thể kiêm các vai trò được cấp theo đúng phạm vi và thời gian hiệu lực. Bản web DEMO hiện tại có hai vai trò Sinh viên và Quản trị viên.
+Mưa nhỏ: sinh viên thực hiện một số công việc nhẹ, sau đó được ghi nhận buổi lao động và cho nghỉ. Mưa lớn: nếu sinh viên đã có mặt tại nơi tập trung nhưng không thể làm việc, người phụ trách vẫn chấm hoàn thành buổi lao động đó và cho sinh viên ra về. Trên hệ thống, quản trị viên ghi nhận mưa một lần cho mỗi đợt; sinh viên đã có mặt được công nhận đủ mức buổi của đợt, đợt kết thúc sớm nếu chưa hết giờ, còn sinh viên chưa đến được xử lý như vắng.
+
+## DEMO — Giảm lao động vì lý do sức khỏe
+Hỏi: Sinh viên bị đau chân, hen suyễn hoặc dễ ngất có được giảm số buổi lao động không? Cần làm gì?
+
+Trường hợp được xem xét giảm gồm sinh viên gặp khó khăn trong việc đi lại do vấn đề ở chân và sinh viên mắc bệnh hen suyễn, dễ bị ngất xỉu. Sinh viên phải nộp giấy tờ minh chứng cho bộ phận phụ trách để xác nhận tình trạng và xem xét giảm lao động. Khi được duyệt, quản trị viên ghi số buổi phải đạt sau giảm và căn cứ minh chứng; hệ thống không lưu chẩn đoán. Tiến độ dùng mốc đã giảm và số buổi thực tế đã làm được giữ nguyên. Mức giảm cụ thể theo quyết định của bộ phận phụ trách và văn bản chính thức của trường.
+
+## DEMO — Đủ buổi và nhận giấy xác nhận hoàn thành
+Hỏi: Đủ 18 buổi rồi thì làm gì? Khi nào nhận được giấy xác nhận? Nộp giấy ở đâu?
+
+Sau khi sinh viên hoàn thành đủ số buổi theo quy định, người phụ trách lập và cấp giấy xác nhận hoàn thành. Sinh viên có thể đến nhận giấy vào ngày hôm sau hoặc trong tuần kế tiếp, rồi mang giấy nộp lại về khoa của mình. Mức 18 buổi chỉ là ví dụ của mô tả quy trình và là mốc DEMO trên hệ thống; số buổi bắt buộc cần đối chiếu văn bản chính thức của trường. Có 18 hoặc nhiều hơn như 19 buổi đều đạt mốc DEMO; có 17,5 buổi thì còn thiếu 0,5 buổi. Trang tổng quan của sinh viên hiển thị các trạng thái: Chưa đủ buổi, Đủ buổi chờ cấp giấy, Đã cấp giấy chờ nhận và Đã nhận giấy.
+
+## DEMO — Vai trò trên hệ thống
+Hỏi: Hệ thống có những vai trò nào? Khoa có dùng hệ thống không?
+
+Hệ thống có hai vai trò: Sinh viên và Quản trị viên (cán bộ của bộ phận phụ trách lao động). Lớp phó hoạt động không có tài khoản riêng. Khoa không dùng hệ thống này mà nhận giấy xác nhận hoàn thành do sinh viên nộp.
+
+## Mở rộng DEMO — Hoạt động bên ngoài, phiếu điều chỉnh và khoa duyệt trên hệ thống
+Hỏi: Đi tình nguyện ngoài trường có được cộng buổi không? Khoa có duyệt hồ sơ lao động trên web không?
+
+Đây là đề xuất mở rộng của nhóm, chưa có trong quy trình hiện tại và chưa có trên hệ thống: quy đổi hoạt động bên ngoài thành buổi, phiếu điều chỉnh sau khi chốt đợt có người lập và người duyệt khác nhau, khoa duyệt hồ sơ trên hệ thống và phân quyền theo phạm vi. Hiện tại, buổi chỉ được cộng từ kết quả đợt lao động do bộ phận phụ trách công nhận, và khoa nhận giấy xác nhận bản cứng.

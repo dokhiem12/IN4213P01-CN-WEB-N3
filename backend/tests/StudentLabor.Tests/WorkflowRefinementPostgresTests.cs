@@ -94,6 +94,30 @@ public sealed class WorkflowRefinementPostgresTests(PostgresTestDatabase databas
         Assert.Equal(1, marked.MarkedCount);
     }
 
+    [Fact]
+    public async Task RestoredStudentKeepsRemovalHistoryAndCanRejoinAfterSelfCancellation()
+    {
+        var student = await database.CreateStudent();
+        var activity = await database.CreateActivity();
+        var original = await Register(student.UserId, activity.Id);
+        await database.Use<RegistrationService, RegistrationDto>(service => service.RemoveAsync(
+            database.AdminId, activity.Id, original.Id, new("Nhầm danh sách DEMO"), default));
+
+        var restored = await database.Use<RegistrationService, RegistrationDto>(service =>
+            service.RestoreAsync(database.AdminId, activity.Id, original.Id, default));
+        var history = (await database.Use<RegistrationService, StudentLabor.Application.Page<HistoryItem>>(service =>
+            service.MyHistoryAsync(student.UserId, null, 1, null, null, default))).Items;
+        Assert.Equal(2, history.Count);
+        Assert.Equal("Nhầm danh sách DEMO", history.Single(x => x.Id == original.Id).RemovalReason);
+        Assert.True(history.Single(x => x.Id == restored.Id).IsAssigned);
+
+        await database.Use<RegistrationService, RegistrationDto>(service =>
+            service.CancelAsync(student.UserId, activity.Id, restored.Id, default));
+        var rejoined = await Register(student.UserId, activity.Id);
+        Assert.Equal(RegistrationStatus.Registered, rejoined.Status);
+        Assert.Equal(3, await database.Registrations(activity.Id));
+    }
+
     private Task<RegistrationDto> Register(Guid userId, Guid activityId) =>
         database.Use<RegistrationService, RegistrationDto>(service => service.RegisterAsync(userId, activityId, default));
 

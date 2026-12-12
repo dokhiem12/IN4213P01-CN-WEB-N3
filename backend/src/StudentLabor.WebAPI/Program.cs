@@ -63,6 +63,8 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = 429;
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(_ =>
         RateLimitPartition.GetFixedWindowLimiter("global", _ => new() { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("signup", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("chat", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirstValue("sub") ?? "anonymous",
@@ -133,7 +135,7 @@ if (args.Contains("--ingest"))
     using var scope = app.Services.CreateScope();
     var path = builder.Configuration["KnowledgeFile"] ?? throw new InvalidOperationException("Configure KnowledgeFile.");
     var count = await scope.ServiceProvider.GetRequiredService<KnowledgeService>().IngestAsync(
-        new("demo-process", "Quy trình lao động DEMO", "1.5", true, await File.ReadAllTextAsync(path)), CancellationToken.None);
+        new("demo-process", "Quy trình lao động DEMO", "1.7", true, await File.ReadAllTextAsync(path)), CancellationToken.None);
     app.Logger.LogInformation("Indexed {Count} chunks", count);
     return;
 }

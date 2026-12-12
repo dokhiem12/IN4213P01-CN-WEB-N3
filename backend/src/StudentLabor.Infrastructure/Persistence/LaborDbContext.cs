@@ -6,11 +6,16 @@ namespace StudentLabor.Infrastructure.Persistence;
 public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> options) : DbContext(options)
 {
     public DbSet<UserAccount> Users => Set<UserAccount>();
+    public DbSet<StudentSignup> Signups => Set<StudentSignup>();
     public DbSet<Student> Students => Set<Student>();
     public DbSet<LaborActivity> Activities => Set<LaborActivity>();
     public DbSet<LaborRegistration> Registrations => Set<LaborRegistration>();
     public DbSet<Attendance> Attendances => Set<Attendance>();
     public DbSet<LaborResult> Results => Set<LaborResult>();
+    public DbSet<SessionCreditEntry> SessionCredits => Set<SessionCreditEntry>();
+    public DbSet<LaborReduction> Reductions => Set<LaborReduction>();
+    public DbSet<CompletionCertificate> Certificates => Set<CompletionCertificate>();
+    public DbSet<LaborReductionDecision> ReductionDecisions => Set<LaborReductionDecision>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -21,6 +26,15 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         users.Property(x => x.Role).HasConversion<string>().HasMaxLength(12);
         users.Property(x => x.Username).HasMaxLength(100);
         users.HasIndex(x => x.Username).IsUnique().HasDatabaseName("ux_users_username");
+
+        var signups = model.Entity<StudentSignup>();
+        signups.ToTable("student_signups");
+        signups.Property(x => x.StudentCode).HasMaxLength(40);
+        signups.Property(x => x.Email).HasMaxLength(254);
+        signups.Property(x => x.FullName).HasMaxLength(150);
+        signups.Property(x => x.ClassName).HasMaxLength(100);
+        signups.Property(x => x.Faculty).HasMaxLength(120);
+        signups.HasIndex(x => x.StudentCode).IsUnique().HasDatabaseName("ux_signups_code");
 
         var students = model.Entity<Student>();
         students.ToTable("students");
@@ -52,6 +66,12 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
                     "CancelledAt" IS NOT NULL AND "CancelledBy" IS NOT NULL AND "CancellationReason" IS NOT NULL
                 ELSE "CancelledAt" IS NULL AND "CancelledBy" IS NULL AND "CancellationReason" IS NULL END
                 """);
+            table.HasCheckConstraint("ck_activities_work_category", """ "WorkCategory" IN ('CampusCleaning','EventSupport') """);
+            table.HasCheckConstraint("ck_activities_weather", """
+                ("Weather" IS NULL OR "Weather" IN ('LightRain','HeavyRain'))
+                AND ("Weather" IS NOT NULL OR ("WeatherNote" IS NULL AND "EndedEarlyAt" IS NULL))
+                AND ("EndedEarlyAt" IS NULL OR ("EndedEarlyAt" >= "StartAt" AND "EndedEarlyAt" < "EndAt"))
+                """);
         });
         activities.Property(x => x.Title).HasMaxLength(200);
         activities.Property(x => x.Description).HasMaxLength(4000);
@@ -63,6 +83,10 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         activities.Property(x => x.EnrollmentMode).HasConversion<string>().HasMaxLength(16)
             .HasDefaultValue(EnrollmentMode.SelfRegistration);
         activities.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
+        activities.Property(x => x.WorkCategory).HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(WorkCategory.CampusCleaning);
+        activities.Property(x => x.Weather).HasConversion<string>().HasMaxLength(12);
+        activities.Property(x => x.WeatherNote).HasMaxLength(500);
         activities.Property(x => x.CreditHours).HasPrecision(9, 2);
         activities.HasIndex(x => new { x.Status, x.StartAt });
         activities.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.Restrict);
@@ -79,8 +103,14 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
                 ("RemovedBy" IS NULL) = ("RemovalReason" IS NULL)
                 AND ("RemovedBy" IS NULL OR "Status" = 'Cancelled')
                 """);
+            table.HasCheckConstraint("ck_registrations_area_leader", """ NOT "IsAreaLeader" OR "WorkArea" IS NOT NULL """);
         });
         registrations.Property(x => x.RemovalReason).HasMaxLength(1000);
+        registrations.Property(x => x.WorkArea).HasMaxLength(100);
+        registrations.HasIndex(x => new { x.ActivityId, x.WorkArea });
+        registrations.Property(x => x.IsAreaLeader).HasDefaultValue(false);
+        registrations.HasIndex(x => new { x.ActivityId, x.WorkArea }, "ux_registrations_area_leader").IsUnique()
+            .HasFilter(""" "IsAreaLeader" AND "Status" <> 'Cancelled' """);
         registrations.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
         registrations.HasIndex(x => new { x.ActivityId, x.StudentId }).IsUnique()
             .HasFilter(""" "Status" <> 'Cancelled' """).HasDatabaseName("ux_registrations_activity_student");
@@ -120,8 +150,73 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         results.Property(x => x.RecognizedHours).HasPrecision(9, 2);
         results.Property(x => x.RecognizedSessions).HasPrecision(12, 2);
         results.Property(x => x.RecognitionReason).HasMaxLength(1000);
+        results.Property(x => x.ByWeather).HasDefaultValue(false);
         results.HasOne<LaborRegistration>().WithOne().HasForeignKey<LaborResult>(x => x.RegistrationId).OnDelete(DeleteBehavior.Restrict);
         results.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.ConfirmedBy).OnDelete(DeleteBehavior.Restrict);
+
+        var credits = model.Entity<SessionCreditEntry>();
+        credits.ToTable("session_credit_entries", table =>
+        {
+            table.HasCheckConstraint("ck_session_credit_source", """ "SourceKind" IN ('ActivityResult') """);
+            table.HasCheckConstraint("ck_session_credit_activity_result",
+                """ "SourceKind" <> 'ActivityResult' OR "Sessions" >= 0 """);
+        });
+        credits.Property(x => x.SourceKind).HasConversion<string>().HasMaxLength(24);
+        credits.Property(x => x.Sessions).HasPrecision(12, 2);
+        credits.HasIndex(x => new { x.SourceKind, x.SourceId }).IsUnique().HasDatabaseName("ux_session_credit_source");
+        credits.HasIndex(x => x.StudentId);
+        credits.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        credits.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.RecordedBy).OnDelete(DeleteBehavior.Restrict);
+
+        var reductions = model.Entity<LaborReduction>();
+        reductions.ToTable("labor_reductions", table =>
+            table.HasCheckConstraint("ck_labor_reductions_required", """ "RequiredSessions" > 0 """));
+        reductions.HasKey(x => x.StudentId);
+        reductions.Property(x => x.EvidenceReference).HasMaxLength(300);
+        reductions.HasOne<Student>().WithOne().HasForeignKey<LaborReduction>(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        reductions.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.DecidedBy).OnDelete(DeleteBehavior.Restrict);
+
+        var certificates = model.Entity<CompletionCertificate>();
+        certificates.ToTable("completion_certificates", table =>
+        {
+            table.HasCheckConstraint("ck_certificates_collected", """
+                ("CollectedAt" IS NULL) = ("CollectedBy" IS NULL)
+                AND ("CollectedAt" IS NULL OR "CollectedAt" >= "PickupFrom")
+                """);
+            table.HasCheckConstraint("ck_certificates_revoked", """
+                ("RevokedAt" IS NULL) = ("RevokedBy" IS NULL)
+                AND ("RevokedAt" IS NULL) = ("RevocationReason" IS NULL)
+                AND ("RevokedAt" IS NULL OR "CollectedAt" IS NULL)
+                """);
+            table.HasCheckConstraint("ck_certificates_sessions",
+                """ "RequiredSessions" > 0 AND "TotalSessions" >= "RequiredSessions" AND "PickupFrom" > "IssuedAt" """);
+        });
+        certificates.Property(x => x.Number).HasMaxLength(80);
+        certificates.Property(x => x.TotalSessions).HasPrecision(12, 2);
+        certificates.Property(x => x.RevocationReason).HasMaxLength(500);
+        // One active certificate per student; revoked rows stay for audit.
+        certificates.HasIndex(x => x.StudentId).IsUnique().HasFilter(""" "RevokedAt" IS NULL """)
+            .HasDatabaseName("ux_certificates_student");
+        certificates.HasIndex(x => x.Number).IsUnique().HasDatabaseName("ux_certificates_number");
+        certificates.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        certificates.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.IssuedBy).OnDelete(DeleteBehavior.Restrict);
+        certificates.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CollectedBy).OnDelete(DeleteBehavior.Restrict);
+        certificates.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.RevokedBy).OnDelete(DeleteBehavior.Restrict);
+
+        var decisions = model.Entity<LaborReductionDecision>();
+        decisions.ToTable("labor_reduction_decisions", table =>
+        {
+            table.HasCheckConstraint("ck_reduction_decisions_action", """ "Action" IN ('Set','Removed') """);
+            table.HasCheckConstraint("ck_reduction_decisions_values", """
+                CASE WHEN "Action" = 'Set' THEN "RequiredSessions" > 0 AND "EvidenceReference" IS NOT NULL
+                ELSE "RequiredSessions" IS NULL AND "EvidenceReference" IS NULL END
+                """);
+        });
+        decisions.Property(x => x.Action).HasConversion<string>().HasMaxLength(12);
+        decisions.Property(x => x.EvidenceReference).HasMaxLength(300);
+        decisions.HasIndex(x => new { x.StudentId, x.DecidedAt });
+        decisions.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        decisions.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.DecidedBy).OnDelete(DeleteBehavior.Restrict);
 
         ConfigureAi(model);
     }

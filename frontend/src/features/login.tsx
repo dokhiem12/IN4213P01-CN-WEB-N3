@@ -1,82 +1,124 @@
 "use client";
 
-import Image from "next/image";
-import { useState, type FormEvent } from "react";
-import { ArrowRight, Eye, EyeOff, GraduationCap, Lock, User } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowRight, CircleHelp, Eye, EyeOff, Lock, User, X } from "lucide-react";
+import { CampusSkyline } from "@/components/campus-skyline";
 import { Button } from "@/components/ui/button";
-import { api, type Session } from "@/lib/api";
+import { apiRequest, ApiError, type Session } from "@/lib/api";
+import { SignupForm } from "./signup";
+import { useSession } from "./auth-context";
 
-export function Login({ onLogin }: { onLogin: (session: Session) => void }) {
+export function Login() {
+  const router = useRouter();
+  const { setSession } = useSession();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const request = useRef<AbortController | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [signup, setSignup] = useState(false);
+  const [username, setUsername] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
+    return () => {
+      request.current?.abort();
+      modal.close();
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    modal.scrollTop = 0;
+    modal.querySelector("input")?.focus({ preventScroll: true });
+  }, [signup]);
+
+  function dismiss() {
+    request.current?.abort();
+    if (window.history.state?.campusLogin) router.back();
+    else router.replace("/", { scroll: false });
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
+    const controller = new AbortController();
+    request.current = controller;
     setBusy(true);
     setError("");
     const form = new FormData(event.currentTarget);
     try {
-      onLogin(await api<Session>("auth/login", null, "POST", Object.fromEntries(form)));
+      const response = await apiRequest("auth/login", null, "POST", Object.fromEntries(form), controller.signal);
+      const session: Session = await response.json();
+      if (controller.signal.aborted) return;
+      const next = new URLSearchParams(window.location.search).get("next");
+      const destination = session.account.role === "Student" && next && ["activities", "registrations", "profile"].includes(next)
+        ? next : "dashboard";
+      setSession(session);
+      router.replace("/" + session.account.role.toLowerCase() + "/" + destination);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Không thể đăng nhập. Vui lòng thử lại.");
+      if (!controller.signal.aborted) {
+        setError(failure instanceof ApiError ? failure.message : "Không thể kết nối. Vui lòng thử lại.");
+      }
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) setBusy(false);
     }
   }
 
   return (
-    <div className="login-shell">
-      <div className="login-grid">
-        <section className="login-showcase" aria-labelledby="login-intro">
-          <div className="login-identity">
-            <span className="brand-mark" aria-hidden="true"><GraduationCap size={20} /></span>
-            <span>Lao động sinh viên</span>
+    <dialog ref={dialog} className={signup ? "login-dialog signup-dialog" : "login-dialog"} aria-labelledby="login-title"
+      onCancel={event => { event.preventDefault(); dismiss(); }}
+      onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
+      <div className="login-card">
+        <div className="login-landscape"><CampusSkyline /></div>
+        <button type="button" className="login-close" aria-label="Đóng hộp thoại" onClick={dismiss}>
+          <X size={19} />
+        </button>
+        {signup ? <SignupForm onBack={code => { setUsername(code ?? ""); setSignup(false); }} /> : (
+        <form onSubmit={submit} aria-busy={busy}>
+          <div className="login-head">
+            <h2 id="login-title">Đăng nhập</h2>
+            <p>Chào mừng bạn trở lại cổng lao động sinh viên.</p>
           </div>
-          <div className="login-showcase-copy">
-            <h2 id="login-intro">Đăng ký lao động.<br />Theo dõi đóng góp.</h2>
-            <p>Tìm đợt phù hợp, xem lịch tham gia và theo dõi số buổi được công nhận.</p>
+          <div className="field">
+            <label htmlFor="login-username">Tên đăng nhập</label>
+            <div className="input-icon">
+              <User size={18} aria-hidden="true" />
+              <input id="login-username" name="username" defaultValue={username} placeholder="Nhập tên đăng nhập" required autoComplete="username" maxLength={100} />
+            </div>
           </div>
-          <figure className="login-photo">
-            <Image src="/campus-volunteers.webp" alt="" width={1536} height={1024} sizes="(max-width: 760px) 100vw, 54vw" preload />
-          </figure>
-        </section>
-
-        <main className="login-card-col">
-          <form className="login-card" onSubmit={submit} aria-busy={busy}>
-            <div className="login-head">
-              <h1>Đăng nhập</h1>
-              <p>Dùng tài khoản được cấp cho sinh viên hoặc quản trị viên.</p>
+          <div className="field">
+            <label htmlFor="login-password">Mật khẩu</label>
+            <div className="input-icon has-action">
+              <Lock size={18} aria-hidden="true" />
+              <input id="login-password" name="password" placeholder="Nhập mật khẩu" type={showPassword ? "text" : "password"}
+                required autoComplete="current-password" maxLength={256} />
+              <button type="button" className="pwd-toggle"
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                onClick={() => setShowPassword(value => !value)}>
+                {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+              </button>
             </div>
-            <div className="field">
-              <label htmlFor="login-username">Tên đăng nhập</label>
-              <div className="input-icon">
-                <User size={17} aria-hidden="true" />
-                <input id="login-username" name="username" required autoComplete="username" maxLength={100} />
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor="login-password">Mật khẩu</label>
-              <div className="input-icon has-action">
-                <Lock size={17} aria-hidden="true" />
-                <input id="login-password" name="password" type={showPassword ? "text" : "password"}
-                  required autoComplete="current-password" maxLength={256} />
-                <button type="button" className="pwd-toggle"
-                  aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                  onClick={() => setShowPassword(value => !value)}>
-                  {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
-                </button>
-              </div>
-            </div>
-            {error && <p className="error" role="alert">{error}</p>}
-            <Button disabled={busy}>
-              {busy ? "Đang đăng nhập…" : "Đăng nhập"}
-              {!busy && <ArrowRight size={17} aria-hidden="true" />}
-            </Button>
-            <p className="login-card-foot">Hệ thống DEMO · Môn Công nghệ Web</p>
-          </form>
-        </main>
+          </div>
+          {error && <p className="error" role="alert">{error}</p>}
+          <Button disabled={busy}>
+            {busy ? "Đang đăng nhập…" : "Đăng nhập"}
+            {!busy && <ArrowRight size={18} aria-hidden="true" />}
+          </Button>
+          <p className="auth-switch">Chưa có tài khoản? <button type="button" disabled={busy} onClick={() => {
+            setError("");
+            setShowPassword(false);
+            setSignup(true);
+          }}>Đăng ký ngay</button></p>
+        </form>
+        )}
+        <footer className="login-card-foot">
+          <Link href="/#hoi-dap" replace onNavigate={() => request.current?.abort()}><CircleHelp size={16}/> Hỗ trợ</Link>
+        </footer>
       </div>
-    </div>
+    </dialog>
   );
 }

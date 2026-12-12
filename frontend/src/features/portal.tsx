@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
   Briefcase,
+  BookOpen,
   CalendarDays,
   CheckCircle2,
   ChevronRight,
@@ -26,18 +27,27 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
+import { CampusFooter } from "@/components/campus-footer";
+import { DashboardArt } from "@/components/dashboard-art";
+import { CampusBrand } from "@/components/campus-brand";
+import { ProgressRing, progressPercent } from "@/components/progress-ring";
+import { ServiceArt } from "@/components/service-art";
 import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useSession } from "@/features/auth-context";
-import { Login } from "@/features/login";
+import { SignupReview } from "@/features/signup-review";
+import { Home } from "@/features/home";
 import { Recommendations } from "@/features/recommendations";
 import { AiUsagePanel } from "@/features/ai-usage";
 import { ParticipationActions, type ParticipationAction } from "@/features/participation-actions";
 import { RosterAssignment } from "@/features/roster-assignment";
 import { ActivityCancellation } from "@/features/activity-cancellation";
+import { CertificatePrintView, CertificatesPanel, StudentCompletionCard, StudentCompletionPanel } from "@/features/completion";
+import { WeatherAction, WeatherUndo, WorkAreaPanel } from "@/features/field-operations";
 import { streamChat } from "@/lib/chat-stream";
+import { useData } from "@/lib/use-data";
 import {
   activityPhases,
   api,
@@ -47,6 +57,8 @@ import {
   laborCreditLabel,
   labels,
   time,
+  weatherConditions,
+  workCategories,
   type Session,
   type Page,
   type Activity,
@@ -62,6 +74,7 @@ const navIcons: Record<string, LucideIcon> = {
   students: GraduationCap,
   activities: Briefcase,
   "ai-usage": UsageIcon,
+  certificates: FileText,
   registrations: ClipboardList,
   recommendations: Sparkles,
   profile: UserRound,
@@ -79,15 +92,7 @@ export function Portal() {
     window.addEventListener("session-expired", clear);
     return () => window.removeEventListener("session-expired", clear);
   }, [router, setSession]);
-  if (!session)
-    return (
-      <Login
-        onLogin={(value) => {
-          setSession(value);
-          router.replace("/" + value.account.role.toLowerCase() + "/dashboard");
-        }}
-      />
-    );
+  if (!session) return <Home loginOpen />;
   const role = session.account.role.toLowerCase();
   const links =
     role === "admin"
@@ -95,6 +100,7 @@ export function Portal() {
         ["dashboard", "Tổng quan"],
         ["students", "Sinh viên"],
         ["activities", "Đợt lao động"],
+        ["certificates", "Giấy xác nhận"],
         ["ai-usage", "Thống kê AI"],
       ]
       : [
@@ -108,14 +114,10 @@ export function Portal() {
   const valid = path.startsWith("/" + role + "/");
   const isChat = role === "student" && path === "/student/chat";
   return (
-    <div className={isChat ? "shell shell--chat" : "shell"}>
+    <div id="trang-chu" data-role={role} className={isChat ? "shell shell--chat" : "shell"}>
       <aside className="portal-sidebar">
-        <Link className="brand" href={"/" + role + "/dashboard"}>
-          <span className="brand-mark" aria-hidden="true">
-            <GraduationCap size={19} />
-          </span>
-          <span>Lao động sinh viên</span>
-        </Link>
+        <CampusBrand />
+        <div className="nav-section">{role === "admin" ? "Quản lý" : "Không gian sinh viên"}</div>
         <nav aria-label="Điều hướng chính" className={role === "admin" ? "portal-nav-admin" : undefined}>
           {links.map(([url, label]) => {
             const Icon = navIcons[url] ?? LayoutDashboard;
@@ -128,25 +130,27 @@ export function Portal() {
                 key={url}
                 href={href}
               >
-                <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
                 {label}
               </Link>
             );
           })}
         </nav>
-        <p className="side-note"><small>Hệ thống DEMO</small></p>
+        <p className="side-note"><Link href="/#hoi-dap"><BookOpen size={17}/> Hướng dẫn & hỏi đáp</Link><small>Hệ thống DEMO</small></p>
       </aside>
       <div className="workspace-col">
         <header className="topbar">
-          <span className="role-chip">
-            {role === "admin" ? "Quản trị viên" : "Sinh viên"}
-          </span>
-          <div className="topbar-right">
+          <span className="portal-date"><CalendarDays size={17} />
+              {new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date())}
+            </span>
+            <div className="topbar-right">
             <span className="user">
               <span className="avatar" aria-hidden="true">
                 {session.account.username.slice(0, 1).toUpperCase()}
               </span>
-              <span>{session.account.username}</span>
+              <span>{session.account.username}
+                  <small>{role === "admin" ? "Quản trị viên" : "Sinh viên"}</small>
+                </span>
             </span>
             <Button
               variant="outline"
@@ -165,13 +169,14 @@ export function Portal() {
             </Button>
           </div>
         </header>
-        <main className={isChat ? "chat-workspace" : undefined}>
+        <main key={path} className={isChat ? "chat-workspace" : undefined}>
           {valid ? (
-            <Workspace key={path} path={path} session={session} />
+            <Workspace path={path} session={session} />
           ) : (
             <p>Chọn một mục trong thanh điều hướng để tiếp tục.</p>
           )}
         </main>
+        {!isChat && <CampusFooter />}
       </div>
     </div>
   );
@@ -182,12 +187,15 @@ function Workspace({ path, session }: { path: string; session: Session }) {
   const section = parts[1];
   const id = parts[2];
   if (section === "ai-usage" && admin) return <AiUsagePanel key={session.account.id} session={session} />;
+  if (section === "certificates" && admin)
+    return id ? <CertificatePrintView session={session} id={id} /> : <CertificatesPanel session={session} />;
   if (section === "recommendations" && !admin) return <Recommendations key={session.account.id} session={session} />;
   if (section === "chat") return <ChatPanel session={session} />;
   if (section === "dashboard") return <Dashboard session={session} />;
   if (section === "profile") return <Profile session={session} />;
   if (section === "registrations" || parts[3] === "registrations")
     return <Registrations session={session} activityId={id} />;
+  if (admin && section === "students" && id === "signups") return <SignupReview session={session} />;
   if (section === "students")
     return id ? (
       <Editor session={session} kind="students" id={id} />
@@ -203,32 +211,6 @@ function Workspace({ path, session }: { path: string; session: Session }) {
       <Activities session={session} admin={admin} />
     );
   return <p>Chọn một mục trong thanh điều hướng.</p>;
-}
-function useData<T>(path: string | null, session: Session) {
-  const key = session.account.id + "/" + path;
-  const [response, setResponse] = useState<{ key: string; data: T | null; error: string } | null>(null);
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    if (!path) return;
-    let active = true;
-    api<T>(path, session)
-      .then((value) => {
-        if (active) {
-          setResponse({ key, data: value, error: "" });
-        }
-      })
-      .catch((error) => {
-        if (active) setResponse({ key, data: null, error: error.message });
-      });
-    return () => {
-      active = false;
-    };
-  }, [path, key, session, revision]);
-  return {
-    data: response?.key === key ? response.data : null,
-    error: response?.key === key ? response.error : "",
-    reload: () => setRevision((x) => x + 1),
-  };
 }
 function Feedback({ error, loading }: { error: string; loading: boolean }) {
   return error ? (
@@ -270,12 +252,22 @@ function Pagination({
     </div>
   );
 }
-// Extra lifecycle hint shown next to the stored status only when it adds information.
-function PhaseChip({ activity }: { activity: Activity }) {
+// The server can report an active or ended phase before the organizer closes registration.
+function stage(activity: Activity) {
   const phase = activity.phase;
-  if (phase !== "RosterLocked" && phase !== "InProgress" && phase !== "AwaitingResults") return null;
-  return <span className="badge phase-chip">{activityPhases[phase]}</span>;
+  if (phase === "InProgress" || phase === "AwaitingResults" || phase === "RosterLocked") {
+    return { title: activityPhases[phase], tone: phase === "InProgress" ? "registered" : "closed" };
+  }
+  return { title: labels[activity.status], tone: activity.status.toLowerCase() };
 }
+
+function ActivityBadge({ activity, availability = false }: { activity: Activity; availability?: boolean }) {
+  const { title, tone } = stage(activity);
+  const block = availability && activity.status === "Open" && (!activity.phase || activity.phase === "Open")
+    ? activity.registrationBlockCode : null;
+  return <span className={"badge status-" + (block ? "closed" : tone)}>{block ? labels[block] : title}</span>;
+}
+
 function ActivityCard({
   activity,
   base,
@@ -285,17 +277,10 @@ function ActivityCard({
   base: string;
   showAvailability: boolean;
 }) {
-  const block = showAvailability && activity.status === "Open" ? activity.registrationBlockCode : null;
-  const status = block ? labels[block] : labels[activity.status];
   return (
     <article className="card activity-card">
       <div className="activity-head">
-        <span className="badge-group">
-          <span className={"badge status-" + (block ? "closed" : activity.status.toLowerCase())}>
-            {status}
-          </span>
-          <PhaseChip activity={activity} />
-        </span>
+        <ActivityBadge activity={activity} availability={showAvailability} />
         <span className="hours-chip">{laborCreditLabel(activity.creditSessions)}</span>
       </div>
       <h2>
@@ -475,15 +460,21 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
       {data && (
         <>
           <PageHeading title={data.title} icon={Briefcase} actions={
-            <span className="badge-group">
-              <span className={"badge status-" + data.status.toLowerCase()}>{labels[data.status]}</span>
-              <PhaseChip activity={data} />
-            </span>
+            <ActivityBadge activity={data} />
           } />
           {data.cancellationReason && (
             <div className="note-box" role="status">
               <strong>Đợt đã hủy{data.cancelledAt ? " lúc " + time(data.cancelledAt) : ""}</strong>
               <p>{data.cancellationReason}</p>
+            </div>
+          )}
+          {data.weather && (
+            <div className="note-box" role="status">
+              <strong>
+                {weatherConditions[data.weather]}
+                {data.endedEarlyAt ? ": kết thúc sớm lúc " + time(data.endedEarlyAt) : ""}
+              </strong>
+              <p>Sinh viên có mặt được ghi nhận buổi lao động theo quy định xử lý khi mưa.{data.weatherNote ? " " + data.weatherNote : ""}</p>
             </div>
           )}
           <div className="activity-detail-layout">
@@ -497,6 +488,12 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
                 </>
               )}
               <div className="detail-grid">
+                {data.workCategory && (
+                  <div className="detail-item">
+                    <span><Briefcase size={16} aria-hidden="true" /> Loại công việc</span>
+                    <strong>{workCategories[data.workCategory]}</strong>
+                  </div>
+                )}
                 <div className="detail-item">
                   <span><MapPin size={16} aria-hidden="true" /> Địa điểm</span>
                   <strong>{data.location}</strong>
@@ -573,7 +570,7 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
                         Đóng đăng ký
                       </Button>
                     )}
-                    {data.status === "Closed" && (
+                    {(data.status === "Closed" || data.phase === "AwaitingResults") && data.status !== "Completed" && (
                       <Button variant="outline" disabled={busy} onClick={() => action("complete")}>
                         Hoàn tất đợt
                       </Button>
@@ -636,10 +633,7 @@ function Dashboard({ session }: { session: Session }) {
   const adminData = adminResponse.data;
   const studentData = studentResponse.data;
   const { data, error } = admin ? adminResponse : studentResponse;
-  const completionRate =
-    data && data.registrationCount > 0
-      ? Math.round((data.completedCount / data.registrationCount) * 100)
-      : 0;
+  const completionRate = data ? progressPercent(data.completedCount, data.registrationCount) : 0;
   const metrics: [string, number | undefined, LucideIcon, string][] = admin
     ? [
       ["Sinh viên", adminData?.studentCount, Users, "Hồ sơ đang quản lý"],
@@ -657,66 +651,65 @@ function Dashboard({ session }: { session: Session }) {
     : [
       ["Buổi đã công nhận", studentData?.totalRecognizedSessions, Clock, "Tổng số buổi hợp lệ"],
       ["Đợt đã đăng ký", data?.registrationCount, FileText, "Tổng số đợt tham gia"],
-      ["Đã hoàn thành", data?.completedCount, CheckCircle2, "Đã xác nhận kết quả"],
+      ["Đã hoàn thành", data?.completedCount, CheckCircle2, data?.registrationCount ? completionRate + "% số đợt đã đăng ký" : "Đã xác nhận kết quả"],
       ["Sắp tham gia", studentData?.upcomingCount, CalendarDays, "Lịch trong thời gian tới"],
     ];
-  const recentStatuses = adminData ? ["Open", "Draft", "Closed", "Completed", "Cancelled"].map((s) => ({
-    code: s,
-    label: labels[s],
-    count: adminData.recentActivities.filter((a) => a.status === s).length,
-  })) : [];
+  const recentStages = adminData?.recentActivities.map(stage) ?? [];
+  const recentStatuses = Array.from(new Set(recentStages.map(item => item.title)), label => ({
+    label,
+    count: recentStages.filter(item => item.title === label).length,
+  }));
   return (
     <>
-      {admin ? (
-        <PageHeading
-          className="dashboard-heading-admin"
-          title="Tổng quan"
-          icon={LayoutDashboard}
-          description="Quản lý các đợt lao động và theo dõi kết quả."
-          actions={
+      <div className={"dashboard-cover " + (admin ? "dashboard-heading-admin" : "dashboard-heading-student")}>
+        <DashboardArt admin={admin} />
+        <h1>Tổng quan</h1>
+        <p>{admin ? "Quản lý các đợt lao động và theo dõi kết quả." : "Theo dõi lịch tham gia và số buổi bạn đã tích lũy."}</p>
+        <div className="row">
+          {admin ? (
             <>
-              <Link className="btn" href="/admin/students/new">
-                <UserPlus size={15} strokeWidth={1.75} aria-hidden="true" />
-                Thêm sinh viên
-              </Link>
               <Link className="btn primary" href="/admin/activities/new">
-                <Plus size={15} strokeWidth={2} aria-hidden="true" />
-                Tạo đợt
+                <Plus size={17} aria-hidden="true" /> Tạo đợt
+              </Link>
+              <Link className="btn" href="/admin/students/new">
+                <UserPlus size={16} aria-hidden="true" /> Thêm sinh viên
               </Link>
             </>
-          }
-        />
-      ) : (
-        <div className="top dashboard-heading-student">
-          <div>
-            <h1>Tổng quan</h1>
-            <p>Theo dõi lịch tham gia và số buổi đã được công nhận.</p>
-          </div>
-          <div className="row">
-            <Link className="btn" href="/student/chat">
-              <MessageSquare size={15} strokeWidth={1.75} aria-hidden="true" />
-              Hỏi Trợ lý AI
-            </Link>
-            <Link className="btn primary" href="/student/activities">
-              <Briefcase size={15} strokeWidth={1.75} aria-hidden="true" />
-              Tìm đợt lao động
-            </Link>
-          </div>
+          ) : (
+            <>
+              <Link className="btn primary" href="/student/activities">
+                <Briefcase size={16} aria-hidden="true" /> Tìm đợt lao động
+              </Link>
+              <Link className="btn" href="/student/chat">
+                <MessageSquare size={16} aria-hidden="true" /> Hỏi Trợ lý AI
+              </Link>
+            </>
+          )}
         </div>
-      )}
+      </div>
       <Feedback error={error} loading={!data} />
       {admin && !!adminData?.awaitingResultsCount && (
-        <div className="note-box" role="status">
+        <div className="dashboard-task" role="status">
+          <ClipboardList aria-hidden="true" />
           <p>
             <strong>{adminData.awaitingResultsCount} đợt đã kết thúc đang chờ xử lý kết quả.</strong>{" "}
             Hoàn tất điểm danh và công nhận để chốt đợt.{" "}
-            <Link href="/admin/activities">Xem danh sách đợt</Link>
           </p>
+          <Link href="/admin/activities">Xem danh sách đợt <ArrowRight size={16} /></Link>
+        </div>
+      )}
+      {admin && !!adminData?.awaitingCertificateCount && (
+        <div className="dashboard-task" role="status">
+          <GraduationCap aria-hidden="true" />
+          <p>
+            <strong>{adminData.awaitingCertificateCount} sinh viên đã đủ buổi, đang chờ cấp giấy xác nhận.</strong>{" "}
+          </p>
+          <Link href="/admin/certificates">Xem danh sách giấy xác nhận <ArrowRight size={16} /></Link>
         </div>
       )}
       {data && (
         <>
-          <div className="stats">
+          <div className="stats dashboard-metrics">
             {metrics.map(([label, value, Icon, note], idx) => (
               <div className={"card stat stat-tone-" + (idx + 1)} key={label}>
                 <div className="stat-head">
@@ -742,16 +735,6 @@ function Dashboard({ session }: { session: Session }) {
                 ))}
               </ul>
             </section>
-          )}
-          {studentData && (
-            <Link className="dash-banner" href="/student/recommendations">
-              <span className="dash-banner-icon"><Sparkles size={21} aria-hidden="true" /></span>
-              <span>
-                <strong>Gợi ý đợt phù hợp</strong>
-                <span className="dash-banner-description">Tìm hoạt động theo thời gian rảnh của bạn.</span>
-              </span>
-              <ArrowRight className="dash-banner-arrow" size={20} aria-hidden="true" />
-            </Link>
           )}
           {admin ? (
             <div className="dash-grid">
@@ -783,13 +766,7 @@ function Dashboard({ session }: { session: Session }) {
                                 <Link href={"/admin/activities/" + x.id}>
                                   {x.title}
                                 </Link>
-                                <span
-                                  className={
-                                    "badge status-" + x.status.toLowerCase()
-                                  }
-                                >
-                                  {labels[x.status]}
-                                </span>
+                                <ActivityBadge activity={x} />
                                 <span className="hours-chip">
                                   {laborCreditLabel(x.creditSessions)}
                                 </span>
@@ -845,19 +822,14 @@ function Dashboard({ session }: { session: Session }) {
                   <div className="panel-head">
                     <h2>Tỷ lệ hoàn thành</h2>
                   </div>
-                  <div className="progress-row">
-                    <span className="progress-pct">{completionRate}%</span>
-                    <small>
-                      {data.completedCount} / {data.registrationCount} lượt
-                    </small>
-                  </div>
-                  <div className="meter" aria-hidden="true">
-                    <span style={{ width: completionRate + "%" }} />
-                  </div>
-                  <p className="stat-sub">Trạng thái các đợt được tạo gần đây</p>
+                  <ProgressRing value={data.completedCount} total={data.registrationCount}>
+                    <strong>{data.completedCount} / {data.registrationCount}</strong>
+                    <small>lượt đăng ký đã hoàn thành</small>
+                  </ProgressRing>
+                  {recentStatuses.length > 0 && <p className="stat-sub">Giai đoạn của các đợt gần đây</p>}
                   <div className="status-breakdown">
                     {recentStatuses.map((item) => (
-                      <div className="breakdown-item" key={item.code}>
+                      <div className="breakdown-item" key={item.label}>
                         <span>{item.label}</span>
                         <strong>{item.count}</strong>
                       </div>
@@ -987,28 +959,24 @@ function Dashboard({ session }: { session: Session }) {
                       })}
                     </ul>
                   ) : (
-                    <p>Bạn chưa có lịch sắp tham gia.</p>
+                    <div className="schedule-empty">
+                      <ServiceArt kind="registrations" />
+                      <p>Bạn chưa có lịch sắp tham gia.</p>
+                      <Link href="/student/activities" className="panel-link">Xem danh sách đợt <ArrowRight size={16}/></Link>
+                    </div>
                   )}
                 </section>
+                <Link className="dash-banner" href="/student/recommendations">
+                  <span className="dash-banner-icon"><Sparkles size={21} aria-hidden="true" /></span>
+                  <span>
+                    <strong>Gợi ý đợt phù hợp</strong>
+                    <span className="dash-banner-description">Tìm hoạt động theo thời gian rảnh của bạn.</span>
+                  </span>
+                  <ArrowRight className="dash-banner-arrow" size={20} aria-hidden="true" />
+                </Link>
               </div>
               <div className="dash-side">
-                <section className="card">
-                  <div className="panel-head">
-                    <h2>Tiến độ tham gia</h2>
-                  </div>
-                  <div className="progress-row">
-                    <span className="progress-pct">{completionRate}%</span>
-                    <small>
-                      {data.completedCount} / {data.registrationCount} đợt hoàn thành
-                    </small>
-                  </div>
-                  <div className="meter" aria-hidden="true">
-                    <span style={{ width: completionRate + "%" }} />
-                  </div>
-                  <small className="stat-sub">
-                    Tổng cộng {laborCreditLabel(studentData?.totalRecognizedSessions ?? null)} đã được công nhận.
-                  </small>
-                </section>
+                <StudentCompletionCard session={session} />
                 <section className="card">
                   <div className="panel-head">
                     <h2>Truy cập nhanh</h2>
@@ -1087,10 +1055,13 @@ function Students({ session }: { session: Session }) {
       <PageHeading title="Sinh viên" icon={Users}
         description="Danh sách hồ sơ sinh viên và số buổi lao động đã công nhận."
         actions={
+          <>
+          <Link className="btn" href="/admin/students/signups"><ClipboardList size={16} /> Duyệt tài khoản</Link>
           <Link className="btn primary" href="/admin/students/new">
             <UserPlus size={15} strokeWidth={1.75} aria-hidden="true" />
             Thêm sinh viên
           </Link>
+          </>
         }
       />
       <Feedback error={error} loading={!data} />
@@ -1160,10 +1131,12 @@ function Registrations({
   const [page, setPage] = useState(1),
     [failure, setFailure] = useState(""),
     [message, setMessage] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [selected, setSelected] = useState<string[]>([]),
+    [lateOnly, setLateOnly] = useState(false);
   const base = "admin/activities/" + activityId + "/registrations";
   const { data, error, reload } = useData<Page<History>>(
-    (activityId ? base : "students/me/registrations") + "?page=" + page,
+    (activityId ? base : "students/me/registrations") + "?page=" + page + (activityId && lateOnly ? "&late=true" : ""),
     session,
   );
   const activityResponse = useData<Activity>(activityId ? "admin/activities/" + activityId : null, session);
@@ -1172,6 +1145,23 @@ function Registrations({
   const started = activity?.phase === "InProgress" || activity?.phase === "AwaitingResults";
   const ended = activity?.phase === "AwaitingResults";
   const locked = activity?.status === "Completed" || activity?.status === "Cancelled";
+  const activeCodes = new Set(data?.items.filter((item) => item.status !== "Cancelled").map((item) => item.studentCode));
+  const selectable = (item: History) => item.status === "Registered";
+  const areas = [...new Set(data?.items.filter((item) => item.workArea && item.status !== "Cancelled")
+    .map((item) => item.workArea as string))].sort();
+  const toggle = (id: string) => setSelected((current) =>
+    current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  const fieldDone = (text: string) => {
+    setFailure("");
+    setMessage(text);
+    setSelected([]);
+    reload();
+    activityResponse.reload();
+  };
+  const fieldError = (text: string) => {
+    setMessage("");
+    setFailure(text);
+  };
   const prompts: Partial<Record<ParticipationAction["path"], string>> = {
     "attendance/reset": "Hủy lượt điểm danh này? Thao tác chỉ áp dụng khi chưa công nhận kết quả.",
     remove: "Loại sinh viên khỏi đợt và trả suất? Sinh viên sẽ không thể tự đăng ký lại đợt này.",
@@ -1199,19 +1189,44 @@ function Registrations({
       setBusy(false);
     }
   }
-  async function markUnrecordedAbsent() {
-    if (!window.confirm(
-      "Ghi vắng cho mọi sinh viên chưa có check-in, check-out hoặc điểm danh? Người đã có ghi nhận được giữ nguyên.",
-    )) return;
+  // Activity-level actions on the roster; the backend re-checks every precondition.
+  async function activityAction<T>(path: string, prompt: string, describe: (result: T) => string) {
+    if (!window.confirm(prompt)) return;
     setBusy(true);
     setFailure("");
     setMessage("");
     try {
-      const result = await api<{ markedCount: number }>(
-        "admin/activities/" + activityId + "/attendance/mark-unrecorded-absent", session, "POST");
-      setMessage(result.markedCount > 0
-        ? `Đã ghi vắng ${result.markedCount} sinh viên chưa điểm danh.`
-        : "Không còn sinh viên nào chưa điểm danh.");
+      const result = await api<T>("admin/activities/" + activityId + "/" + path, session, "POST");
+      setMessage(describe(result));
+      reload();
+      activityResponse.reload();
+    } catch (error) {
+      setFailure((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const markUnrecordedAbsent = () => activityAction<{ markedCount: number }>("attendance/mark-unrecorded-absent",
+    "Ghi vắng cho mọi sinh viên chưa có check-in, check-out hoặc điểm danh? Người đã có ghi nhận được giữ nguyên.",
+    (result) => result.markedCount > 0
+      ? `Đã ghi vắng ${result.markedCount} sinh viên chưa điểm danh.`
+      : "Không còn sinh viên nào chưa điểm danh.");
+  const confirmPresent = () => activityAction<{ confirmedCount: number }>("results/confirm-present",
+    "Công nhận đủ mức buổi của đợt cho mọi sinh viên có mặt và chưa có kết quả? Trường hợp một phần hoặc 0 buổi hãy xử lý riêng trước.",
+    (result) => result.confirmedCount > 0
+      ? `Đã công nhận đủ buổi cho ${result.confirmedCount} sinh viên.`
+      : "Không còn sinh viên có mặt nào chờ công nhận.");
+  async function setLeader(item: History) {
+    const isLeader = !item.isAreaLeader;
+    if (!window.confirm(isLeader
+      ? `Đặt ${item.fullName} phụ trách khu vực "${item.workArea}"? Người phụ trách cũ của khu vực (nếu có) được bỏ.`
+      : `Bỏ vai trò phụ trách khu vực của ${item.fullName}?`)) return;
+    setBusy(true);
+    setFailure("");
+    setMessage("");
+    try {
+      await api(base + "/" + item.id + "/area-leader", session, "PUT", { isLeader });
+      setMessage(isLeader ? `Đã đặt ${item.fullName} phụ trách khu vực "${item.workArea}".` : "Đã bỏ vai trò phụ trách khu vực.");
       reload();
     } catch (error) {
       setFailure((error as Error).message);
@@ -1219,6 +1234,8 @@ function Registrations({
       setBusy(false);
     }
   }
+  const restore = (item: History) => activityAction<unknown>("registrations/" + item.id + "/restore",
+    "Khôi phục đăng ký cho sinh viên này? Hệ thống kiểm tra lại sức chứa và lịch.", () => "Đã khôi phục đăng ký.");
   async function cancel(item: History) {
     if (!window.confirm("Hủy đăng ký đợt này và trả suất cho người khác?")) return;
     setBusy(true);
@@ -1248,9 +1265,14 @@ function Registrations({
         icon={ClipboardList}
         actions={activityId ? (
           ended && !locked && (
-            <Button variant="outline" disabled={busy} onClick={() => void markUnrecordedAbsent()}>
-              Ghi vắng người chưa điểm danh
-            </Button>
+            <>
+              <Button variant="outline" disabled={busy} onClick={() => void markUnrecordedAbsent()}>
+                Ghi vắng người chưa điểm danh
+              </Button>
+              <Button disabled={busy} onClick={() => void confirmPresent()}>
+                Công nhận đủ cho người có mặt
+              </Button>
+            </>
           )
         ) : (
           <Link className="btn primary" href="/student/activities">
@@ -1262,12 +1284,37 @@ function Registrations({
       <Feedback error={error} loading={!data} />
       {failure && <p className="error" role="alert">{failure}</p>}
       {message && <p className="success" role="status">{message}</p>}
-      {data && data.items.length === 0 && <EmptyState icon={ClipboardList}>Chưa có đăng ký.</EmptyState>}
+      {activityId && activity?.weather && (
+        <p className="note-box" role="status">
+          <span>
+            Đã ghi nhận {weatherConditions[activity.weather].toLowerCase()}
+            {activity.endedEarlyAt ? ", đợt kết thúc sớm lúc " + time(activity.endedEarlyAt) : ""}.
+          </span>
+          {!locked && <WeatherUndo session={session} activityId={activityId} onDone={fieldDone} onError={fieldError} />}
+        </p>
+      )}
+      {activityId && started && (
+        <label className="inline-check">
+          <input type="checkbox" checked={lateOnly} onChange={(event) => { setLateOnly(event.target.checked); setPage(1); }} />
+          Chỉ hiện sinh viên đến muộn
+        </label>
+      )}
+      {activityId && activity && !locked && activity.status !== "Draft" && data && data.items.length > 0 && (
+        <WorkAreaPanel session={session} activityId={activityId} selected={selected} areas={areas}
+          started={started} onDone={fieldDone} onError={fieldError} />
+      )}
+      {activityId && activity && started && !locked && !activity.weather && (
+        <WeatherAction session={session} activityId={activityId} onDone={fieldDone} onError={fieldError} />
+      )}
+      {data && data.items.length === 0 && (
+        <EmptyState icon={ClipboardList}>{lateOnly ? "Không có sinh viên đến muộn." : "Chưa có đăng ký."}</EmptyState>
+      )}
       {data && data.items.length > 0 && (
         <div className="card scroll record-list">
           <table aria-label={activityId ? "Danh sách điểm danh" : "Lịch sử đăng ký"} role="table">
             <thead>
               <tr>
+                {activityId && !locked && <th><span className="sr-only">Chọn</span></th>}
                 <th>{activityId ? "Sinh viên" : "Đợt lao động"}</th>
                 <th>Đăng ký lúc</th>
                 <th>Trạng thái</th>
@@ -1279,6 +1326,14 @@ function Registrations({
             <tbody role="rowgroup">
               {data.items.map((x) => (
                 <tr key={x.id} role="row">
+                  {activityId && !locked && (
+                    <td role="cell" data-label="Chọn">
+                      {selectable(x) && (
+                        <input type="checkbox" checked={selected.includes(x.id)} onChange={() => toggle(x.id)}
+                          aria-label={"Chọn " + (x.fullName ?? x.studentCode ?? "sinh viên")} />
+                      )}
+                    </td>
+                  )}
                   <td role="cell" className="record-title">
                     {activityId ? (
                       <>
@@ -1327,6 +1382,8 @@ function Registrations({
                     {x.isAssigned && <div className="cell-sub">Cán bộ gán</div>}
                     {x.activityCancellationReason && <div className="cell-sub">{x.activityCancellationReason}</div>}
                     {x.removalReason && <div className="cell-sub">Bị loại: {x.removalReason}</div>}
+                    {x.workArea && <div className="cell-sub">Khu vực: {x.workArea}</div>}
+                    {x.isAreaLeader && <div className="cell-sub"><strong>Phụ trách khu vực</strong></div>}
                   </td>
                   <td role="cell" data-label="Điểm danh">
                     {x.attendance ? (
@@ -1339,6 +1396,7 @@ function Registrations({
                       <span className="muted-cell">Chưa điểm danh</span>
                     )}
                     {x.checkedInAt && <div className="cell-sub">Check-in {time(x.checkedInAt)}</div>}
+                    {x.isLate && <div className="cell-sub">Đến muộn (sau 15 phút điểm danh)</div>}
                     {x.checkedOutAt && <div className="cell-sub">Check-out {time(x.checkedOutAt)}</div>}
                   </td>
                   <td role="cell" data-label="Kết quả công nhận">
@@ -1352,6 +1410,16 @@ function Registrations({
                     {x.recognitionReason && <div className="cell-sub">{x.recognitionReason}</div>}
                   </td>
                   <td role="cell" data-label="Thao tác" className="record-actions">
+                    {activityId && activity && !locked && !started && x.removalReason && !activeCodes.has(x.studentCode) && (
+                      <Button variant="outline" className="sm" disabled={busy} onClick={() => void restore(x)}>
+                        Khôi phục
+                      </Button>
+                    )}
+                    {activityId && activity && !locked && x.workArea && x.status !== "Cancelled" && (
+                      <Button variant="outline" className="sm" disabled={busy} onClick={() => void setLeader(x)}>
+                        {x.isAreaLeader ? "Bỏ phụ trách" : "Đặt phụ trách"}
+                      </Button>
+                    )}
                     {activityId && activity && !locked && x.status !== "Cancelled" && (
                       <ParticipationActions record={x} busy={busy} started={started}
                         update={(action) => update(x.id, action)} />
@@ -1424,6 +1492,7 @@ function Editor({
     registrationDeadline: "Áp dụng cho sinh viên tự đăng ký. Để trống để nhận đến trước giờ bắt đầu.",
     eligibleFaculty: "Nhập tên khoa như trong hồ sơ sinh viên.",
     eligibleClassName: "Nhập tên lớp như trong hồ sơ sinh viên.",
+    startAt: "Không xếp lịch vào khung giờ dành cho đăng ký, thống kê buổi và cấp giấy xác nhận (mặc định chiều thứ Bảy 13:00–17:00, cấu hình được). Hệ thống báo lỗi nếu lịch trùng khung này.",
   };
   const router = useRouter();
   const sections: { title: string; note: string; fields: [string, string, boolean?][] }[] =
@@ -1458,6 +1527,7 @@ function Editor({
           note: "Tên, địa điểm và mô tả hiển thị công khai khi đợt được mở đăng ký.",
           fields: [
             ["title", "Tên công việc", true],
+            ["workCategory", "Loại công việc"],
             ["description", "Mô tả công việc", true],
             ["completionCriteria", "Tiêu chí hoàn thành (tùy chọn)", true],
             ["location", "Địa điểm", true],
@@ -1566,11 +1636,12 @@ function Editor({
                         {label}
                         {date && " (giờ Việt Nam)"}
                       </label>
-                      {name === "enrollmentMode" ? (
-                        <select id={name} name={name} defaultValue={value || "SelfRegistration"}
+                      {name === "enrollmentMode" || name === "workCategory" ? (
+                        <select id={name} name={name}
+                          defaultValue={value || (name === "workCategory" ? "CampusCleaning" : "SelfRegistration")}
                           aria-invalid={Boolean(fieldErrors[name]?.length)}
                           aria-describedby={fieldErrors[name]?.length ? name + "-error" : undefined}>
-                          {Object.entries(enrollmentModes).map(([mode, label]) => (
+                          {Object.entries(name === "workCategory" ? workCategories : enrollmentModes).map(([mode, label]) => (
                             <option key={mode} value={mode}>{label}</option>
                           ))}
                         </select>
@@ -1641,6 +1712,7 @@ function Editor({
           </div>
         </form>
       )}
+      {kind === "students" && !creating && <StudentCompletionPanel session={session} studentId={id} />}
     </>
   );
 }

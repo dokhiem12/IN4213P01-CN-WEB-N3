@@ -10,6 +10,16 @@ public sealed record AttendanceVisitInput(AttendanceVisitKind? Kind, DateTimeOff
 public sealed record AttendanceResetInput(AttendanceVisitKind? Kind);
 public sealed record LaborResultInput(decimal? RecognizedSessions, string? Reason);
 public sealed record BulkAbsenceDto(int MarkedCount);
+public sealed record BulkConfirmDto(int ConfirmedCount);
+public sealed record WeatherInput(WeatherCondition? Condition, string? Note);
+public sealed record WeatherDto(int ConfirmedCount, DateTimeOffset? EndedEarlyAt, WeatherCondition Condition);
+public sealed record WorkAreaInput(Guid[]? RegistrationIds, string? WorkArea);
+public sealed record WorkAreaDto(int UpdatedCount);
+public sealed record InspectWorkAreaInput(string? WorkArea);
+public sealed record InspectionDto(int CheckedOutCount);
+public sealed record WeatherUndoDto(int RemovedCount);
+public sealed record AreaLeaderInput(bool? IsLeader);
+public sealed record AreaLeaderDto(Guid RegistrationId, string WorkArea, bool IsLeader);
 public sealed record ResultDto(Guid RegistrationId, RegistrationStatus Status, decimal? RecognizedHours,
     DateTimeOffset ConfirmedAt, decimal TotalRecognizedHours, decimal? RecognizedSessions, decimal TotalRecognizedSessions,
     string? Reason);
@@ -54,7 +64,7 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             var now = clock.GetUtcNow();
             if (activity.Status is ActivityStatus.Draft or ActivityStatus.Completed or ActivityStatus.Cancelled)
                 throw new AppException("ATTENDANCE_LOCKED", "Không thể sửa điểm danh của đợt này.");
-            if (now < activity.EndAt) throw RegistrationRules.NotEnded();
+            if (!activity.HasEndedAt(now)) throw RegistrationRules.NotEnded();
 
             var pending = await repository.FindUnrecordedRegistrationsAsync(activityId, token);
             foreach (var registration in pending)
@@ -70,6 +80,209 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             }
             return new BulkAbsenceDto(pending.Count);
         }, ct);
+
+    /// <summary>
+    /// Recognizes the full session credit for every present registration that has no result yet.
+    /// Same preconditions as a single confirmation; partial or zero credit stays a per-student decision.
+    /// </summary>
+    public Task<BulkConfirmDto> ConfirmPresentAsync(Guid adminId, Guid activityId, CancellationToken ct) =>
+        transaction.RunAsync(async token =>
+        {
+            var activity = await activities.RequireAsync(activityId, false, true, token);
+            var now = clock.GetUtcNow();
+            if (!activity.HasEndedAt(now)) throw RegistrationRules.NotEnded();
+            EnsureResultsOpen(activity);
+            var maximum = RequireSessions(activity);
+
+            var pending = await repository.FindPresentWithoutResultAsync(activityId, token);
+            foreach (var registration in pending)
+                await RecordResultAsync(registration, maximum, null, adminId, now, token);
+            return new BulkConfirmDto(pending.Count);
+        }, ct);
+
+    /// <summary>
+    /// Rain rule of the current process. Light rain: students do light work, get the session and leave.
+    /// Heavy rain: students already at the gathering point still get the session and leave. Both credit the
+    /// full activity sessions to every present registration without a result, once per activity. Before the
+    /// planned end the activity ends early, so remaining registrations can be closed right away.
+    /// </summary>
+    public Task<WeatherDto> RecordWeatherAsync(Guid adminId, Guid activityId, WeatherInput input, CancellationToken ct)
+    {
+        var validation = new InputValidation();
+        if (input.Condition is not { } condition || !Enum.IsDefined(condition))
+            validation.Add("condition", "Chọn mưa nhỏ hoặc mưa lớn.");
+        var note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim();
+        if (note?.Length > 500) validation.Add("note", "Ghi chú tối đa 500 ký tự.");
+        validation.Check();
+        var weather = input.Condition!.Value;
+
+        return transaction.RunAsync(async token =>
+        {
+            var activity = await activities.RequireAsync(activityId, false, true, token);
+            var now = clock.GetUtcNow();
+            EnsureResultsOpen(activity);
+            if (now < activity.StartAt) throw new AppException("ACTIVITY_NOT_STARTED", "Đợt lao động chưa bắt đầu.");
+            if (activity.Weather is not null)
+                throw new AppException("WEATHER_ALREADY_RECORDED", "Đợt đã được ghi nhận xử lý do mưa.");
+            var maximum = RequireSessions(activity);
+
+            var endsEarly = now < activity.EndAt;
+            activity.Weather = weather;
+            activity.WeatherNote = note;
+            activity.EndedEarlyAt = endsEarly ? now : null;
+            activity.UpdatedAt = now;
+
+            var reason = (weather == WeatherCondition.HeavyRain
+                ? "Mưa lớn: đã có mặt tại nơi tập trung, ghi nhận hoàn thành buổi và cho ra về."
+                : "Mưa nhỏ: đã làm công việc nhẹ, ghi nhận buổi và cho nghỉ.") + (note is null ? "" : " " + note);
+            var pending = await repository.FindPresentWithoutResultAsync(activityId, token);
+            foreach (var registration in pending)
+            {
+                var attendance = await repository.FindAttendanceAsync(registration.Id, token);
+                if (endsEarly && attendance is { CheckedInAt: not null, CheckedOutAt: null })
+                {
+                    attendance.CheckedOutAt = now;
+                    attendance.CheckedOutBy = adminId;
+                }
+                await RecordResultAsync(registration, maximum, reason, adminId, now, token, byWeather: true);
+            }
+            return new WeatherDto(pending.Count, activity.EndedEarlyAt, weather);
+        }, ct);
+    }
+
+    /// <summary>
+    /// Undoes a rain record entered by mistake while the activity is not finalized: results credited by the rain
+    /// rule and their ledger entries are removed, check-outs made at the early end are cleared and the planned
+    /// end applies again. Blocked once any affected student has an active completion certificate.
+    /// </summary>
+    public Task<WeatherUndoDto> UndoWeatherAsync(Guid activityId, CancellationToken ct) =>
+        transaction.RunAsync(async token =>
+        {
+            var activity = await activities.RequireAsync(activityId, false, true, token);
+            if (activity.Weather is null)
+                throw new AppException("WEATHER_NOT_RECORDED", "Đợt chưa được ghi nhận xử lý do mưa.");
+            EnsureResultsOpen(activity);
+
+            var credited = await repository.FindWeatherResultsAsync(activityId, token);
+            if (await repository.AnyActiveCertificateAsync(credited.Select(x => x.Registration.StudentId).ToArray(), token))
+                throw new AppException("WEATHER_UNDO_LOCKED",
+                    "Có sinh viên đã được cấp giấy xác nhận dựa trên kết quả này; hãy thu hồi giấy trước.");
+            foreach (var (registration, result) in credited)
+            {
+                await repository.RemoveResultAsync(result, token);
+                await repository.RemoveCreditAsync(CreditSourceKind.ActivityResult, registration.Id, token);
+                registration.Status = RegistrationStatus.Registered;
+                if (activity.EndedEarlyAt is { } endedAt &&
+                    await repository.FindAttendanceAsync(registration.Id, token) is { } attendance &&
+                    attendance.CheckedOutAt == endedAt)
+                {
+                    attendance.CheckedOutAt = null;
+                    attendance.CheckedOutBy = null;
+                }
+            }
+            activity.Weather = null;
+            activity.WeatherNote = null;
+            activity.EndedEarlyAt = null;
+            activity.UpdatedAt = clock.GetUtcNow();
+            return new WeatherUndoDto(credited.Count);
+        }, ct);
+
+    /// <summary>
+    /// Marks (or unmarks) the student in charge of a work area, such as the class activity officer.
+    /// One leader per area; the database enforces it as well.
+    /// </summary>
+    public Task<AreaLeaderDto> SetAreaLeaderAsync(Guid activityId, Guid registrationId, AreaLeaderInput input,
+        CancellationToken ct)
+    {
+        if (input.IsLeader is not { } isLeader)
+            throw AppException.Invalid(new() { ["isLeader"] = ["Chọn đặt hoặc bỏ phụ trách khu vực."] });
+        return transaction.RunAsync(async token =>
+        {
+            var (activity, registration) = await LoadAsync(activityId, registrationId, token);
+            if (activity.Status is not (ActivityStatus.Open or ActivityStatus.Closed))
+                throw new AppException("WORK_AREA_LOCKED", "Chỉ cập nhật khu vực cho đợt đã công bố và chưa hoàn tất.");
+            if (registration.WorkArea is not { } area || registration.Status == RegistrationStatus.Cancelled)
+                throw new AppException("WORK_AREA_REQUIRED", "Hãy phân khu vực cho sinh viên trước khi đặt phụ trách.");
+            if (isLeader)
+            {
+                var previous = (await repository.FindByWorkAreaAsync(activityId, area, token))
+                    .Where(x => x.Id != registration.Id && x.IsAreaLeader).ToArray();
+                foreach (var member in previous) member.IsAreaLeader = false;
+                // The one-leader-per-area index is checked per row, so the old leader must be cleared first.
+                if (previous.Length > 0) await repository.FlushAsync(token);
+            }
+            registration.IsAreaLeader = isLeader;
+            return new AreaLeaderDto(registration.Id, area, isLeader);
+        }, ct);
+    }
+
+    /// <summary>Gives (or clears) the work area of registrations at the gathering point.</summary>
+    public Task<WorkAreaDto> AssignWorkAreaAsync(Guid activityId, WorkAreaInput input, CancellationToken ct)
+    {
+        const int maxBatchSize = 200;
+        var validation = new InputValidation();
+        var ids = input.RegistrationIds?.Distinct().ToArray() ?? [];
+        if (ids.Length is < 1 or > maxBatchSize)
+            validation.Add("registrationIds", $"Chọn từ 1 đến {maxBatchSize} sinh viên.");
+        var area = string.IsNullOrWhiteSpace(input.WorkArea) ? null : input.WorkArea.Trim();
+        if (area?.Length > 100) validation.Add("workArea", "Tên khu vực tối đa 100 ký tự.");
+        validation.Check();
+
+        return transaction.RunAsync(async token =>
+        {
+            var activity = await activities.RequireAsync(activityId, false, true, token);
+            if (activity.Status is not (ActivityStatus.Open or ActivityStatus.Closed))
+                throw new AppException("WORK_AREA_LOCKED", "Chỉ phân khu vực cho đợt đã công bố và chưa hoàn tất.");
+            var registrations = await repository.FindRegistrationsAsync(activityId, ids, token);
+            if (registrations.Count != ids.Length)
+                throw AppException.Missing("REGISTRATION_NOT_FOUND", "Có đăng ký không thuộc đợt này.");
+            if (registrations.Any(x => x.Status != RegistrationStatus.Registered))
+                throw new AppException("WORK_AREA_LOCKED", "Chỉ phân khu vực cho đăng ký đang hiệu lực, chưa có kết quả.");
+            foreach (var registration in registrations)
+            {
+                if (registration.WorkArea != area) registration.IsAreaLeader = false;
+                registration.WorkArea = area;
+            }
+            return new WorkAreaDto(registrations.Count);
+        }, ct);
+    }
+
+    /// <summary>
+    /// Inspection of a work area: once the area is clean the organizer lets its students leave, so every
+    /// checked-in student of the area without a check-out is checked out now.
+    /// </summary>
+    public Task<InspectionDto> InspectWorkAreaAsync(Guid adminId, Guid activityId, InspectWorkAreaInput input,
+        CancellationToken ct)
+    {
+        var validation = new InputValidation();
+        var area = validation.Required(input.WorkArea, 100, "workArea");
+        validation.Check();
+
+        return transaction.RunAsync(async token =>
+        {
+            var activity = await activities.RequireAsync(activityId, false, true, token);
+            var now = clock.GetUtcNow();
+            if (now < activity.StartAt) throw new AppException("ACTIVITY_NOT_STARTED", "Đợt lao động chưa bắt đầu.");
+            if (activity.Status is not (ActivityStatus.Open or ActivityStatus.Closed))
+                throw new AppException("ATTENDANCE_LOCKED", "Không thể sửa điểm danh của đợt này.");
+            var members = await repository.FindByWorkAreaAsync(activityId, area, token);
+            if (members.Count == 0)
+                throw AppException.Missing("WORK_AREA_NOT_FOUND", "Không có sinh viên nào thuộc khu vực này.");
+
+            var checkedOut = 0;
+            foreach (var registration in members.Where(x => x.Status == RegistrationStatus.Registered))
+            {
+                var attendance = await repository.FindAttendanceAsync(registration.Id, token);
+                if (attendance is not { CheckedInAt: not null, CheckedOutAt: null }) continue;
+                attendance.CheckedOutAt = now;
+                attendance.CheckedOutBy = adminId;
+                attendance.MarkedAt = now;
+                attendance.MarkedBy = adminId;
+                checkedOut++;
+            }
+            return new InspectionDto(checkedOut);
+        }, ct);
+    }
 
     public Task<AttendanceDto> RecordVisitAsync(Guid adminId, Guid activityId, Guid registrationId,
         AttendanceVisitInput input, CancellationToken ct) =>
@@ -172,15 +385,13 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             }
 
             var now = clock.GetUtcNow();
-            if (now < activity.EndAt) throw RegistrationRules.NotEnded();
-            if (activity.Status != ActivityStatus.Closed)
-                throw new AppException("ACTIVITY_NOT_CLOSED", "Hãy đóng đăng ký trước khi xác nhận kết quả.");
+            if (!activity.HasEndedAt(now)) throw RegistrationRules.NotEnded();
+            EnsureResultsOpen(activity);
             var attendance = await repository.FindAttendanceAsync(registrationId, token);
             if (attendance is null) throw new AppException("ATTENDANCE_REQUIRED", "Cần điểm danh trước khi xác nhận.");
             if (attendance.Status != AttendanceStatus.Present || registration.Status != RegistrationStatus.Registered)
                 throw new AppException("NOT_PRESENT", "Chỉ xác nhận kết quả cho sinh viên đã có mặt.");
-            if (activity.CreditSessions is not int maximum)
-                throw new AppException("ACTIVITY_SESSIONS_REQUIRED", "Đợt cần có mức công nhận theo buổi trước khi xác nhận kết quả.");
+            var maximum = RequireSessions(activity);
 
             var sessions = input?.RecognizedSessions ?? maximum;
             var validation = new InputValidation();
@@ -192,22 +403,50 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
                 validation.Add("reason", "Lý do không được vượt quá 1000 ký tự.");
             validation.Check();
 
-            var created = new LaborResult
-            {
-                RegistrationId = registrationId,
-                RecognizedSessions = sessions,
-                RecognitionReason = reason,
-                ConfirmedAt = now,
-                ConfirmedBy = adminId
-            };
-            await repository.AddResultAsync(created, token);
-            registration.Status = RegistrationStatus.Completed;
+            var created = await RecordResultAsync(registration, sessions, reason, adminId, now, token);
             return (created, registration.StudentId);
         }, ct);
         var totals = await results.GetTotalsAsync(studentId, ct);
         return new(registrationId, RegistrationStatus.Completed, result.RecognizedHours, result.ConfirmedAt,
             totals.TotalRecognizedHours, result.RecognizedSessions, totals.TotalRecognizedSessions, result.RecognitionReason);
     }
+
+    // The result and its ledger entry are written together in the caller's transaction.
+    private async Task<LaborResult> RecordResultAsync(LaborRegistration registration, decimal sessions, string? reason,
+        Guid adminId, DateTimeOffset now, CancellationToken ct, bool byWeather = false)
+    {
+        var result = new LaborResult
+        {
+            RegistrationId = registration.Id,
+            RecognizedSessions = sessions,
+            RecognitionReason = reason,
+            ConfirmedAt = now,
+            ConfirmedBy = adminId,
+            ByWeather = byWeather
+        };
+        await repository.AddResultAsync(result, ct);
+        await repository.AddCreditAsync(new SessionCreditEntry
+        {
+            StudentId = registration.StudentId,
+            Sessions = sessions,
+            SourceKind = CreditSourceKind.ActivityResult,
+            SourceId = registration.Id,
+            RecordedBy = adminId,
+            RecordedAt = now
+        }, ct);
+        registration.Status = RegistrationStatus.Completed;
+        return result;
+    }
+
+    private static void EnsureResultsOpen(LaborActivity activity)
+    {
+        // Results are recorded after the end (checked by the caller) while the activity is published and not finalized.
+        if (activity.Status is not (ActivityStatus.Open or ActivityStatus.Closed))
+            throw new AppException("RESULTS_LOCKED", "Đợt chưa công bố, đã hoàn tất hoặc đã hủy.");
+    }
+
+    private static int RequireSessions(LaborActivity activity) => activity.CreditSessions ??
+        throw new AppException("ACTIVITY_SESSIONS_REQUIRED", "Đợt cần có mức công nhận theo buổi trước khi xác nhận kết quả.");
 
     private static void EnsureAttendanceEditable(LaborActivity activity, LaborRegistration registration, DateTimeOffset now)
     {

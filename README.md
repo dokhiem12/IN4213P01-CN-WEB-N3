@@ -14,9 +14,11 @@ Backend gồm bốn project Domain, Application, Infrastructure, WebAPI, target 
 - Admin chọn cách nhận danh sách gồm tự đăng ký, gán theo danh sách hoặc kết hợp hai cách. Có thể giới hạn khoa, lớp và ghi tiêu chí hoàn thành. Trong đợt đang mở có cho phép gán, Admin dán mã sinh viên vào **Gán danh sách sinh viên** ở trang chi tiết. Kết quả trả theo từng mã. Suất gán và suất tự đăng ký dùng chung sức chứa. Thay đổi đối tượng chỉ áp dụng cho lượt ghi danh mới.
 - Sinh viên mở **Lao động của tôi → Tự hủy** khi còn ít nhất 24 giờ. Hệ thống trả suất và giữ lịch sử của lượt đã hủy. Đăng ký lại tạo một lượt mới.
 - Admin có thể **Hủy cả đợt lao động** đã công bố trước giờ bắt đầu và lưu lý do. Các lượt đang giữ suất chuyển sang **Đã hủy**. Sinh viên liên quan nhận thông báo trên **Tổng quan** và xem lý do ở **Lao động của tôi**.
-- Admin mở **Điểm danh & kết quả** để check-in, check-out hoặc ghi thời điểm thực tế bị thiếu. Khi đợt đã đóng và kết thúc, Admin có thể công nhận đủ mức hoặc nhập mức từ 0 đến số buổi của đợt, tối đa hai chữ số thập phân. Mức chưa đủ cần có lý do. Sinh viên xem giờ tham gia, kết quả và lý do trong lịch sử.
+- Admin mở **Điểm danh & kết quả** để check-in, check-out hoặc ghi thời điểm thực tế bị thiếu. Sau giờ kết thúc, Admin có thể công nhận đủ mức hoặc nhập mức từ 0 đến số buổi của đợt, tối đa hai chữ số thập phân. Mức chưa đủ cần có lý do. Sinh viên xem giờ tham gia, kết quả và lý do trong lịch sử.
+- Theo mô tả quy trình hiện tại: form đợt có **Loại công việc** và không cho xếp lịch vào khung giờ dành cho thống kê. Mặc định là chiều thứ Bảy 13:00–17:00 (DEMO); đổi bằng `LaborSchedule__ReservedDay` (tên thứ tiếng Anh, ví dụ `Sunday`, hoặc `None` để tắt), `LaborSchedule__ReservedFrom` và `LaborSchedule__ReservedTo` (định dạng `HH:mm`). Trên **Điểm danh & kết quả**, check-in sau giờ bắt đầu quá 15 phút được đánh dấu đến muộn. Admin chọn sinh viên để **phân khu vực**, bấm **Nghiệm thu** một khu vực để check-out cả khu vực, và dùng **Xử lý khi trời mưa** để công nhận đủ buổi cho người có mặt và kết thúc sớm đợt. Khi ghi nhầm, nút **Hoàn tác ghi nhận mưa** gỡ các kết quả do mưa khỏi sổ buổi, áp dụng khi đợt chưa hoàn tất và chưa sinh viên liên quan nào có giấy còn hiệu lực. Mỗi khu vực có thể có một sinh viên **phụ trách khu vực**. Ô **Chỉ hiện sinh viên đến muộn** lọc danh sách điểm danh.
+- Trong hồ sơ sinh viên, Admin ghi **giảm lao động** (số buổi phải đạt sau giảm và căn cứ minh chứng, không ghi chẩn đoán). Hồ sơ cũng hiện lịch sử các quyết định giảm. Trang **Giấy xác nhận** liệt kê sinh viên đủ buổi để cấp giấy và ghi nhận sinh viên đã nhận giấy từ ngày hôm sau. Bấm số giấy để mở bản in có nhãn "DEMO – không có giá trị pháp lý". Giấy chưa nhận có thể **Thu hồi** kèm lý do rồi cấp lại với số lần cấp tiếp theo. **Tổng quan** của Admin báo số sinh viên đang chờ cấp giấy. Sinh viên xem tiến độ và trạng thái giấy ở **Tổng quan**.
 
-Trước khi chạy nhánh bài tập lớn trên cơ sở dữ liệu đã dùng cho bản giữa kỳ, chạy lệnh `--migrate` ở phần dưới. Các thay đổi schema giữ dữ liệu hiện có. Sau khi migrate, dùng `--ingest` để cập nhật kho hỏi đáp DEMO lên bản 1.5.
+Trước khi chạy nhánh bài tập lớn trên cơ sở dữ liệu đã dùng cho bản giữa kỳ, chạy lệnh `--migrate` ở phần dưới. Các thay đổi schema giữ dữ liệu hiện có. Sau khi migrate, dùng `--ingest` để cập nhật kho hỏi đáp DEMO lên bản 1.7.
 
 ## Khởi động local trên Windows
 
@@ -43,7 +45,18 @@ npm ci
 npm run dev
 ```
 
-Mở `http://localhost:3000/login`. Tài khoản seed gồm `demo.admin`, `demo.student.a`, `demo.student.b`. Mật khẩu được sinh cục bộ trong `.local/demo-secrets.json`, trường `DemoPassword`. Chỉ mở file này trên máy local để lấy mật khẩu. Các file trong `.local` đã được gitignore.
+Mở [trang chủ](http://localhost:3000/) để xem hướng dẫn và hỏi đáp khi chưa đăng nhập. Khách chọn một tiện ích sẽ mở khung đăng nhập tại chỗ. Sau khi xác thực, sinh viên vào tiện ích đã chọn, Admin vào tổng quan quản trị. Khách không cần tài khoản riêng.
+
+### Đăng ký tài khoản sinh viên (DEMO)
+
+Mở [khung đăng nhập](http://localhost:3000/login) và chọn **Đăng ký ngay**. Nhập MSSV, họ tên, lớp, khoa, email trường và mật khẩu từ 12 đến 256 ký tự. Chỉ dùng thông tin giả lập khi thử nghiệm.
+
+- `POST /api/auth/register` trả 202 khi lưu được yêu cầu. MSSV dùng làm tên đăng nhập, không phân biệt hoa thường. Tài khoản chờ duyệt chưa đăng nhập được. Mỗi IP gửi tối đa 6 yêu cầu/phút.
+- Admin vào **Sinh viên → Duyệt tài khoản** để xem danh sách chờ tại `GET /api/admin/signups`. Cần đối chiếu với hồ sơ trường và xác minh chính người gửi qua kênh chính thức. Hệ thống chỉ kiểm tra định dạng email, chưa tích hợp danh bạ trường hay gửi mã xác minh.
+- `POST /api/admin/signups/{id}/approve` tạo đồng thời tài khoản Student và hồ sơ mới. `POST /api/admin/signups/{id}/reject` từ chối và cho phép gửi lại. Khi xử lý xong, yêu cầu chờ cùng email được xóa. Thao tác này không sửa hồ sơ hoặc đặt lại mật khẩu tài khoản có sẵn.
+- Với DB đã có dữ liệu, nạp `scripts/local-env.ps1` rồi chạy `dotnet run --project backend/src/StudentLabor.WebAPI -- --migrate` trước khi khởi động lại API. Migration `AddStudentSignups` chỉ bổ sung bảng chờ duyệt và chỉ mục duy nhất trên MSSV.
+
+Tại [trang đăng nhập](http://localhost:3000/login), tài khoản seed gồm `demo.admin`, `demo.student.a`, `demo.student.b`, `demo.student.c`. `demo.student.c` (DEMO003) đã được giảm mốc còn 5 buổi, có một đợt kết thúc sớm do mưa lớn và đang chờ cấp giấy xác nhận. Seed chỉ chạy trên cơ sở dữ liệu trống, nên cơ sở dữ liệu đã seed trước đây sẽ không có tài khoản này. Mật khẩu được sinh cục bộ trong `.local/demo-secrets.json`, trường `DemoPassword`. Chỉ mở file này trên máy local để lấy mật khẩu. Các file trong `.local` đã được gitignore.
 
 Sau khi lấy thay đổi `package.json`/lockfile, chạy lại `npm ci` trong `frontend`. Next.js và `eslint-config-next` được pin cùng bản 16.4.6; bản vá đã được kiểm tra với Node 24.19.0 và React 19.2.4. `npm run typecheck` chạy `next typegen` trước TypeScript để tự sinh kiểu route. `next-env.d.ts` là file Next tự sinh, không đưa vào Git hoặc chỉnh tay; cache/types của các suite trình duyệt vẫn tách tại `.next-workflow`. Tài liệu dành cho agent được Next tự tạo trong `frontend/AGENTS.md`.
 
@@ -173,7 +186,7 @@ Các tùy chọn `AiPolicy` có thể cấu hình qua biến môi trường, g�
 
 ### Tiến độ DEMO và chế độ truyền luồng
 
-Trong **Trợ lý AI**, chọn **Số buổi còn thiếu**. Backend lấy số buổi đã công nhận của sinh viên đăng nhập và tính số còn thiếu từ mốc DEMO `Demo:RequiredSessions`. Môi trường Development dùng 18 buổi, có thể đổi qua `Demo__RequiredSessions`. Khi chưa cấu hình, thẻ chỉ hiện tổng đã công nhận và trạng thái thiếu mốc.
+Trong **Trợ lý AI**, chọn **Số buổi còn thiếu**. Backend lấy số buổi đã công nhận của sinh viên đăng nhập và tính số còn thiếu từ mốc DEMO `Demo:RequiredSessions`. Môi trường Development dùng 18 buổi, có thể đổi qua `Demo__RequiredSessions`. Khi chưa cấu hình, thẻ chỉ hiện tổng đã công nhận và trạng thái thiếu mốc. Mốc này cũng dùng cho mức giảm lao động (phải nhỏ hơn mốc chuẩn) và điều kiện cấp giấy xác nhận hoàn thành ở trang **Giấy xác nhận** của Admin; khi chưa cấu hình, các thao tác đó báo `COMPLETION_POLICY_MISSING`.
 
 Nút **Số đợt đang mở** tra cứu trực tiếp PostgreSQL sau khi kiểm duyệt câu hỏi. Kết quả phân biệt đợt đang mở đăng ký và đợt còn chỗ. Lượt tra cứu này chỉ đọc dữ liệu và không gọi mô hình chat.
 
@@ -181,7 +194,7 @@ Bật **Truyền luồng** trước khi gửi để gọi `POST /api/ai/conversa
 
 Khi cần rút gọn, chỉ loại cặp hội thoại cũ hoàn chỉnh, giữ system policy, câu hỏi hiện tại và tool-call/result cùng nhau. Nếu vẫn vượt ngân sách, trả `AI_CONTEXT_LIMIT` 422 và đề nghị thu hẹp câu hỏi/tạo hội thoại mới. Có tối đa 8 tool call tổng cộng trong một request. Sau retrieval chính sách, lượt sinh câu trả lời không được phép thực thi tool. RAG kiểm tra ID citation thuộc lượt truy xuất, số liệu có trong cited content và phản hồi bằng tiếng Việt. Có tối đa một lượt sửa; nếu vẫn không hợp lệ thì từ chối trả lời có nguồn. Khi không có nguồn phù hợp, không gọi thêm model chỉ để sinh câu từ chối.
 
-Ingest [tài liệu DEMO](docs/knowledge-demo.md) sau khi chọn provider đang dùng. Bản 1.5 bổ sung gán danh sách, giới hạn đối tượng và hủy cả đợt trước giờ bắt đầu. Mục **Mở rộng DEMO** tóm tắt các luồng còn ở mức thiết kế trong [đặc tả mở rộng](DAC_TA_NGHIEP_VU_MO_RONG.md).
+Ingest [tài liệu DEMO](docs/knowledge-demo.md) sau khi chọn provider đang dùng. Bản 1.5 bổ sung gán danh sách, giới hạn đối tượng và hủy cả đợt trước giờ bắt đầu. Bản 1.6 bổ sung loại và khôi phục sinh viên trước giờ bắt đầu, hủy điểm danh nhập nhầm, ghi vắng và công nhận hàng loạt. Bản 1.7 bám theo mô tả quy trình hiện tại: đơn vị phụ trách, đi theo lớp hoặc đi lẻ, chiều thứ Bảy không tổ chức lao động, phân khu vực và nghiệm thu, xử lý khi mưa, giảm lao động và giấy xác nhận hoàn thành. Mục **Mở rộng DEMO** tóm tắt các đề xuất chưa có trong quy trình hiện tại (mục 10 của [đặc tả mở rộng](DAC_TA_NGHIEP_VU_MO_RONG.md)).
 
 ```powershell
 . ./scripts/local-env.ps1

@@ -24,8 +24,11 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
     public Task<bool> HasCancellationNoticeAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
         db.Registrations.AnyAsync(x => x.ActivityId == activityId && x.StudentId == studentId && x.CancelledByActivity, ct);
 
+    // Only the student's latest registration in the activity counts, so an organizer restore lifts the block.
     public Task<bool> WasRemovedAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
-        db.Registrations.AnyAsync(x => x.ActivityId == activityId && x.StudentId == studentId && x.RemovedBy != null, ct);
+        db.Registrations.Where(x => x.ActivityId == activityId && x.StudentId == studentId)
+            .OrderByDescending(x => x.RegisteredAt).ThenBy(x => x.RemovedBy != null)
+            .Select(x => x.RemovedBy != null).FirstOrDefaultAsync(ct);
 
     public Task<Guid?> FindRegistrationStudentAsync(Guid activityId, Guid registrationId, CancellationToken ct) =>
         db.Registrations.AsNoTracking().Where(x => x.ActivityId == activityId && x.Id == registrationId)
@@ -57,7 +60,8 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         return Page<HistoryItem>.From(rows, page);
     }
 
-    public async Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page, CancellationToken ct)
+    public async Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page,
+        DateTimeOffset? checkedInAfter, CancellationToken ct)
     {
         var rows = await (from registration in db.Registrations
                           join student in db.Students on registration.StudentId equals student.Id
@@ -65,13 +69,15 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                           from attendance in attendances.DefaultIfEmpty()
                           join result in db.Results on registration.Id equals result.RegistrationId into results
                           from result in results.DefaultIfEmpty()
-                          where registration.ActivityId == activityId
+                          where registration.ActivityId == activityId &&
+                              (checkedInAfter == null || attendance.CheckedInAt > checkedInAfter)
                           orderby registration.RegisteredAt, registration.Id
                           select new ActivityRegistration(registration.Id, student.StudentCode, student.FullName, student.ClassName,
                               registration.RegisteredAt, registration.Status, (AttendanceStatus?)attendance.Status,
                               result.RecognizedHours, result.RecognizedSessions, registration.CancelledAt,
                               attendance.CheckedInAt, attendance.CheckedOutAt, result.RecognitionReason,
-                              registration.AssignedBy != null, registration.RemovalReason))
+                              registration.AssignedBy != null, registration.RemovalReason, registration.WorkArea, false,
+                              registration.IsAreaLeader))
             .Skip(Page<ActivityRegistration>.Offset(page)).Take(Page<ActivityRegistration>.Size + 1).ToListAsync(ct);
         return Page<ActivityRegistration>.From(rows, page);
     }
@@ -87,6 +93,51 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
             .Where(x => x.ActivityId == activityId && x.Status == RegistrationStatus.Registered &&
                 !db.Attendances.Any(a => a.RegistrationId == x.Id))
             .OrderBy(x => x.Id).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<LaborRegistration>> FindPresentWithoutResultAsync(Guid activityId, CancellationToken ct) =>
+        await db.Registrations
+            .Where(x => x.ActivityId == activityId && x.Status == RegistrationStatus.Registered &&
+                db.Attendances.Any(a => a.RegistrationId == x.Id && a.Status == AttendanceStatus.Present) &&
+                !db.Results.Any(r => r.RegistrationId == x.Id))
+            .OrderBy(x => x.Id).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<LaborRegistration>> FindRegistrationsAsync(Guid activityId,
+        IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        await db.Registrations.Where(x => x.ActivityId == activityId && ids.Contains(x.Id)).OrderBy(x => x.Id).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<LaborRegistration>> FindByWorkAreaAsync(Guid activityId, string workArea,
+        CancellationToken ct) =>
+        await db.Registrations.Where(x => x.ActivityId == activityId && x.WorkArea == workArea &&
+                x.Status != RegistrationStatus.Cancelled)
+            .OrderBy(x => x.Id).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<(LaborRegistration Registration, LaborResult Result)>> FindWeatherResultsAsync(
+        Guid activityId, CancellationToken ct)
+    {
+        var rows = await (from registration in db.Registrations
+                          join result in db.Results on registration.Id equals result.RegistrationId
+                          where registration.ActivityId == activityId && result.ByWeather
+                          orderby registration.Id
+                          select new { registration, result }).ToListAsync(ct);
+        return rows.Select(x => (x.registration, x.result)).ToArray();
+    }
+
+    public Task<bool> AnyActiveCertificateAsync(IReadOnlyCollection<Guid> studentIds, CancellationToken ct) =>
+        db.Certificates.AnyAsync(x => studentIds.Contains(x.StudentId) && x.RevokedAt == null, ct);
+
+    public Task RemoveResultAsync(LaborResult result, CancellationToken ct)
+    {
+        db.Results.Remove(result);
+        return Task.CompletedTask;
+    }
+
+    public async Task RemoveCreditAsync(CreditSourceKind kind, Guid sourceId, CancellationToken ct)
+    {
+        var entry = await db.SessionCredits.SingleOrDefaultAsync(x => x.SourceKind == kind && x.SourceId == sourceId, ct);
+        if (entry is not null) db.SessionCredits.Remove(entry);
+    }
+
+    public Task FlushAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 
     public Task<LaborResult?> FindResultAsync(Guid registrationId, CancellationToken ct) =>
         db.Results.SingleOrDefaultAsync(x => x.RegistrationId == registrationId, ct);
@@ -109,17 +160,24 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         return Task.CompletedTask;
     }
 
+    public Task AddCreditAsync(SessionCreditEntry entry, CancellationToken ct)
+    {
+        db.SessionCredits.Add(entry);
+        return Task.CompletedTask;
+    }
+
+    // Session totals come from the ledger; legacy hours and the completed count still come from results.
     public async Task<LaborTotals> GetTotalsAsync(Guid studentId, CancellationToken ct)
     {
+        var sessions = await db.SessionCredits.Where(x => x.StudentId == studentId).SumAsync(x => (decimal?)x.Sessions, ct) ?? 0m;
         var totals = await (from registration in db.Registrations
                             join result in db.Results on registration.Id equals result.RegistrationId
                             where registration.StudentId == studentId && registration.Status == RegistrationStatus.Completed
                             group result by registration.StudentId into matches
                             select new LaborTotals(matches.Sum(x => x.RecognizedSessions == null ? x.RecognizedHours : null) ?? 0,
-                                matches.Count(x => x.RecognizedSessions == null || x.RecognizedSessions > 0),
-                                matches.Sum(x => x.RecognizedSessions) ?? 0m))
+                                matches.Count(x => x.RecognizedSessions == null || x.RecognizedSessions > 0), 0m))
             .SingleOrDefaultAsync(ct);
-        return totals ?? new LaborTotals(0, 0, 0);
+        return (totals ?? new LaborTotals(0, 0, 0)) with { TotalRecognizedSessions = sessions };
     }
 
     public async Task<StudentDashboard> StudentDashboardAsync(Guid studentId, DateTimeOffset now, CancellationToken ct)
@@ -148,7 +206,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
             .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Take(6), db).ToListAsync(ct);
         // Same rule as LaborActivity.PhaseAt: published, not finalized and already ended.
         var awaitingResults = await db.Activities.CountAsync(x =>
-            (x.Status == ActivityStatus.Open || x.Status == ActivityStatus.Closed) && x.EndAt <= now, ct);
+            (x.Status == ActivityStatus.Open || x.Status == ActivityStatus.Closed) && (x.EndedEarlyAt ?? x.EndAt) <= now, ct);
         return new(students, activities, registrations, completed,
             recent.Select(x => ActivityService.Describe(x.Activity, x.Count, now)).ToArray(), awaitingResults);
     }
@@ -174,6 +232,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
             IsAssigned = registration.AssignedBy != null,
             ActivityCancellationReason = registration.CancelledByActivity ? activity.CancellationReason : null,
             RemovalReason = registration.RemovalReason,
+            WorkArea = registration.WorkArea,
             Status = registration.Status,
             Attendance = (AttendanceStatus?)attendance.Status,
             CheckedInAt = attendance.CheckedInAt,

@@ -14,6 +14,14 @@ export const enrollmentModes = {
   Assigned: "Cán bộ gán danh sách",
   Mixed: "Tự đăng ký và gán danh sách",
 };
+export const workCategories = {
+  CampusCleaning: "Vệ sinh khuôn viên, phòng ban",
+  EventSupport: "Phục vụ sự kiện",
+};
+export const weatherConditions = {
+  LightRain: "Mưa nhỏ",
+  HeavyRain: "Mưa lớn",
+};
 // Display phase computed by the backend from status and time (spec MO_RONG 3.2).
 export const activityPhases = {
   Draft: "Nháp",
@@ -49,6 +57,10 @@ export type Activity = {
   /** Server time used for the derived fields; compare deadlines with this, not the browser clock. */
   observedAt?: string;
   selfCancellationDeadline?: string | null;
+  workCategory?: keyof typeof workCategories;
+  weather?: keyof typeof weatherConditions | null;
+  weatherNote?: string | null;
+  endedEarlyAt?: string | null;
   registrationBlockCode: string | null;
 };
 export type Student = {
@@ -79,9 +91,66 @@ export type History = {
   checkedOutAt?: string | null;
   recognizedSessions: number | null;
   recognitionReason?: string | null;
+  workArea?: string | null;
+  isAreaLeader?: boolean;
+  isLate?: boolean;
   studentCode?: string;
   fullName?: string;
   className?: string;
+};
+export const completionStatuses = {
+  NoPolicy: "Chưa cấu hình số buổi phải đạt",
+  InProgress: "Chưa đủ buổi",
+  AwaitingCertificate: "Đủ buổi, chờ cấp giấy xác nhận",
+  ReadyForPickup: "Đã cấp giấy, chờ nhận",
+  Collected: "Đã nhận giấy xác nhận",
+};
+export type Certificate = {
+  id: string;
+  number: string;
+  totalSessions: number;
+  requiredSessions: number;
+  issuedAt: string;
+  pickupFrom: string;
+  collectedAt: string | null;
+  revokedAt?: string | null;
+  revocationReason?: string | null;
+};
+export type CertificatePrint = {
+  certificate: Certificate;
+  studentCode: string;
+  fullName: string;
+  className: string;
+  faculty: string;
+  isReduced: boolean;
+};
+export type ReductionDecision = {
+  action: "Set" | "Removed";
+  requiredSessions: number | null;
+  evidenceReference: string | null;
+  decidedAt: string;
+};
+export type LaborProgress = {
+  totalRecognizedSessions: number;
+  completedCount: number;
+  requiredSessions: number | null;
+  remainingSessions: number | null;
+  standardRequiredSessions: number | null;
+  isReduced: boolean;
+  status: keyof typeof completionStatuses;
+  certificate: Certificate | null;
+  reduction: { requiredSessions: number; evidenceReference: string; decidedAt: string } | null;
+};
+export type CompletionRow = {
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  className: string;
+  faculty: string;
+  totalSessions: number;
+  requiredSessions: number;
+  isReduced: boolean;
+  certificate: Certificate | null;
 };
 export type StudentDashboard = {
   totalRecognizedSessions: number;
@@ -98,6 +167,7 @@ export type AdminDashboard = {
   completedCount: number;
   recentActivities: Activity[];
   awaitingResultsCount?: number;
+  awaitingCertificateCount?: number;
 };
 export type Pending = {
   id: string;

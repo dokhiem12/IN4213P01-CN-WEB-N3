@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using StudentLabor.Application;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Activities;
+using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Application.Features.AI;
 using StudentLabor.Application.Features.Recommendations;
@@ -23,6 +24,12 @@ public abstract class AuthenticatedController : ControllerBase
 [Route("api/auth")]
 public sealed class AuthController(IdentityService service) : AuthenticatedController
 {
+    [HttpPost("register"), EnableRateLimiting("signup")]
+    public async Task<IActionResult> Register(SignupInput input, [FromServices] SignupService signups, CancellationToken ct)
+    {
+        await signups.RegisterAsync(input, ct);
+        return Accepted();
+    }
     [HttpPost("login"), EnableRateLimiting("login")]
     public Task<LoginDto> Login(LoginInput input, CancellationToken ct) => service.LoginAsync(input, ct);
     [HttpGet("me"), Authorize]
@@ -30,6 +37,28 @@ public sealed class AuthController(IdentityService service) : AuthenticatedContr
     [HttpPost("logout"), Authorize]
     public IActionResult Logout() => NoContent();
 }
+[Authorize(Roles = "Admin"), Route("api/admin/signups")]
+public sealed class SignupsController(SignupService service) : AuthenticatedController
+{
+    [HttpGet]
+    public Task<StudentLabor.Application.Page<SignupDto>> List(int page = 1, CancellationToken ct = default) =>
+        service.ListAsync(page, ct);
+
+    [HttpPost("{id:guid}/approve")]
+    public async Task<IActionResult> Approve(Guid id, CancellationToken ct)
+    {
+        await service.ApproveAsync(id, ct);
+        return NoContent();
+    }
+
+    [HttpPost("{id:guid}/reject")]
+    public async Task<IActionResult> Reject(Guid id, CancellationToken ct)
+    {
+        await service.RejectAsync(id, ct);
+        return NoContent();
+    }
+}
+
 [Authorize(Roles = "Admin"), Route("api/admin/students")]
 public sealed class StudentsAdminController(IdentityService service) : AuthenticatedController
 {
@@ -39,6 +68,35 @@ public sealed class StudentsAdminController(IdentityService service) : Authentic
     [HttpGet("{id:guid}")] public Task<StudentDto> Get(Guid id, CancellationToken ct) => service.FindAsync(id, ct);
     [HttpPost] public Task<StudentDto> Create(StudentInput input, CancellationToken ct) => service.CreateAsync(input, ct);
     [HttpPut("{id:guid}")] public Task<StudentDto> Update(Guid id, StudentUpdate input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
+    [HttpGet("{id:guid}/completion")]
+    public Task<LaborProgress> Completion(Guid id, [FromServices] CompletionService completion, CancellationToken ct) =>
+        completion.ForStudentAsync(id, ct);
+    [HttpPut("{id:guid}/labor-reduction")]
+    public Task<LaborProgress> SetReduction(Guid id, ReductionInput input, [FromServices] CompletionService completion,
+        CancellationToken ct) => completion.SetReductionAsync(UserId, id, input, ct);
+    [HttpDelete("{id:guid}/labor-reduction")]
+    public Task<LaborProgress> RemoveReduction(Guid id, [FromServices] CompletionService completion, CancellationToken ct) =>
+        completion.RemoveReductionAsync(UserId, id, ct);
+    [HttpGet("{id:guid}/labor-reduction/history")]
+    public Task<IReadOnlyList<ReductionDecisionDto>> ReductionHistory(Guid id, [FromServices] CompletionService completion,
+        CancellationToken ct) => completion.ReductionHistoryAsync(id, ct);
+    [HttpPost("{id:guid}/certificate")]
+    public Task<CertificateDto> IssueCertificate(Guid id, [FromServices] CompletionService completion, CancellationToken ct) =>
+        completion.IssueCertificateAsync(UserId, id, ct);
+}
+[Authorize(Roles = "Admin"), Route("api/admin/certificates")]
+public sealed class CertificatesAdminController(CompletionService service) : AuthenticatedController
+{
+    [HttpGet]
+    public Task<StudentLabor.Application.Page<CompletionRow>> List(CompletionFilter filter = CompletionFilter.AwaitingCertificate,
+        int page = 1, CancellationToken ct = default) => service.ListAsync(filter, page, ct);
+    [HttpGet("{id:guid}")]
+    public Task<CertificatePrintDto> Get(Guid id, CancellationToken ct) => service.GetCertificateForPrintAsync(id, ct);
+    [HttpPost("{id:guid}/collect")]
+    public Task<CertificateDto> Collect(Guid id, CancellationToken ct) => service.CollectCertificateAsync(UserId, id, ct);
+    [HttpPost("{id:guid}/revoke")]
+    public Task<CertificateDto> Revoke(Guid id, RevokeCertificateInput input, CancellationToken ct) =>
+        service.RevokeCertificateAsync(UserId, id, input, ct);
 }
 [Authorize(Roles = "Student"), Route("api/students/me")]
 public sealed class StudentController(IdentityService identity, RegistrationService registrations) : AuthenticatedController
@@ -50,6 +108,7 @@ public sealed class StudentController(IdentityService identity, RegistrationServ
         registrations.MyHistoryAsync(UserId, status, page, from, to, ct);
     [HttpGet("labor-results")] public Task<ResultsDto> Results(int page = 1, CancellationToken ct = default) => registrations.MyResultsAsync(UserId, page, ct);
     [HttpGet("dashboard")] public Task<StudentDashboard> Dashboard(CancellationToken ct) => registrations.StudentDashboardAsync(UserId, ct);
+    [HttpGet("completion")] public Task<LaborProgress> Completion(CancellationToken ct) => registrations.MyProgressAsync(UserId, ct);
 }
 [Authorize(Roles = "Admin"), Route("api/admin/activities")]
 public sealed class ActivitiesAdminController(ActivityService service, RegistrationService registrations,
@@ -70,8 +129,8 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
     [HttpPost("{id:guid}/cancel")] public Task<ActivityDto> Cancel(Guid id, CancelActivityInput input, CancellationToken ct) =>
         service.CancelAsync(UserId, id, input, ct);
     [HttpGet("{id:guid}/registrations")]
-    public Task<StudentLabor.Application.Page<ActivityRegistration>> Registrations(Guid id, int page = 1, CancellationToken ct = default) =>
-        registrations.ForActivityAsync(id, page, ct);
+    public Task<StudentLabor.Application.Page<ActivityRegistration>> Registrations(Guid id, int page = 1, bool late = false,
+        CancellationToken ct = default) => registrations.ForActivityAsync(id, page, ct, late);
     [HttpPost("{id:guid}/registrations/assign")]
     public Task<IReadOnlyList<AssignmentOutcome>> Assign(Guid id, AssignRegistrationsInput input, CancellationToken ct) =>
         registrations.AssignAsync(UserId, id, input, ct);
@@ -85,6 +144,26 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
     public Task<AttendanceDto?> ResetAttendance(Guid id, Guid registrationId,
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] AttendanceResetInput? input, CancellationToken ct) =>
         participation.ResetAsync(UserId, id, registrationId, input ?? new(null), ct);
+    [HttpPost("{id:guid}/registrations/{registrationId:guid}/restore")]
+    public Task<RegistrationDto> Restore(Guid id, Guid registrationId, CancellationToken ct) =>
+        registrations.RestoreAsync(UserId, id, registrationId, ct);
+    [HttpPost("{id:guid}/weather")]
+    public Task<WeatherDto> RecordWeather(Guid id, WeatherInput input, CancellationToken ct) =>
+        participation.RecordWeatherAsync(UserId, id, input, ct);
+    [HttpDelete("{id:guid}/weather")]
+    public Task<WeatherUndoDto> UndoWeather(Guid id, CancellationToken ct) => participation.UndoWeatherAsync(id, ct);
+    [HttpPut("{id:guid}/registrations/{registrationId:guid}/area-leader")]
+    public Task<AreaLeaderDto> SetAreaLeader(Guid id, Guid registrationId, AreaLeaderInput input, CancellationToken ct) =>
+        participation.SetAreaLeaderAsync(id, registrationId, input, ct);
+    [HttpPut("{id:guid}/registrations/work-area")]
+    public Task<WorkAreaDto> AssignWorkArea(Guid id, WorkAreaInput input, CancellationToken ct) =>
+        participation.AssignWorkAreaAsync(id, input, ct);
+    [HttpPost("{id:guid}/work-areas/inspect")]
+    public Task<InspectionDto> InspectWorkArea(Guid id, InspectWorkAreaInput input, CancellationToken ct) =>
+        participation.InspectWorkAreaAsync(UserId, id, input, ct);
+    [HttpPost("{id:guid}/results/confirm-present")]
+    public Task<BulkConfirmDto> ConfirmPresent(Guid id, CancellationToken ct) =>
+        participation.ConfirmPresentAsync(UserId, id, ct);
     [HttpPost("{id:guid}/attendance/mark-unrecorded-absent")]
     public Task<BulkAbsenceDto> MarkUnrecordedAbsent(Guid id, CancellationToken ct) =>
         participation.MarkUnrecordedAbsentAsync(UserId, id, ct);

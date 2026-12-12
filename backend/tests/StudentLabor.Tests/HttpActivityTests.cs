@@ -160,7 +160,6 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
     [InlineData(ActivityStatus.Draft, "close")]
     [InlineData(ActivityStatus.Draft, "complete")]
     [InlineData(ActivityStatus.Open, "open")]
-    [InlineData(ActivityStatus.Open, "complete")]
     [InlineData(ActivityStatus.Closed, "close")]
     [InlineData(ActivityStatus.Completed, "open")]
     [InlineData(ActivityStatus.Completed, "close")]

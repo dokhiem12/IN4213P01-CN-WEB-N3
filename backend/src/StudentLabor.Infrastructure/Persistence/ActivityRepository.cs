@@ -97,6 +97,7 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
         await db.Results.Where(x => x.RecognizedHours != null && x.RecognizedSessions == null &&
                 registrations.Contains(x.RegistrationId))
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.RecognizedSessions, (decimal?)sessions), ct);
+        await SessionLedgerSql.BackfillActivityResultsAsync(db, activityId, ct);
     }
 
     internal static IQueryable<ActivityCount> WithCounts(IQueryable<LaborActivity> activities, LaborDbContext db) =>

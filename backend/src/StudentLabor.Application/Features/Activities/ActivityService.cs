@@ -6,7 +6,7 @@ namespace StudentLabor.Application.Features.Activities;
 public sealed record ActivityInput(string? Title, string? Description, string? Location, DateTimeOffset? StartAt,
     DateTimeOffset? EndAt, int? CreditSessions, int Capacity, DateTimeOffset? RegistrationDeadline = null,
     EnrollmentMode? EnrollmentMode = null, string? EligibleFaculty = null, string? EligibleClassName = null,
-    string? CompletionCriteria = null);
+    string? CompletionCriteria = null, WorkCategory? WorkCategory = null);
 public sealed record ActivityFilter(string? Search = null, ActivityStatus? Status = null,
     DateOnly? From = null, DateOnly? To = null, int Page = 1);
 public sealed record LegacySessionCreditInput(int? CreditSessions);
@@ -18,7 +18,9 @@ public sealed record ActivityDto(Guid Id, string Title, string Description, stri
     int? CreditSessions, DateTimeOffset? RegistrationDeadline = null, EnrollmentMode EnrollmentMode = EnrollmentMode.SelfRegistration,
     string? EligibleFaculty = null, string? EligibleClassName = null, string? CompletionCriteria = null,
     bool CanAssign = false, bool CanCancel = false, DateTimeOffset? CancelledAt = null, string? CancellationReason = null,
-    ActivityPhase Phase = ActivityPhase.Draft, DateTimeOffset? SelfCancellationDeadline = null);
+    ActivityPhase Phase = ActivityPhase.Draft, DateTimeOffset? SelfCancellationDeadline = null,
+    WorkCategory WorkCategory = WorkCategory.CampusCleaning, WeatherCondition? Weather = null, string? WeatherNote = null,
+    DateTimeOffset? EndedEarlyAt = null);
 
 public interface IActivityRepository
 {
@@ -35,13 +37,39 @@ public interface IActivityRepository
     Task ApplySessionsToLegacyResultsAsync(Guid activityId, int sessions, CancellationToken ct);
 }
 
+/// <summary>
+/// Weekly time reserved for registration handling, session counting and certificates (current process:
+/// Saturday afternoon). The boundaries are DEMO values from configuration; a null day disables the rule.
+/// </summary>
+public sealed record LaborSchedulePolicy(DayOfWeek? ReservedDay, TimeOnly ReservedFrom, TimeOnly ReservedTo)
+{
+    public static readonly LaborSchedulePolicy Default =
+        new(LaborCalendar.DefaultReservedDay, LaborCalendar.DefaultReservedFrom, LaborCalendar.DefaultReservedTo);
+
+    public bool Overlaps(DateTimeOffset start, DateTimeOffset end) =>
+        ReservedDay is { } day && LaborCalendar.OverlapsReservedTime(start, end, day, ReservedFrom, ReservedTo);
+
+    public string Message => ReservedDay is null ? "" :
+        $"{DayName(ReservedDay.Value)} {ReservedFrom:HH:mm}–{ReservedTo:HH:mm} dành cho đăng ký, thống kê buổi và cấp giấy xác nhận; không xếp đợt lao động.";
+
+    private static string DayName(DayOfWeek day) => day switch
+    {
+        DayOfWeek.Monday => "Thứ Hai", DayOfWeek.Tuesday => "Thứ Ba", DayOfWeek.Wednesday => "Thứ Tư",
+        DayOfWeek.Thursday => "Thứ Năm", DayOfWeek.Friday => "Thứ Sáu", DayOfWeek.Saturday => "Thứ Bảy",
+        _ => "Chủ nhật"
+    };
+}
+
 public interface ITransaction
 {
     Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken ct);
 }
 
-public sealed class ActivityService(IActivityRepository repository, ITransaction transaction, TimeProvider clock)
+public sealed class ActivityService(IActivityRepository repository, ITransaction transaction, TimeProvider clock,
+    LaborSchedulePolicy? schedulePolicy = null)
 {
+    private readonly LaborSchedulePolicy schedule = schedulePolicy ?? LaborSchedulePolicy.Default;
+
     public Task<OpenActivityCounts> CountOpenAsync(CancellationToken ct) => repository.CountOpenAsync(clock.GetUtcNow(), ct);
 
     public Task<Page<ActivityDto>> ListAsync(ActivityFilter filter, bool publishedOnly, bool availableOnly, CancellationToken ct,
@@ -74,7 +102,7 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         transaction.RunAsync(async token =>
         {
             var now = clock.GetUtcNow();
-            var data = Validate(input, now);
+            var data = Validate(input, now, schedule);
             var activity = new LaborActivity
             {
                 Title = data.Title!,
@@ -87,6 +115,7 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
                 EligibleFaculty = data.EligibleFaculty,
                 EligibleClassName = data.EligibleClassName,
                 CompletionCriteria = data.CompletionCriteria,
+                WorkCategory = data.WorkCategory ?? WorkCategory.CampusCleaning,
                 Capacity = data.Capacity,
                 CreditSessions = data.CreditSessions,
                 CreatedBy = adminId,
@@ -102,12 +131,21 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         {
             var activity = await RequireAsync(id, false, true, token);
             var now = clock.GetUtcNow();
-            if (activity.Status is ActivityStatus.Completed or ActivityStatus.Cancelled || now >= activity.StartAt && activity.IsPublished)
-                throw new AppException("ACTIVITY_LOCKED", "Đợt đã bắt đầu hoặc đã hoàn tất.");
+            if (activity.Status is ActivityStatus.Completed or ActivityStatus.Cancelled)
+                throw new AppException("ACTIVITY_LOCKED", "Đợt đã hoàn tất hoặc đã hủy.");
             var legacyHours = activity.CreditSessions is null ? activity.CreditHours : null;
             if (legacyHours is not null && input.CreditSessions is > 0)
                 throw new AppException("ACTIVITY_LEGACY_CREDIT_REQUIRED", "Hãy cài số buổi ở trang chi tiết đợt cũ.");
-            var data = Validate(input, now, legacyHours, activity.RegistrationDeadline);
+            var data = Validate(input, now, schedule, legacyHours, activity.RegistrationDeadline, activity.StartAt, activity.EndAt);
+            // Spec MO_RONG 3.2: once the activity has started only descriptive fields may change.
+            if (activity.IsPublished && now >= activity.StartAt && (data.StartAt != activity.StartAt ||
+                    data.EndAt != activity.EndAt || data.CreditSessions != activity.CreditSessions ||
+                    data.Capacity != activity.Capacity || data.RegistrationDeadline != activity.RegistrationDeadline ||
+                    (data.EnrollmentMode ?? activity.EnrollmentMode) != activity.EnrollmentMode ||
+                    data.EligibleFaculty != activity.EligibleFaculty || data.EligibleClassName != activity.EligibleClassName ||
+                    data.CompletionCriteria != activity.CompletionCriteria ||
+                    (data.WorkCategory ?? activity.WorkCategory) != activity.WorkCategory))
+                throw new AppException("ACTIVITY_LOCKED", "Đợt đã bắt đầu: chỉ sửa được tên, mô tả và địa điểm.");
             var count = await repository.CountRegistrationsAsync(id, token);
             if ((activity.StartAt != data.StartAt || activity.EndAt != data.EndAt || activity.CreditSessions != data.CreditSessions ||
                  activity.CompletionCriteria != data.CompletionCriteria) &&
@@ -126,6 +164,7 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             activity.EligibleFaculty = data.EligibleFaculty;
             activity.EligibleClassName = data.EligibleClassName;
             activity.CompletionCriteria = data.CompletionCriteria;
+            activity.WorkCategory = data.WorkCategory ?? activity.WorkCategory;
             activity.Capacity = data.Capacity;
             activity.CreditSessions = data.CreditSessions;
             activity.UpdatedAt = now;
@@ -167,8 +206,9 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
                     break;
                 case ActivityStatus.Closed when activity.Status == ActivityStatus.Open:
                     break;
-                case ActivityStatus.Completed when activity.Status == ActivityStatus.Closed:
-                    if (now < activity.EndAt) throw RegistrationRules.NotEnded();
+                // An ended activity can be finalized straight from Open; registration is impossible after the start.
+                case ActivityStatus.Completed when activity.Status is ActivityStatus.Open or ActivityStatus.Closed:
+                    if (!activity.HasEndedAt(now)) throw RegistrationRules.NotEnded();
                     var unresolved = await repository.CountUnresolvedAsync(id, token);
                     if (unresolved > 0)
                         throw new AppException("UNRESOLVED_REGISTRATIONS", $"Còn {unresolved} đăng ký cần xử lý.");
@@ -221,11 +261,13 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             activity.EligibleFaculty, activity.EligibleClassName, activity.CompletionCriteria,
             RegistrationRules.AssignmentBlock(activity, now) is null,
             (activity.Status is ActivityStatus.Open or ActivityStatus.Closed) && now < activity.StartAt,
-            activity.CancelledAt, activity.CancellationReason, activity.PhaseAt(now), activity.SelfCancellationDeadline);
+            activity.CancelledAt, activity.CancellationReason, activity.PhaseAt(now), activity.SelfCancellationDeadline,
+            activity.WorkCategory, activity.Weather, activity.WeatherNote, activity.EndedEarlyAt);
     }
 
-    private static ActivityInput Validate(ActivityInput input, DateTimeOffset now, decimal? legacyHours = null,
-        DateTimeOffset? currentDeadline = null)
+    private static ActivityInput Validate(ActivityInput input, DateTimeOffset now, LaborSchedulePolicy schedule,
+        decimal? legacyHours = null,
+        DateTimeOffset? currentDeadline = null, DateTimeOffset? currentStart = null, DateTimeOffset? currentEnd = null)
     {
         var validation = new InputValidation();
         var title = validation.Required(input.Title, 200, "title");
@@ -239,10 +281,16 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         if (criteria?.Length > 4000) validation.Add("completionCriteria", "Tiêu chí tối đa 4.000 ký tự.");
         if (input.EnrollmentMode is { } mode && !Enum.IsDefined(mode))
             validation.Add("enrollmentMode", "Chọn cách nhận danh sách hợp lệ.");
-        if (input.StartAt is null || input.StartAt <= now || input.StartAt.Value.Year > 2099)
+        if (input.WorkCategory is { } category && !Enum.IsDefined(category))
+            validation.Add("workCategory", "Chọn loại công việc hợp lệ.");
+        if (input.StartAt is null || (input.StartAt <= now && input.StartAt != currentStart) || input.StartAt.Value.Year > 2099)
             validation.Add("startAt", "Chọn thời điểm bắt đầu trong tương lai, tối đa đến năm 2099.");
         if (input.EndAt is null || input.EndAt <= input.StartAt || input.EndAt.Value.Year > 2099)
             validation.Add("endAt", "Thời điểm kết thúc phải sau thời điểm bắt đầu.");
+        // Only a new or changed schedule is checked, so activities created before this rule stay editable.
+        else if (input.StartAt is not null && (input.StartAt != currentStart || input.EndAt != currentEnd) &&
+                 schedule.Overlaps(input.StartAt!.Value, input.EndAt.Value))
+            validation.Add("startAt", schedule.Message);
         if (input.RegistrationDeadline > input.StartAt || input.RegistrationDeadline is { Year: < 2000 or > 2099 })
             validation.Add("registrationDeadline", "Hạn đăng ký phải chậm nhất là giờ bắt đầu đợt.");
         else if (input.RegistrationDeadline is { } deadline && deadline != currentDeadline && deadline <= now)

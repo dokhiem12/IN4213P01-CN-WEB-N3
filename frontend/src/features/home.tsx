@@ -1,0 +1,187 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { CampusScene } from "@/components/campus-scene";
+import { AccessLink } from "@/components/access-link";
+import { ArrowRight, ArrowUpRight, BookOpen, ChevronDown, CircleHelp, Leaf, Play, X } from "lucide-react";
+import { CampusFooter } from "@/components/campus-footer";
+import { CampusBrand } from "@/components/campus-brand";
+import { ServiceArt } from "@/components/service-art";
+import { Login } from "@/features/login";
+import { useSession } from "@/features/auth-context";
+import "@/app/home.css";
+
+const services = [
+  ["activities", "Đăng ký lao động", "Tìm đợt còn chỗ theo lịch học của bạn."],
+  ["registrations", "Lịch tham gia", "Xem lịch đã đăng ký và nơi tập trung."],
+  ["profile", "Kết quả lao động", "Tra cứu số buổi đã được công nhận."],
+] as const;
+
+const adminServices = [
+  ["activities", "Đợt lao động", "Quản lý lịch và danh sách đăng ký.", "/admin/activities"],
+  ["registrations", "Sinh viên", "Tra cứu hồ sơ và số buổi tích lũy.", "/admin/students"],
+  ["profile", "Giấy xác nhận", "Xem danh sách chờ cấp và nhận giấy.", "/admin/certificates"],
+] as const;
+
+const steps = [
+  ["Chọn đợt phù hợp", "Đăng nhập bằng tài khoản sinh viên. Mở Đợt lao động để xem thời gian, địa điểm và số buổi của từng đợt."],
+  ["Xác nhận đăng ký", "Đọc tiêu chí hoàn thành rồi chọn Đăng ký. Kiểm tra lịch trong mục Lao động của tôi trước khi đến điểm tập trung."],
+  ["Tham gia và xem kết quả", "Gặp cán bộ để điểm danh, nhận việc và nghiệm thu trước khi ra về. Số buổi được cập nhật khi cán bộ xác nhận kết quả."],
+];
+
+const questions = [
+  ["Tôi chưa có tài khoản thì làm thế nào?", "Chọn Đăng nhập, sau đó chọn Đăng ký ngay. Điền thông tin và gửi yêu cầu. Sau khi cán bộ duyệt, dùng mã sinh viên và mật khẩu đã tạo để đăng nhập."],
+  ["Tôi có thể đăng ký hai đợt cùng giờ không?", "Bạn có thể chọn một trong hai đợt. Hệ thống kiểm tra lịch riêng của bạn và cho phép hai đợt liền nhau nếu giờ kết thúc đợt trước trùng giờ bắt đầu đợt sau."],
+  ["Tôi có thể hủy đăng ký khi nào?", "Trong bản DEMO, bạn có thể chọn Tự hủy ở mục Lao động của tôi khi còn ít nhất 24 giờ trước lúc bắt đầu. Suất được trả lại ngay khi hủy thành công."],
+  ["Tôi xem tiến độ và giấy xác nhận ở đâu?", "Mở Tổng quan sau khi đăng nhập. Mục Tiến độ lao động hiển thị số buổi đã được công nhận và tình trạng giấy xác nhận. Khi nhận giấy, bạn nộp lại cho khoa."],
+];
+
+const anchors = [
+  ["trang-chu", "Trang chủ"], ["tien-ich", "Tiện ích"], ["huong-dan", "Hướng dẫn"], ["hoi-dap", "Hỏi đáp"],
+] as const;
+
+function HomeNav() {
+  const [current, setCurrent] = useState<string>("trang-chu");
+  useEffect(() => {
+    const sections = anchors.map(([id]) => document.getElementById(id)!);
+    function update() {
+      const visible = sections.filter(section => section.getBoundingClientRect().top <= 145);
+      const requested = visible.find(section => "#" + section.id === window.location.hash);
+      const last = visible.at(-1);
+      // The guide and FAQ share a row on desktop.
+      setCurrent(requested && last && requested.offsetTop === last.offsetTop ? requested.id : last?.id ?? "trang-chu");
+    }
+    update();
+    window.addEventListener("hashchange", update);
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("hashchange", update);
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+  return (
+    <nav aria-label="Điều hướng trang chủ">
+      {anchors.map(([id, title]) => (
+        <a key={id} href={"#" + id} aria-current={current === id ? "location" : undefined}>{title}</a>
+      ))}
+    </nav>
+  );
+}
+
+function QuickGuide({ destination }: { destination: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [index, setIndex] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  function moveTo(step: number) {
+    setIndex(step);
+    heading.current?.focus();
+  }
+  const [title, text] = steps[index];
+  return (
+    <>
+      <button className="guide-trigger" type="button" onClick={() => {
+        setIndex(0);
+        dialog.current?.showModal();
+      }}>
+        <span><Play size={15} fill="currentColor" /></span> Hướng dẫn nhanh
+      </button>
+      <dialog ref={dialog} aria-label="Hướng dẫn tham gia" className="quick-guide">
+        <button className="guide-close" type="button" aria-label="Đóng hướng dẫn" onClick={() => dialog.current?.close()}>
+          <X size={20}/>
+        </button>
+        <div className={"guide-art service-" + services[index][0]}>
+          <ServiceArt key={title} kind={services[index][0]} />
+        </div>
+        <div className="guide-body">
+          <div aria-live="polite" aria-atomic="true">
+            <small>Bước {index + 1} / {steps.length}</small>
+            <h2 ref={heading} tabIndex={-1}>{title}</h2>
+            <p>{text}</p>
+          </div>
+          <div className="guide-controls">
+            <button className="btn" type="button" disabled={!index} onClick={() => moveTo(index - 1)}>Quay lại</button>
+            {index < steps.length - 1
+              ? <button className="btn primary" type="button" onClick={() => moveTo(index + 1)}>Tiếp theo <ArrowRight size={16}/></button>
+              : <AccessLink className="btn primary" href={destination} onOpen={() => dialog.current?.close()}>Xem các đợt <ArrowRight size={16}/></AccessLink>}
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+export function Home({ loginOpen = false }: { loginOpen?: boolean }) {
+  const { session } = useSession();
+  const admin = session?.account.role === "Admin";
+  const activities = admin ? "/admin/activities" : session ? "/student/activities" : "/login?next=activities";
+  const dashboard = session ? "/" + session.account.role.toLowerCase() + "/dashboard" : "/login";
+  return (
+    <>
+    <div className="welcome" id="trang-chu" aria-hidden={loginOpen || undefined}>
+      <header className="welcome-head">
+        <div className="welcome-wrap">
+          <CampusBrand />
+          <HomeNav />
+          <AccessLink href={dashboard} className="btn primary">{session ? "Tổng quan" : "Đăng nhập"} <ArrowRight size={17}/></AccessLink>
+        </div>
+      </header>
+      <main className="welcome-main">
+        <section className="campus-hero">
+          <div className="welcome-wrap hero-inner">
+            <div className="hero-copy">
+              <div className="hero-label"><Leaf size={17}/> Cổng đăng ký lao động</div>
+              <h1>Chung tay vì một<br/><em>khuôn viên xanh
+                <svg aria-hidden="true" viewBox="0 0 224 23" fill="currentColor">
+                  <path d="M3 16Q91 -6 221 9Q105 6 4 22Z"/>
+                  <path d="M61 21Q109 11 194 14Q107 15 61 23Z"/>
+                </svg>
+              </em></h1>
+              <p>Chọn đợt lao động phù hợp với lịch học, theo dõi lịch tham gia và xem số buổi bạn đã tích lũy.</p>
+              <div className="hero-actions">
+                <AccessLink className="btn primary" href={activities}>{admin ? "Quản lý đợt" : "Tìm đợt lao động"} <ArrowRight size={19}/></AccessLink>
+                <QuickGuide destination={activities} />
+              </div>
+            </div>
+            <CampusScene />
+          </div>
+        </section>
+        <section id="tien-ich" className="welcome-wrap">
+          <h2>{admin ? "Tiện ích quản trị" : "Tiện ích sinh viên"}</h2>
+          <div className="service-grid">
+            {(admin ? adminServices : services).map(([kind, title, text, adminPath]) => (
+              <AccessLink key={kind} className={"service-tile service-" + kind}
+                href={adminPath ?? (session ? "/student/" + kind : "/login?next=" + kind)}>
+                <h3>{title}</h3>
+                <p>{text}</p>
+                <span><ArrowUpRight size={19}/></span>
+                <ServiceArt kind={kind} />
+              </AccessLink>
+            ))}
+          </div>
+        </section>
+        <section className="welcome-wrap guest-info">
+          <div id="huong-dan">
+            <h2><BookOpen size={24}/>Hướng dẫn tham gia</h2>
+            <ol>{steps.map(([title, text], i) => (
+              <li key={title}><span>0{i+1}</span><div><h3>{title}</h3><p>{text}</p></div></li>
+            ))}</ol>
+          </div>
+          <div id="hoi-dap">
+            <h2><CircleHelp size={25}/>Câu hỏi thường gặp</h2>
+            {questions.map(([title, text]) => (
+              <details key={title}>
+                <summary>{title}<ChevronDown size={18}/></summary>
+                <p>{text}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+      </main>
+      <CampusFooter dashboard={dashboard} />
+    </div>
+    {loginOpen && <Login />}
+    </>
+  );
+}

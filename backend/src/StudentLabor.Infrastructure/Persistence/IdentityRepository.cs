@@ -43,10 +43,7 @@ public sealed class IdentityRepository(LaborDbContext db) : IIdentityRepository
                                where registration.StudentId == student.Id && registration.Status == RegistrationStatus.Completed &&
                                    result.RecognizedSessions == null
                                select result.RecognizedHours).Sum() ?? 0,
-                              (from registration in db.Registrations
-                               join result in db.Results on registration.Id equals result.RegistrationId
-                               where registration.StudentId == student.Id && registration.Status == RegistrationStatus.Completed
-                               select result.RecognizedSessions).Sum() ?? 0m))
+                              db.SessionCredits.Where(x => x.StudentId == student.Id).Sum(x => (decimal?)x.Sessions) ?? 0m))
             .Skip(Page<StudentDto>.Offset(page)).Take(Page<StudentDto>.Size + 1).ToListAsync(ct);
         return Page<StudentDto>.From(rows, page);
     }

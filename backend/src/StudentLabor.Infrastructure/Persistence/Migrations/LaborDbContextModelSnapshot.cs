@@ -111,6 +111,79 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.ToTable("chat_turns", (string)null);
                 });
 
+            modelBuilder.Entity("StudentLabor.Domain.CompletionCertificate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CollectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CollectedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("IssuedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset>("PickupFrom")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("RequiredSessions")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RevocationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RevokedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("TotalSessions")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CollectedBy");
+
+                    b.HasIndex("IssuedBy");
+
+                    b.HasIndex("Number")
+                        .IsUnique()
+                        .HasDatabaseName("ux_certificates_number");
+
+                    b.HasIndex("RevokedBy");
+
+                    b.HasIndex("StudentId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_certificates_student")
+                        .HasFilter(" \"RevokedAt\" IS NULL ");
+
+                    b.ToTable("completion_certificates", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_certificates_collected", "(\"CollectedAt\" IS NULL) = (\"CollectedBy\" IS NULL)\nAND (\"CollectedAt\" IS NULL OR \"CollectedAt\" >= \"PickupFrom\")");
+
+                            t.HasCheckConstraint("ck_certificates_revoked", "(\"RevokedAt\" IS NULL) = (\"RevokedBy\" IS NULL)\nAND (\"RevokedAt\" IS NULL) = (\"RevocationReason\" IS NULL)\nAND (\"RevokedAt\" IS NULL OR \"CollectedAt\" IS NULL)");
+
+                            t.HasCheckConstraint("ck_certificates_sessions", " \"RequiredSessions\" > 0 AND \"TotalSessions\" >= \"RequiredSessions\" AND \"PickupFrom\" > \"IssuedAt\" ");
+                        });
+                });
+
             modelBuilder.Entity("StudentLabor.Domain.Conversation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -185,6 +258,9 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("EndAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("EndedEarlyAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("EnrollmentMode")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -216,6 +292,21 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Weather")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<string>("WeatherNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("WorkCategory")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("CampusCleaning");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CancelledBy");
@@ -238,7 +329,81 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_activities_status", " \"Status\" IN ('Draft','Open','Closed','Completed','Cancelled') ");
 
+                            t.HasCheckConstraint("ck_activities_weather", "(\"Weather\" IS NULL OR \"Weather\" IN ('LightRain','HeavyRain'))\nAND (\"Weather\" IS NOT NULL OR (\"WeatherNote\" IS NULL AND \"EndedEarlyAt\" IS NULL))\nAND (\"EndedEarlyAt\" IS NULL OR (\"EndedEarlyAt\" >= \"StartAt\" AND \"EndedEarlyAt\" < \"EndAt\"))");
+
                             t.HasCheckConstraint("ck_activities_window", " \"EndAt\" > \"StartAt\"  ");
+
+                            t.HasCheckConstraint("ck_activities_work_category", " \"WorkCategory\" IN ('CampusCleaning','EventSupport') ");
+                        });
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.LaborReduction", b =>
+                {
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DecidedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EvidenceReference")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int>("RequiredSessions")
+                        .HasColumnType("integer");
+
+                    b.HasKey("StudentId");
+
+                    b.HasIndex("DecidedBy");
+
+                    b.ToTable("labor_reductions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_labor_reductions_required", " \"RequiredSessions\" > 0 ");
+                        });
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.LaborReductionDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<DateTimeOffset>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DecidedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EvidenceReference")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int?>("RequiredSessions")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DecidedBy");
+
+                    b.HasIndex("StudentId", "DecidedAt");
+
+                    b.ToTable("labor_reduction_decisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_reduction_decisions_action", " \"Action\" IN ('Set','Removed') ");
+
+                            t.HasCheckConstraint("ck_reduction_decisions_values", "CASE WHEN \"Action\" = 'Set' THEN \"RequiredSessions\" > 0 AND \"EvidenceReference\" IS NOT NULL\nELSE \"RequiredSessions\" IS NULL AND \"EvidenceReference\" IS NULL END");
                         });
                 });
 
@@ -260,6 +425,11 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<bool>("CancelledByActivity")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsAreaLeader")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTimeOffset>("RegisteredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -278,6 +448,10 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("StudentId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("WorkArea")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AssignedBy");
@@ -291,11 +465,19 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ux_registrations_activity_student")
                         .HasFilter(" \"Status\" <> 'Cancelled' ");
 
+                    b.HasIndex("ActivityId", "WorkArea");
+
                     b.HasIndex("StudentId", "Status");
+
+                    b.HasIndex(new[] { "ActivityId", "WorkArea" }, "ux_registrations_area_leader")
+                        .IsUnique()
+                        .HasFilter(" \"IsAreaLeader\" AND \"Status\" <> 'Cancelled' ");
 
                     b.ToTable("labor_registrations", null, t =>
                         {
                             t.HasCheckConstraint("ck_registrations_activity_cancellation", " NOT \"CancelledByActivity\" OR \"Status\" = 'Cancelled' ");
+
+                            t.HasCheckConstraint("ck_registrations_area_leader", " NOT \"IsAreaLeader\" OR \"WorkArea\" IS NOT NULL ");
 
                             t.HasCheckConstraint("ck_registrations_cancelled_at", " (\"Status\" = 'Cancelled') = (\"CancelledAt\" IS NOT NULL) ");
 
@@ -309,6 +491,11 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                 {
                     b.Property<Guid>("RegistrationId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("ByWeather")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<DateTimeOffset>("ConfirmedAt")
                         .HasColumnType("timestamp with time zone");
@@ -377,6 +564,51 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.ToTable("pending_actions", (string)null);
                 });
 
+            modelBuilder.Entity("StudentLabor.Domain.SessionCreditEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RecordedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Sessions")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordedBy");
+
+                    b.HasIndex("StudentId");
+
+                    b.HasIndex("SourceKind", "SourceId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_session_credit_source");
+
+                    b.ToTable("session_credit_entries", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_session_credit_activity_result", " \"SourceKind\" <> 'ActivityResult' OR \"Sessions\" >= 0 ");
+
+                            t.HasCheckConstraint("ck_session_credit_source", " \"SourceKind\" IN ('ActivityResult') ");
+                        });
+                });
+
             modelBuilder.Entity("StudentLabor.Domain.Student", b =>
                 {
                     b.Property<Guid>("Id")
@@ -422,6 +654,53 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("students", (string)null);
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.StudentSignup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ClassName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("Faculty")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("StudentCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentCode")
+                        .IsUnique()
+                        .HasDatabaseName("ux_signups_code");
+
+                    b.ToTable("student_signups", (string)null);
                 });
 
             modelBuilder.Entity("StudentLabor.Domain.UserAccount", b =>
@@ -609,6 +888,31 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("StudentLabor.Domain.CompletionCertificate", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CollectedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("IssuedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("RevokedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StudentLabor.Domain.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("StudentLabor.Domain.LaborActivity", b =>
                 {
                     b.HasOne("StudentLabor.Domain.UserAccount", null)
@@ -619,6 +923,36 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.HasOne("StudentLabor.Domain.UserAccount", null)
                         .WithMany()
                         .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.LaborReduction", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("DecidedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentLabor.Domain.Student", null)
+                        .WithOne()
+                        .HasForeignKey("StudentLabor.Domain.LaborReduction", "StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.LaborReductionDecision", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("DecidedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentLabor.Domain.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -669,6 +1003,21 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ConversationId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.SessionCreditEntry", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("RecordedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentLabor.Domain.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

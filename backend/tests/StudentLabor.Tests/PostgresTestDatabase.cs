@@ -89,6 +89,8 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
     public async Task<ActivityDto> CreateActivity(int capacity = 2)
     {
         var start = Clock.GetUtcNow().AddDays(2);
+        // The shared test clock moves between tests; keep generated activities out of the reserved Saturday afternoon.
+        while (LaborCalendar.OverlapsReservedTime(start, start.AddHours(2))) start = start.AddDays(1);
         var activity = await Use<ActivityService, ActivityDto>(service => service.CreateAsync(AdminId,
             new("TEST DEMO " + Guid.NewGuid().ToString("N"), "Công việc kiểm thử DEMO", "Địa điểm DEMO",
                 start, start.AddHours(2), 2, capacity), default));

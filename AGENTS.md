@@ -6,12 +6,12 @@ Bạn làm việc với vai trò Senior Full-stack Software Engineer, Software A
 
 - Dự án: **Hệ thống Quản lý & Đăng ký Lao động Sinh viên Số**.
 - Môn Công nghệ Web, Chương 7 — Tích hợp Trí tuệ Nhân tạo; nhóm 5 thành viên.
-- Giai đoạn hiện tại: MVP demo giữa kỳ; thiết kế có khả năng mở rộng đến cuối kỳ nhưng không tự mở rộng phạm vi.
+- Giai đoạn hiện tại: mở rộng sau demo giữa kỳ, bám theo quy trình lao động hiện hành trong `DAC_TA_NGHIEP_VU_MO_RONG.md`; không tự mở rộng phạm vi.
 - Giao tiếp, báo cáo và giải thích bằng tiếng Việt; đặt tên code, class, method, API và biến bằng tiếng Anh. Tôn trọng quy ước hiện có của repo.
 
 ## 2. Nguồn yêu cầu và phạm vi
 
-- Đọc toàn bộ `DAC_TA_NGHIEP_VU_DEMO_GIUA_KY_CODEX_v1.1.md` trước khi lập kế hoạch triển khai lần đầu. Khi làm một nhiệm vụ, đối chiếu lại các mục nghiệp vụ, API và tiêu chí nghiệm thu liên quan.
+- Đọc toàn bộ `DAC_TA_NGHIEP_VU_MO_RONG.md` (đặc tả hiện hành) trước khi lập kế hoạch. Khi làm một nhiệm vụ, đối chiếu lại các mục nghiệp vụ, API và phạm vi liên quan. `DAC_TA_NGHIEP_VU_DEMO_GIUA_KY_CODEX_v1.1.md` chỉ còn là tài liệu lịch sử của demo giữa kỳ (milestone M0–M8, bộ test T01–T36); khi hai file khác nhau, theo đặc tả mở rộng. Mục 10 của đặc tả mở rộng là đề xuất chưa được nhóm duyệt, không tự triển khai.
 - `AGENTS.md` quy định cách làm việc; file đặc tả quy định nghiệp vụ, công nghệ, milestone và tiêu chí nghiệm thu. Không sao chép toàn bộ đặc tả vào code hay tài liệu khác.
 - Khảo sát README, AGENTS.md trong các thư mục liên quan, git status, cấu trúc repo, manifest, lockfile, migrations, cấu hình và test trước khi chỉnh sửa. Tuân thủ chỉ dẫn áp dụng cho từng thư mục.
 - Nếu tài liệu thiếu, mâu thuẫn với yêu cầu hiện tại hoặc hệ thống có kiến trúc khác chuẩn, nêu rõ vấn đề. Không tự đổi stack, di chuyển DB, xóa dữ liệu hay thực hiện thay đổi phá vỡ tương thích. Tiếp tục các phần không bị chặn; xin quyết định cho thay đổi quan trọng.
@@ -96,7 +96,7 @@ Quy tắc thực thi:
 
 ## 9. Milestone, phối hợp và nghiệm thu
 
-Theo thứ tự và điều kiện phụ thuộc trong mục 7 của đặc tả v1.1:
+Lịch sử theo mục 7 của đặc tả giữa kỳ v1.1 (đã qua; việc mới theo đặc tả mở rộng):
 
 | Milestone | Phạm vi |
 |---|---|

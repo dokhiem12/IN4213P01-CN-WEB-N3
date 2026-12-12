@@ -50,6 +50,42 @@ public sealed class HttpBoundaryTests(ApiTestFixture fixture) : IClassFixture<Ap
         Assert.Equal(before, await fixture.Database.Use<LaborDbContext, int>(db => db.Students.CountAsync()));
     }
 
+    [Theory]
+    [InlineData("POST", "certificates/00000000-0000-0000-0000-000000000001/collect")]
+    [InlineData("GET", "certificates?filter=AwaitingCertificate")]
+    [InlineData("POST", "students/{student}/certificate")]
+    [InlineData("PUT", "students/{student}/labor-reduction")]
+    [InlineData("POST", "activities/00000000-0000-0000-0000-000000000001/weather")]
+    [InlineData("POST", "activities/00000000-0000-0000-0000-000000000001/work-areas/inspect")]
+    [InlineData("DELETE", "activities/00000000-0000-0000-0000-000000000001/weather")]
+    [InlineData("PUT", "activities/00000000-0000-0000-0000-000000000001/registrations/00000000-0000-0000-0000-000000000002/area-leader")]
+    [InlineData("GET", "activities/00000000-0000-0000-0000-000000000001/registrations?late=true")]
+    [InlineData("GET", "certificates/00000000-0000-0000-0000-000000000001")]
+    [InlineData("POST", "certificates/00000000-0000-0000-0000-000000000001/revoke")]
+    [InlineData("GET", "students/{student}/labor-reduction/history")]
+    [InlineData("DELETE", "students/{student}/labor-reduction")]
+    public async Task StudentCannotUseCompletionOrFieldOperations(string method, string route)
+    {
+        var student = await fixture.Database.CreateStudent();
+        using var request = await Authenticated(new HttpMethod(method),
+            "/api/admin/" + route.Replace("{student}", student.Id.ToString()), "demo.student.a",
+            new { requiredSessions = 1, evidenceReference = "DEMO", condition = "HeavyRain", workArea = "DEMO" });
+        using var response = await fixture.Client.SendAsync(request);
+        await AssertProblem(response, HttpStatusCode.Forbidden, "FORBIDDEN");
+        Assert.Equal(0, await fixture.Database.Use<LaborDbContext, int>(db => db.Reductions.CountAsync(x => x.StudentId == student.Id)));
+    }
+
+    [Fact]
+    public async Task StudentReadsOwnCompletionProgress()
+    {
+        using var request = await Authenticated(HttpMethod.Get, "/api/students/me/completion", "demo.student.a", new { });
+        using var response = await fixture.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(18, body.RootElement.GetProperty("requiredSessions").GetInt32());
+        Assert.Equal("InProgress", body.RootElement.GetProperty("status").GetString());
+    }
+
     [Fact]
     public async Task T02_ExpiredSignedTokenCannotWrite()
     {

@@ -1,0 +1,392 @@
+"use client";
+
+import { ProgressRing } from "@/components/progress-ring";
+import Link from "next/link";
+import { useState, type FormEvent } from "react";
+import { FileText, Printer } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeading } from "@/components/ui/page-heading";
+import {
+  api,
+  ApiError,
+  completionStatuses,
+  formatSessions,
+  time,
+  type Certificate,
+  type CertificatePrint,
+  type CompletionRow,
+  type LaborProgress,
+  type Page,
+  type ReductionDecision,
+  type Session,
+} from "@/lib/api";
+import { useData } from "@/lib/use-data";
+
+function errorText(error: unknown, field?: string) {
+  return error instanceof ApiError && field ? (error.fieldErrors[field]?.[0] ?? error.message) : (error as Error).message;
+}
+
+/** Asks for the revocation reason; null when the admin cancels. */
+function askRevokeReason(certificate: Certificate) {
+  const reason = window.prompt(
+    `Thu hồi giấy số ${certificate.number}? Nhập lý do (bắt buộc). Sau khi thu hồi có thể cấp lại giấy mới.`);
+  return reason === null ? null : reason.trim();
+}
+
+function Requirement({ progress }: { progress: LaborProgress }) {
+  if (progress.requiredSessions == null) return <>{formatSessions(progress.totalRecognizedSessions)} buổi</>;
+  return (
+    <>
+      {formatSessions(progress.totalRecognizedSessions)}/{progress.requiredSessions} buổi
+      {progress.isReduced && progress.standardRequiredSessions != null &&
+        ` (đã giảm từ ${progress.standardRequiredSessions})`}
+    </>
+  );
+}
+
+function nextStep(progress: LaborProgress) {
+  const certificate = progress.certificate;
+  switch (progress.status) {
+    case "InProgress":
+      return `Còn thiếu ${formatSessions(progress.remainingSessions ?? 0)} buổi.`;
+    case "AwaitingCertificate":
+      return "Bộ phận phụ trách lập giấy xác nhận trong khung giờ dành cho thống kê (mặc định chiều thứ Bảy).";
+    case "ReadyForPickup":
+      return certificate ? `Nhận giấy số ${certificate.number} từ ${time(certificate.pickupFrom)}, sau đó nộp về khoa.` : "";
+    case "Collected":
+      return "Đã nhận giấy xác nhận. Hãy nộp giấy về khoa của bạn.";
+    default:
+      return "Số buổi phải đạt chưa được cấu hình trên hệ thống DEMO.";
+  }
+}
+
+/** Student view: progress toward the requirement and the certificate step, read from the backend. */
+export function StudentCompletionCard({ session }: { session: Session }) {
+  const { data, error } = useData<LaborProgress>("students/me/completion", session);
+  if (error) return <p className="error" role="alert">{error}</p>;
+  // Render nothing until a response that matches the contract arrives.
+  if (!data || !(data.status in completionStatuses)) return null;
+  return (
+    <section className="card" aria-labelledby="completion-heading">
+      <div className="panel-head">
+        <h2 id="completion-heading">Tiến độ lao động</h2>
+        <span className={"badge completion-" + data.status.toLowerCase()}>{completionStatuses[data.status]}</span>
+      </div>
+      <ProgressRing value={data.totalRecognizedSessions} total={data.requiredSessions}>
+        <strong><Requirement progress={data} /></strong>
+        <p>{nextStep(data)}</p>
+      </ProgressRing>
+      <p className="cell-sub">Số buổi phải đạt là mức DEMO; đối chiếu văn bản chính thức của trường.</p>
+    </section>
+  );
+}
+
+/** Admin view on a student's record: reduced requirement (with evidence reference) and certificate issuing. */
+export function StudentCompletionPanel({ session, studentId }: { session: Session; studentId: string }) {
+  const { data, error, reload } = useData<LaborProgress>(`admin/students/${studentId}/completion`, session);
+  const history = useData<ReductionDecision[]>(`admin/students/${studentId}/labor-reduction/history`, session);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const [message, setMessage] = useState("");
+  const locked = Boolean(data?.certificate);
+
+  async function run<T>(method: string, path: string, body: unknown, done: (result: T) => string, field?: string) {
+    setBusy(true);
+    setFailure("");
+    setMessage("");
+    try {
+      const result = await api<T>(path, session, method, body);
+      setMessage(done(result));
+      reload();
+      history.reload();
+    } catch (failed) {
+      setFailure(errorText(failed, field));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function saveReduction(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    if (!window.confirm("Lưu mức giảm lao động cho sinh viên này?")) return;
+    void run("PUT", `admin/students/${studentId}/labor-reduction`, {
+      requiredSessions: Number(values.get("requiredSessions")),
+      evidenceReference: String(values.get("evidenceReference")),
+    }, () => "Đã lưu mức giảm lao động.", "requiredSessions");
+  }
+
+  return (
+    <section className="card form-card" aria-labelledby="student-completion-heading">
+      <div className="form-section">
+        <div className="form-section-head">
+          <h2 id="student-completion-heading">Hoàn thành lao động</h2>
+          <p>Tổng buổi đọc từ sổ ghi nhận buổi. Giấy xác nhận được cấp khi đạt số buổi phải đạt.</p>
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+        {data && (
+          <>
+            <p>
+              <strong><Requirement progress={data} /></strong> · {completionStatuses[data.status]}
+            </p>
+            {data.certificate && (
+              <p className="cell-sub">
+                Giấy số {data.certificate.number}, cấp {time(data.certificate.issuedAt)}, nhận từ {time(data.certificate.pickupFrom)}
+                {data.certificate.collectedAt ? `, đã nhận ${time(data.certificate.collectedAt)}` : ""}.{" "}
+                <Link href={"/admin/certificates/" + data.certificate.id}>Xem và in giấy</Link>
+              </p>
+            )}
+            {data.certificate && !data.certificate.collectedAt && (
+              <Button variant="outline" disabled={busy} onClick={() => {
+                const certificate = data.certificate!;
+                const reason = askRevokeReason(certificate);
+                if (reason !== null)
+                  void run("POST", `admin/certificates/${certificate.id}/revoke`, { reason },
+                    () => `Đã thu hồi giấy số ${certificate.number}. Có thể cấp lại giấy mới.`, "reason");
+              }}>
+                Thu hồi giấy
+              </Button>
+            )}
+            {data.status === "AwaitingCertificate" && (
+              <Button disabled={busy} onClick={() => {
+                if (window.confirm("Lập giấy xác nhận hoàn thành cho sinh viên này?"))
+                  void run<{ number: string }>("POST", `admin/students/${studentId}/certificate`, undefined,
+                    (result) => `Đã cấp giấy số ${result.number}.`);
+              }}>
+                Cấp giấy xác nhận
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+      {data && data.standardRequiredSessions != null && (
+        <form className="form-section" onSubmit={saveReduction}>
+          <div className="form-section-head">
+            <h3>Giảm lao động</h3>
+            <p>
+              Áp dụng khi sinh viên đã nộp giấy tờ minh chứng (ví dụ khó khăn đi lại, hen suyễn, dễ ngất). Chỉ ghi số hiệu
+              hoặc mô tả giấy tờ, không ghi chẩn đoán.
+            </p>
+          </div>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="reduction-sessions">Số buổi phải đạt sau giảm</label>
+              <input id="reduction-sessions" name="requiredSessions" type="number" min={1}
+                max={data.standardRequiredSessions - 1} step="1" required disabled={locked}
+                defaultValue={data.reduction?.requiredSessions ?? ""} />
+            </div>
+            <div className="field">
+              <label htmlFor="reduction-evidence">Căn cứ minh chứng</label>
+              <input id="reduction-evidence" name="evidenceReference" maxLength={300} required disabled={locked}
+                placeholder="vd. Giấy xác nhận số 12/DEMO đã nộp ngày 05/01"
+                defaultValue={data.reduction?.evidenceReference ?? ""} />
+            </div>
+          </div>
+          {locked && <small>Sinh viên đã được cấp giấy xác nhận nên mức giảm được giữ nguyên.</small>}
+          {!locked && (
+            <div className="form-footer">
+              {data.reduction && (
+                <Button type="button" variant="outline" disabled={busy} onClick={() => {
+                  if (window.confirm("Bỏ mức giảm và áp dụng lại số buổi chuẩn?"))
+                    void run("DELETE", `admin/students/${studentId}/labor-reduction`, undefined, () => "Đã bỏ mức giảm lao động.");
+                }}>
+                  Bỏ mức giảm
+                </Button>
+              )}
+              <Button disabled={busy}>Lưu mức giảm</Button>
+            </div>
+          )}
+        </form>
+      )}
+      {history.data && history.data.length > 0 && (
+        <div className="form-section">
+          <div className="form-section-head">
+            <h3>Lịch sử quyết định giảm lao động</h3>
+          </div>
+          <ul aria-label="Lịch sử giảm lao động">
+            {history.data.map((item) => (
+              <li key={item.decidedAt + item.action}>
+                {time(item.decidedAt)}:{" "}
+                {item.action === "Set"
+                  ? `đặt mức ${item.requiredSessions} buổi, căn cứ "${item.evidenceReference}"`
+                  : "bỏ mức giảm, áp dụng lại số buổi chuẩn"}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {failure && <p className="error" role="alert">{failure}</p>}
+      {message && <p className="success" role="status">{message}</p>}
+    </section>
+  );
+}
+
+const filters = {
+  AwaitingCertificate: "Đủ buổi, chờ cấp giấy",
+  ReadyForPickup: "Đã cấp, chờ nhận",
+  Collected: "Đã nhận",
+};
+
+/** Admin list for the Saturday-afternoon processing: issue certificates and record pickups. */
+export function CertificatesPanel({ session }: { session: Session }) {
+  const [filter, setFilter] = useState<keyof typeof filters>("AwaitingCertificate");
+  const [page, setPage] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const [message, setMessage] = useState("");
+  const { data, error, reload } = useData<Page<CompletionRow>>(`admin/certificates?filter=${filter}&page=${page}`, session);
+
+  async function act(path: string, prompt: string | null, done: string, body?: unknown) {
+    if (prompt && !window.confirm(prompt)) return;
+    setBusy(true);
+    setFailure("");
+    setMessage("");
+    try {
+      await api(path, session, "POST", body);
+      setMessage(done);
+      reload();
+    } catch (failed) {
+      setFailure(errorText(failed));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHeading title="Giấy xác nhận hoàn thành" icon={FileText}
+        description="Sinh viên đủ số buổi được cấp giấy xác nhận, nhận giấy từ ngày hôm sau và tự nộp về khoa." />
+      <div className="badge-group" role="tablist" aria-label="Lọc giấy xác nhận">
+        {Object.entries(filters).map(([value, label]) => (
+          <Button key={value} role="tab" aria-selected={filter === value}
+            variant={filter === value ? "default" : "outline"} className="sm"
+            onClick={() => { setFilter(value as keyof typeof filters); setPage(1); }}>
+            {label}
+          </Button>
+        ))}
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!data && !error && <p role="status">Đang tải dữ liệu…</p>}
+      {failure && <p className="error" role="alert">{failure}</p>}
+      {message && <p className="success" role="status">{message}</p>}
+      {data && data.items.length === 0 && <EmptyState icon={FileText}>Không có sinh viên nào trong mục này.</EmptyState>}
+      {data && data.items.length > 0 && (
+        <div className="card scroll record-list">
+          <table aria-label="Danh sách giấy xác nhận">
+            <thead>
+              <tr>
+                <th>Sinh viên</th>
+                <th>Số buổi</th>
+                <th>Giấy xác nhận</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((row) => (
+                <tr key={row.studentId}>
+                  <td className="record-title">
+                    <Link className="cell-title" href={"/admin/students/" + row.studentId}>{row.fullName}</Link>
+                    <div className="cell-sub">{row.studentCode} · {row.className} · {row.faculty}</div>
+                  </td>
+                  <td data-label="Số buổi">
+                    {formatSessions(row.totalSessions)}/{row.requiredSessions}
+                    {row.isReduced && <div className="cell-sub">Đã giảm lao động</div>}
+                  </td>
+                  <td data-label="Giấy xác nhận">
+                    {row.certificate ? (
+                      <>
+                        <Link className="cell-title" href={"/admin/certificates/" + row.certificate.id}>{row.certificate.number}</Link>
+                        <div className="cell-sub">Nhận từ {time(row.certificate.pickupFrom)}</div>
+                        {row.certificate.collectedAt && <div className="cell-sub">Đã nhận {time(row.certificate.collectedAt)}</div>}
+                      </>
+                    ) : <span className="muted-cell">Chưa cấp</span>}
+                  </td>
+                  <td data-label="Thao tác" className="record-actions">
+                    {!row.certificate && (
+                      <Button className="sm" disabled={busy} onClick={() => void act(`admin/students/${row.studentId}/certificate`,
+                        `Cấp giấy xác nhận cho ${row.fullName}?`, `Đã cấp giấy xác nhận cho ${row.fullName}.`)}>
+                        Cấp giấy
+                      </Button>
+                    )}
+                    {row.certificate && !row.certificate.collectedAt && (
+                      <Button variant="outline" className="sm" disabled={busy} onClick={() => void act(
+                        `admin/certificates/${row.certificate!.id}/collect`,
+                        `Xác nhận ${row.fullName} đã nhận giấy?`, `Đã ghi nhận ${row.fullName} nhận giấy.`)}>
+                        Đã nhận giấy
+                      </Button>
+                    )}
+                    {row.certificate && !row.certificate.collectedAt && (
+                      <Button variant="outline" className="sm" disabled={busy} onClick={() => {
+                        const certificate = row.certificate!;
+                        const reason = askRevokeReason(certificate);
+                        if (reason !== null)
+                          void act(`admin/certificates/${certificate.id}/revoke`, null,
+                            `Đã thu hồi giấy số ${certificate.number}.`, { reason });
+                      }}>
+                        Thu hồi
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {data && (page > 1 || data.hasMore) && (
+        <div className="badge-group">
+          <Button variant="outline" className="sm" disabled={page === 1} onClick={() => setPage(page - 1)}>Trang trước</Button>
+          <Button variant="outline" className="sm" disabled={!data.hasMore} onClick={() => setPage(page + 1)}>Trang sau</Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Printable certificate for the labor office. The system is a DEMO, so the page says it has no legal value. */
+export function CertificatePrintView({ session, id }: { session: Session; id: string }) {
+  const { data, error } = useData<CertificatePrint>(`admin/certificates/${id}`, session);
+  return (
+    <>
+      <div className="no-print">
+        <Link href="/admin/certificates">Về danh sách giấy xác nhận</Link>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!data && !error && <p role="status">Đang tải dữ liệu…</p>}
+      {data && (
+        <>
+          <article className="card certificate-sheet" aria-labelledby="certificate-title">
+            <p className="certificate-watermark" aria-hidden="true">DEMO</p>
+            <p className="cell-sub">Bộ phận phụ trách lao động sinh viên (DEMO)</p>
+            <h1 id="certificate-title">Giấy xác nhận hoàn thành lao động</h1>
+            <p className="cell-sub">Số: {data.certificate.number}</p>
+            {data.certificate.revokedAt && (
+              <p className="error" role="alert">
+                Giấy đã bị thu hồi lúc {time(data.certificate.revokedAt)}. Lý do: {data.certificate.revocationReason}
+              </p>
+            )}
+            <dl className="certificate-fields">
+              <dt>Họ và tên</dt><dd>{data.fullName}</dd>
+              <dt>Mã sinh viên</dt><dd>{data.studentCode}</dd>
+              <dt>Lớp</dt><dd>{data.className}</dd>
+              <dt>Khoa</dt><dd>{data.faculty}</dd>
+              <dt>Số buổi đã thực hiện</dt>
+              <dd>{formatSessions(data.certificate.totalSessions)} buổi (yêu cầu {data.certificate.requiredSessions} buổi
+                {data.isReduced ? ", đã được giảm lao động" : ""})</dd>
+              <dt>Ngày cấp</dt><dd>{time(data.certificate.issuedAt)}</dd>
+            </dl>
+            <p>Sinh viên nhận giấy và tự nộp về khoa của mình.</p>
+            <p className="certificate-demo-note"><strong>DEMO – không có giá trị pháp lý.</strong> Mẫu giấy do hệ thống bài tập tạo ra.</p>
+          </article>
+          <div className="form-footer no-print">
+            <Button onClick={() => window.print()}>
+              <Printer size={15} aria-hidden="true" />
+              In giấy
+            </Button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

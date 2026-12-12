@@ -3,21 +3,20 @@
 /* Student Labor */
 :root {
   color-scheme: light;
-  --bg: #f3f6f3;
-  --surface: #fff;
-  --surface-muted: #eaf0eb;
-  --border: #dce6de;
-  --border-strong: #acbfb2;
-  --text: #172e26;
-  --text-secondary: #354e44;
-  --text-muted: #50665c;
-
-  --accent: #186548;
-  --accent-hover: #114d37;
-  --accent-deep: #102d26;
-  --accent-subtle: #e6f3eb;
-  --accent-border: #bcdec9;
-  --green-light: #bceac6;
+  --bg: #f5f8f7;
+  --surface: white;
+  --surface-muted: #eff4f3;
+  --border: #e0e8e5;
+  --border-strong: #ccd9d5;
+  --text: #142e2a;
+  --text-secondary: #3f534f;
+  --text-muted: #5a6e69;
+  --accent: #077659;
+  --accent-hover: #065c48;
+  --accent-deep: #083c32;
+  --accent-subtle: #e1f5ec;
+  --accent-border: #b6e6d1;
+  --green-light: #c3f299;
 
   /* Semantic feedback */
   --danger: #b91c1c;
@@ -31,7 +30,7 @@
   --warning-border: #fde68a;
 
   --radius-card: 16px;
-  --radius-control: 9px;
+  --radius-control: 10px;
   --radius-pill: 999px;
   --shadow-xs: 0 2px 3px #17382d08, 0 8px 24px #17382d06;
   --ease: 150ms ease;
@@ -147,7 +146,7 @@ label {
 
 /* Typography */
 h1 {
-  font: 720 clamp(27px, 2.8vw, 40px)/1.17 var(--font);
+  font: 720 clamp(26px, 2.4vw, 34px)/1.17 var(--font);
   letter-spacing: -0.045em;
   color: var(--text);
   margin: 0 0 4px;
@@ -188,7 +187,7 @@ hr {
 /* App shell */
 .shell {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -202,30 +201,6 @@ hr {
   background: var(--accent-deep);
   color: #d2e4da;
   padding: 24px 16px;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 10px;
-  margin-bottom: 32px;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  color: #f6fff8;
-}
-
-.brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 35px;
-  height: 35px;
-  border-radius: 11px;
-  background: var(--green-light);
-  color: var(--accent-deep);
-  flex: none;
 }
 
 .portal-sidebar nav {
@@ -298,19 +273,6 @@ header.topbar {
   padding: 0 32px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-}
-
-.role-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  background: var(--accent-subtle);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
 }
 
 .topbar-right {
@@ -462,7 +424,7 @@ main {
 /* Stat cards */
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
   margin: 0 0 28px;
 }
@@ -1510,6 +1472,7 @@ main .profile-hours .panel-link:hover {
 }
 
 .chat-stream-option {
+  margin: 0;
   grid-column: 1 / -1;
   display: inline-flex;
   align-items: center;
@@ -1785,52 +1748,6 @@ main .profile-hours .panel-link:hover {
 }
 
 /* Dashboard */
-.dashboard-heading-admin {
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--border);
-}
-
-.dashboard-heading-student {
-  align-items: center;
-  min-height: 172px;
-  padding: clamp(20px, 3vw, 40px);
-  margin-bottom: 20px;
-  border-radius: calc(var(--radius-card) + 4px);
-  color: #f5fff8;
-  background:
-    linear-gradient(90deg, #102d26 28%, #102d26dd 50%, #102d264d),
-    url("/campus-volunteers.webp") center 57% / cover;
-}
-
-.dashboard-heading-student h1 {
-  margin-bottom: 8px;
-  color: inherit;
-}
-
-.dashboard-heading-student h1 + p {
-  color: #e1f0e6;
-}
-
-.dashboard-heading-student .btn {
-  border-color: #c5e7d29e;
-  color: #f5fff8;
-  background: #102d26c9;
-}
-
-.dashboard-heading-student .btn:hover {
-  background: var(--accent-deep);
-}
-
-.dashboard-heading-student .btn.primary {
-  background: var(--green-light);
-  border-color: transparent;
-  color: var(--accent-deep);
-}
-
-.dashboard-heading-student .btn.primary:hover {
-  background: #d8f8de;
-}
-
 .dash-banner {
   display: flex;
   align-items: center;
@@ -2051,22 +1968,6 @@ main .profile-hours .panel-link:hover {
   margin-bottom: 0;
 }
 
-.progress-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.progress-pct {
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
 .status-breakdown {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2161,9 +2062,6 @@ main .profile-hours .panel-link:hover {
     min-width: 0;
     border-right: 0;
     padding: 12px 12px 8px;
-  }
-  .brand {
-    margin-bottom: 10px;
   }
   .portal-sidebar nav {
     display: grid;
@@ -2267,10 +2165,6 @@ main .profile-hours .panel-link:hover {
   .chat-heading .page-heading-icon {
     height: 34px;
     width: 34px;
-  }
-  .dashboard-heading-student {
-    align-items: start;
-    background-image: linear-gradient(90deg, #102d26f5, #102d26a6), url("/campus-volunteers.webp");
   }
   .recent-item {
     display: grid;
@@ -2380,4 +2274,78 @@ main .profile-hours .panel-link:hover {
     min-height: 220px;
     overflow: visible;
   }
+}
+
+/* Printable completion certificate (DEMO). */
+.certificate-sheet {
+  position: relative;
+  max-width: 720px;
+  margin: 16px auto;
+  padding: 40px 48px;
+  overflow: hidden;
+  text-align: left;
+}
+
+.certificate-sheet h1 {
+  margin: 8px 0 4px;
+  font-size: 24px;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.certificate-watermark {
+  position: absolute;
+  inset: 35% 0 auto;
+  margin: 0;
+  font-size: 120px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--border);
+  opacity: 0.45;
+  transform: rotate(-18deg);
+  pointer-events: none;
+}
+
+.certificate-fields {
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 20px;
+  margin: 24px 0;
+}
+
+.certificate-fields dt {
+  color: var(--text-secondary);
+}
+
+.certificate-fields dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.certificate-demo-note {
+  position: relative;
+  margin-top: 24px;
+  font-size: 13px;
+}
+
+@media print {
+  .portal-sidebar,
+  .topbar,
+  .no-print {
+    display: none !important;
+  }
+
+  .certificate-sheet {
+    border: 1px solid #000;
+    box-shadow: none;
+  }
+}
+
+.inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 13.5px;
 }

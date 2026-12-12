@@ -4,8 +4,10 @@ using Microsoft.Extensions.DependencyInjection;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.AI;
 using StudentLabor.Application.Features.Identity;
+using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Application.Features.Recommendations;
+using StudentLabor.Domain;
 using StudentLabor.Infrastructure.AI;
 using StudentLabor.Infrastructure.Authentication;
 using StudentLabor.Infrastructure.Persistence;
@@ -58,6 +60,9 @@ public static class DependencyInjection
         services.AddScoped<IAiProvider>(sp => sp.GetRequiredService<OpenAiAdapter>());
         services.AddScoped<IAiDiagnostics>(sp => sp.GetRequiredService<OpenAiAdapter>());
         services.AddScoped<IdentityService>();
+        services.AddScoped<ISignupRepository, SignupRepository>();
+        services.AddScoped<SignupService>();
+        services.AddSingleton(sp => ReadSchedulePolicy(sp.GetRequiredService<IConfiguration>()));
         services.AddScoped<ActivityService>();
         services.AddSingleton(sp =>
         {
@@ -66,6 +71,8 @@ public static class DependencyInjection
                 throw new InvalidOperationException("Demo:RequiredSessions must be a positive integer.");
             return new LaborProgressPolicy(requiredSessions);
         });
+        services.AddScoped<ICompletionRepository, CompletionRepository>();
+        services.AddScoped<CompletionService>();
         services.AddScoped<RegistrationService>();
         services.AddScoped<ParticipationService>();
         services.AddScoped<AiActions>();
@@ -73,6 +80,26 @@ public static class DependencyInjection
         services.AddScoped<KnowledgeService>();
         services.AddScoped<ChatService>();
         return services;
+    }
+
+    // LaborSchedule:ReservedDay = a DayOfWeek name, or "None" to disable; times use HH:mm (DEMO defaults: Saturday 13:00–17:00).
+    private static LaborSchedulePolicy ReadSchedulePolicy(IConfiguration configuration)
+    {
+        var section = configuration.GetSection("LaborSchedule");
+        var dayText = section["ReservedDay"];
+        DayOfWeek? day = string.IsNullOrWhiteSpace(dayText) ? LaborCalendar.DefaultReservedDay
+            : string.Equals(dayText, "None", StringComparison.OrdinalIgnoreCase) ? null
+            : Enum.TryParse<DayOfWeek>(dayText, true, out var parsed) && Enum.IsDefined(parsed) ? parsed
+            : throw new InvalidOperationException("LaborSchedule:ReservedDay must be a day name or None.");
+        var from = ReadTime(section["ReservedFrom"], LaborCalendar.DefaultReservedFrom, "ReservedFrom");
+        var to = ReadTime(section["ReservedTo"], LaborCalendar.DefaultReservedTo, "ReservedTo");
+        if (from >= to) throw new InvalidOperationException("LaborSchedule:ReservedFrom must be earlier than ReservedTo.");
+        return new LaborSchedulePolicy(day, from, to);
+
+        static TimeOnly ReadTime(string? value, TimeOnly fallback, string name) =>
+            string.IsNullOrWhiteSpace(value) ? fallback
+            : TimeOnly.TryParseExact(value, "HH:mm", out var time) ? time
+            : throw new InvalidOperationException($"LaborSchedule:{name} must use HH:mm.");
     }
 
     public static async Task InitializeAsync(IServiceProvider services, bool migrate, bool seed, CancellationToken ct)

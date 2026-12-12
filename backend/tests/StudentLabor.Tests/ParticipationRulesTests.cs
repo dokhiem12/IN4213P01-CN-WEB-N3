@@ -35,8 +35,6 @@ public sealed class ParticipationRulesTests(PostgresTestDatabase database) : ICl
         var early = await Assert.ThrowsAsync<AppException>(() => Confirm(activity.Id, registration.Id));
         Assert.Equal("ACTIVITY_NOT_ENDED", early.Code);
         database.Clock.Now = activity.EndAt;
-        var open = await Assert.ThrowsAsync<AppException>(() => Confirm(activity.Id, registration.Id));
-        Assert.Equal("ACTIVITY_NOT_CLOSED", open.Code);
         await database.Use<ActivityService, ActivityDto>(service => service.TransitionAsync(activity.Id, ActivityStatus.Closed, default));
         var unresolved = await Assert.ThrowsAsync<AppException>(() => database.Use<ActivityService, ActivityDto>(
             service => service.TransitionAsync(activity.Id, ActivityStatus.Completed, default)));
