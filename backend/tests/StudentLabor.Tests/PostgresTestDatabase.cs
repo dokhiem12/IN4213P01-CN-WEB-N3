@@ -60,7 +60,7 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
         {
             using var scope = Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<LaborDbContext>();
-            var admin = new UserAccount { Username = "demo.admin", PasswordHash = "", Role = UserRole.Admin, CreatedAt = Clock.GetUtcNow() };
+            var admin = new UserAccount { Username = "admin", PasswordHash = "", Role = UserRole.Admin, CreatedAt = Clock.GetUtcNow() };
             admin.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordAdapter>().Hash(admin, config["Demo:Password"]!);
             db.Add(admin);
             await db.SaveChangesAsync();

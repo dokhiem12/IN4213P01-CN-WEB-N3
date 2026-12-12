@@ -54,8 +54,9 @@ export function Login() {
       const response = await apiRequest("auth/login", null, "POST", Object.fromEntries(form), controller.signal);
       const session: Session = await response.json();
       if (controller.signal.aborted) return;
-      const next = new URLSearchParams(window.location.search).get("next");
-      const destination = session.account.role === "Student" && next && ["activities", "registrations", "profile"].includes(next)
+      const next = window.location.pathname === "/student/recommendations"
+        ? "recommendations" : new URLSearchParams(window.location.search).get("next");
+      const destination = session.account.role === "Student" && next && ["activities", "registrations", "profile", "recommendations"].includes(next)
         ? next : "dashboard";
       setSession(session);
       router.replace("/" + session.account.role.toLowerCase() + "/" + destination);

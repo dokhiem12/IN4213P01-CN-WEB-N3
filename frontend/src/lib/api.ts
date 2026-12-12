@@ -222,6 +222,16 @@ export function time(value: string) {
     timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date(value));
 }
+const activityRange = new Intl.DateTimeFormat("vi-VN", {
+  day: "2-digit", month: "2-digit", year: "numeric",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Ho_Chi_Minh",
+});
+
+export function activityTime(start: string, end: string) {
+  if (!end || Date.parse(end) < Date.parse(start)) return time(start);
+  return activityRange.formatRange(new Date(start), new Date(end));
+}
+
 export function laborCreditLabel(sessions: number | null) {
   return sessions != null ? `${formatSessions(sessions)} buổi` : "Chưa có số buổi";
 }

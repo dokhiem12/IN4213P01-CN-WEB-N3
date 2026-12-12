@@ -1,3 +1,4 @@
+import { fillDateTime } from "./date-time";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 // UI regression tests with explicitly mocked APIs. No real records are created.
@@ -67,11 +68,17 @@ test("Activity form converts Vietnam time and displays backend validation", asyn
   });
   await page.getByRole("navigation").getByRole("link", { name: "Đợt lao động", exact: true }).click();
   await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
+  await fillDateTime(page, "registrationDeadline", "2029-12-31T23:59");
+  await expect(page.locator('[name="registrationDeadline"]')).toHaveValue("2029-12-31T23:59");
+  await page.getByRole("button", { name: "Xóa hạn" }).click();
+  await expect(page.locator('[name="registrationDeadline"]')).toHaveValue("");
   await expect(page.locator("#capacity")).toHaveAttribute("min", "1");
   await expect(page.locator("#capacity")).toHaveAttribute("step", "1");
   for (const [name, value] of Object.entries({ title: "TEST DEMO", description: "Công việc TEST DEMO",
-    location: "Địa điểm DEMO", startAt: "2030-01-01T08:00", endAt: "2030-01-01T10:00", capacity: "2", creditSessions: "3" }))
-    await page.locator("#" + name).fill(value);
+    location: "Địa điểm DEMO", startAt: "2030-01-01T08:00", endAt: "2030-01-01T10:00", capacity: "2", creditSessions: "3" })) {
+    if (name === "startAt" || name === "endAt") await fillDateTime(page, name, value);
+    else await page.locator("#" + name).fill(value);
+  }
   await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
   await expect(page.locator("#creditSessions-error")).toHaveText("Kiểm tra số buổi công nhận TEST DEMO.");
   expect(submitted).toMatchObject({ startAt: "2030-01-01T01:00:00.000Z", endAt: "2030-01-01T03:00:00.000Z",
@@ -90,4 +97,30 @@ test("API 401 clears the session and returns the user to login", async ({ page }
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("button", { name: "Đăng nhập", exact: true })).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
+});
+
+test("Bộ lọc đợt hiển thị màu theo trạng thái và giữ từ khóa tìm kiếm", async ({ page }) => {
+  const queries: URLSearchParams[] = [];
+  await loginAdmin(page, async (route, path) => {
+    if (path === "admin/activities") queries.push(new URL(route.request().url()).searchParams);
+    return false;
+  });
+  await page.getByRole("navigation").getByRole("link", { name: "Đợt lao động" }).click();
+  const filter = page.getByRole("combobox", { name: "Trạng thái" });
+  await expect(filter).toHaveValue("");
+  await expect(page.getByRole("link", { name: "Tạo đợt", exact: true })).toHaveAttribute("href", "/admin/activities/new");
+  await page.getByRole("searchbox", { name: "Tìm tên đợt" }).fill("thư viện");
+  await page.getByRole("button", { name: "Tìm kiếm" }).click();
+  await expect.poll(() => queries.at(-1)?.get("search")).toBe("thư viện");
+  const colors = new Set<string>();
+  for (const status of ["Draft", "Open", "Closed", "Completed", "Cancelled", ""]) {
+    await filter.selectOption(status);
+    await expect.poll(() => queries.at(-1)?.get("status")).toBe(status || null);
+    expect(queries.at(-1)?.get("search")).toBe("thư viện");
+    expect(queries.at(-1)?.get("page")).toBe("1");
+    const color = await filter.evaluate(el => getComputedStyle(el).color);
+    await expect(filter.locator("option:checked")).toHaveCSS("color", color);
+    colors.add(color);
+  }
+  expect(colors.size).toBe(6);
 });

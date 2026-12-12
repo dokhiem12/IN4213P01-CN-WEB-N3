@@ -17,7 +17,7 @@ public sealed class SignupTests(ApiTestFixture fixture) : IClassFixture<ApiTestF
     private static SignupInput Input(string code) =>
         new(code, "Sinh viên DEMO", "TEST", "DEMO", code + "@example.edu", "test-only-password");
 
-    private async Task<HttpResponseMessage> Review(HttpMethod method, string path, string user = "demo.admin")
+    private async Task<HttpResponseMessage> Review(HttpMethod method, string path, string user = "admin")
     {
         var session = await fixture.LoginAsync(user);
         using var request = new HttpRequestMessage(method, path);
@@ -36,14 +36,14 @@ public sealed class SignupTests(ApiTestFixture fixture) : IClassFixture<ApiTestF
         Assert.Single(requests, x => x.StatusCode == HttpStatusCode.Conflict);
         Assert.Equal(HttpStatusCode.Unauthorized, (await fixture.Client.PostAsJsonAsync("/api/auth/login", credentials)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await fixture.Client.GetAsync(Pending)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await Review(HttpMethod.Get, Pending, "demo.student.a")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Review(HttpMethod.Get, Pending, "sinhvien1")).StatusCode);
         using var list = await Review(HttpMethod.Get, Pending);
         var raw = await list.Content.ReadAsStringAsync();
         Assert.DoesNotContain("password", raw, StringComparison.OrdinalIgnoreCase);
         var row = (await list.Content.ReadFromJsonAsync<Page<SignupDto>>())!.Items.Single(x => x.StudentCode == input.StudentCode);
         Assert.Equal("svdemo99@example.edu", row.Email);
         var approve = $"{Pending}/{row.Id}/approve";
-        Assert.Equal(HttpStatusCode.Forbidden, (await Review(HttpMethod.Post, approve, "demo.student.a")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Review(HttpMethod.Post, approve, "sinhvien1")).StatusCode);
         var decisions = await Task.WhenAll(Review(HttpMethod.Post, approve), Review(HttpMethod.Post, approve));
         Assert.Single(decisions, x => x.StatusCode == HttpStatusCode.NoContent);
         Assert.Single(decisions, x => x.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound);
@@ -64,7 +64,7 @@ public sealed class SignupTests(ApiTestFixture fixture) : IClassFixture<ApiTestF
             db => db.Signups.SingleAsync(x => x.StudentCode == input.StudentCode));
         Assert.NotEqual(input.Password, signup.PasswordHash);
         var reject = $"{Pending}/{signup.Id}/reject";
-        Assert.Equal(HttpStatusCode.Forbidden, (await Review(HttpMethod.Post, reject, "demo.student.a")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Review(HttpMethod.Post, reject, "sinhvien1")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await Review(HttpMethod.Post, reject)).StatusCode);
         Assert.False(await fixture.Database.Use<LaborDbContext, bool>(db => db.Users.AnyAsync(x => x.Id == signup.Id)));
         Assert.Equal(HttpStatusCode.Accepted, (await fixture.Client.PostAsJsonAsync(Register, input)).StatusCode);

@@ -1,5 +1,6 @@
 "use client";
 
+import { studentName, facultyName } from "@/lib/display-labels";
 import { ProgressRing } from "@/components/progress-ring";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -57,7 +58,7 @@ function nextStep(progress: LaborProgress) {
     case "Collected":
       return "Đã nhận giấy xác nhận. Hãy nộp giấy về khoa của bạn.";
     default:
-      return "Số buổi phải đạt chưa được cấu hình trên hệ thống DEMO.";
+      return "Chưa có thông tin về số buổi cần đạt.";
   }
 }
 
@@ -77,7 +78,7 @@ export function StudentCompletionCard({ session }: { session: Session }) {
         <strong><Requirement progress={data} /></strong>
         <p>{nextStep(data)}</p>
       </ProgressRing>
-      <p className="cell-sub">Số buổi phải đạt là mức DEMO; đối chiếu văn bản chính thức của trường.</p>
+      <p className="cell-sub">Mốc tham khảo. Xem quy định chính thức của trường.</p>
     </section>
   );
 }
@@ -179,7 +180,7 @@ export function StudentCompletionPanel({ session, studentId }: { session: Sessio
             <div className="field">
               <label htmlFor="reduction-evidence">Căn cứ minh chứng</label>
               <input id="reduction-evidence" name="evidenceReference" maxLength={300} required disabled={locked}
-                placeholder="vd. Giấy xác nhận số 12/DEMO đã nộp ngày 05/01"
+                placeholder="Nhập số giấy xác nhận và ngày nộp"
                 defaultValue={data.reduction?.evidenceReference ?? ""} />
             </div>
           </div>
@@ -286,8 +287,8 @@ export function CertificatesPanel({ session }: { session: Session }) {
               {data.items.map((row) => (
                 <tr key={row.studentId}>
                   <td className="record-title">
-                    <Link className="cell-title" href={"/admin/students/" + row.studentId}>{row.fullName}</Link>
-                    <div className="cell-sub">{row.studentCode} · {row.className} · {row.faculty}</div>
+                    <Link className="cell-title" href={"/admin/students/" + row.studentId}>{studentName(row.fullName)}</Link>
+                    <div className="cell-sub">{row.studentCode} · {row.className} · {facultyName(row.faculty)}</div>
                   </td>
                   <td data-label="Số buổi">
                     {formatSessions(row.totalSessions)}/{row.requiredSessions}
@@ -358,7 +359,7 @@ export function CertificatePrintView({ session, id }: { session: Session; id: st
         <>
           <article className="card certificate-sheet" aria-labelledby="certificate-title">
             <p className="certificate-watermark" aria-hidden="true">DEMO</p>
-            <p className="cell-sub">Bộ phận phụ trách lao động sinh viên (DEMO)</p>
+            <p className="cell-sub">Bộ phận phụ trách lao động sinh viên</p>
             <h1 id="certificate-title">Giấy xác nhận hoàn thành lao động</h1>
             <p className="cell-sub">Số: {data.certificate.number}</p>
             {data.certificate.revokedAt && (
@@ -377,7 +378,7 @@ export function CertificatePrintView({ session, id }: { session: Session; id: st
               <dt>Ngày cấp</dt><dd>{time(data.certificate.issuedAt)}</dd>
             </dl>
             <p>Sinh viên nhận giấy và tự nộp về khoa của mình.</p>
-            <p className="certificate-demo-note"><strong>DEMO – không có giá trị pháp lý.</strong> Mẫu giấy do hệ thống bài tập tạo ra.</p>
+            <p className="certificate-demo-note"><strong>DEMO – không có giá trị pháp lý.</strong></p>
           </article>
           <div className="form-footer no-print">
             <Button onClick={() => window.print()}>

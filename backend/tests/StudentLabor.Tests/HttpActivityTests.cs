@@ -62,7 +62,7 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
             service => service.MyTotalsAsync(userId, default));
         Assert.Equal(new LaborTotals(1.5m, 1, 0), await Totals(student.UserId));
         var route = $"admin/activities/{activity.Id}/session-credit";
-        using var forbidden = await Send(HttpMethod.Put, route, new { creditSessions = 3 }, "demo.student.a");
+        using var forbidden = await Send(HttpMethod.Put, route, new { creditSessions = 3 }, "sinhvien1");
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
         using var applied = await Send(HttpMethod.Put, route, new { creditSessions = 3 });
         Assert.Equal(HttpStatusCode.OK, applied.StatusCode);
@@ -214,7 +214,7 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
         var activity = await fixture.Database.CreateActivity();
         var registration = await fixture.Database.Use<RegistrationService, RegistrationDto>(service => service.RegisterAsync(student.UserId, activity.Id, default));
         using var response = await Send(action == "attendance" ? HttpMethod.Put : HttpMethod.Post,
-            $"admin/activities/{activity.Id}/registrations/{registration.Id}/{action}", action == "attendance" ? new { status = "Present" } : null, "demo.student.a");
+            $"admin/activities/{activity.Id}/registrations/{registration.Id}/{action}", action == "attendance" ? new { status = "Present" } : null, "sinhvien1");
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(0, await fixture.Database.Use<LaborDbContext, int>(db => db.Attendances.CountAsync(x => x.RegistrationId == registration.Id)));
         Assert.Equal(0, await fixture.Database.Use<LaborDbContext, int>(db => db.Results.CountAsync(x => x.RegistrationId == registration.Id)));
@@ -232,7 +232,7 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
         Assert.Equal(0, await fixture.Database.Use<LaborDbContext, int>(db => db.Attendances.CountAsync(x => x.RegistrationId == registration.Id)));
     }
 
-    private async Task<HttpResponseMessage> Send(HttpMethod method, string path, object? body = null, string username = "demo.admin")
+    private async Task<HttpResponseMessage> Send(HttpMethod method, string path, object? body = null, string username = "admin")
     {
         var login = await fixture.LoginAsync(username);
         using var request = new HttpRequestMessage(method, "/api/" + path)

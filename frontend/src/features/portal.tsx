@@ -1,4 +1,5 @@
 "use client";
+import { activityTitle, activityLocation, activityDescription, studentName, facultyName } from "@/lib/display-labels";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -8,7 +9,9 @@ import {
   BookOpen,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ListFilter,
   Clock,
   ClipboardList,
   FileText,
@@ -33,6 +36,7 @@ import { CampusBrand } from "@/components/campus-brand";
 import { ProgressRing, progressPercent } from "@/components/progress-ring";
 import { ServiceArt } from "@/components/service-art";
 import { BackLink } from "@/components/ui/back-link";
+import { DateTimeInput } from "@/components/ui/date-time-input";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeading } from "@/components/ui/page-heading";
@@ -56,6 +60,7 @@ import {
   formatSessions,
   laborCreditLabel,
   labels,
+  activityTime,
   time,
   weatherConditions,
   workCategories,
@@ -136,7 +141,7 @@ export function Portal() {
             );
           })}
         </nav>
-        <p className="side-note"><Link href="/#hoi-dap"><BookOpen size={17}/> Hướng dẫn & hỏi đáp</Link><small>Hệ thống DEMO</small></p>
+        <p className="side-note"><Link href="/#hoi-dap"><BookOpen size={17}/> Hướng dẫn & hỏi đáp</Link></p>
       </aside>
       <div className="workspace-col">
         <header className="topbar">
@@ -265,7 +270,7 @@ function ActivityBadge({ activity, availability = false }: { activity: Activity;
   const { title, tone } = stage(activity);
   const block = availability && activity.status === "Open" && (!activity.phase || activity.phase === "Open")
     ? activity.registrationBlockCode : null;
-  return <span className={"badge status-" + (block ? "closed" : tone)}>{block ? labels[block] : title}</span>;
+  return <span className={"badge activity-badge status-" + (block ? "closed" : tone)}>{block ? labels[block] : title}</span>;
 }
 
 function ActivityCard({
@@ -277,23 +282,28 @@ function ActivityCard({
   base: string;
   showAvailability: boolean;
 }) {
+  const date = dateParts(activity.startAt);
   return (
     <article className="card activity-card">
       <div className="activity-head">
         <ActivityBadge activity={activity} availability={showAvailability} />
         <span className="hours-chip">{laborCreditLabel(activity.creditSessions)}</span>
       </div>
-      <h2>
-        <Link href={base + "/" + activity.id}>{activity.title}</Link>
-      </h2>
+      <div className="activity-title">
+        <div className="date-tile" aria-hidden="true">
+          <span>{date.month}</span>
+          <strong>{date.day}</strong>
+        </div>
+        <h2><Link href={base + "/" + activity.id}>{activityTitle(activity.title)}</Link></h2>
+      </div>
       <ul className="meta">
         <li>
           <CalendarDays size={14} strokeWidth={1.75} aria-hidden="true" />
-          <span>{time(activity.startAt)}</span>
+          <span>{activityTime(activity.startAt, activity.endAt)}</span>
         </li>
         <li>
           <MapPin size={14} strokeWidth={1.75} aria-hidden="true" />
-          <span>{activity.location}</span>
+          <span>{activityLocation(activity.location)}</span>
         </li>
       </ul>
       <div className="activity-foot">
@@ -350,12 +360,13 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
   return (
     <>
       <PageHeading
+        className={admin ? "activity-list-heading" : undefined}
         title="Đợt lao động"
         description={admin ? "Quản lý lịch, sức chứa và trạng thái các đợt lao động." : "Tra cứu lịch, địa điểm và số chỗ hiện tại."}
         icon={Briefcase}
         actions={admin && (
-          <Link className="btn primary" href="/admin/activities/new">
-            <Plus size={16} aria-hidden="true" />
+          <Link className="btn create-activity" href="/admin/activities/new">
+            <span aria-hidden="true"><Plus size={18} strokeWidth={2.5} /></span>
             Tạo đợt
           </Link>
         )}
@@ -379,24 +390,26 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <select
-            aria-label="Trạng thái"
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Mọi trạng thái</option>
-            {(admin
-              ? ["Draft", "Open", "Closed", "Completed", "Cancelled"]
-              : ["Open", "Closed", "Completed", "Cancelled"]
-            ).map((s) => (
-              <option key={s} value={s}>
-                {labels[s]}
-              </option>
-            ))}
-          </select>
+          <div className="activity-status" data-activity-status={status}>
+            {status ? <span className="status-dot" aria-hidden="true" /> : <ListFilter size={17} aria-hidden="true" />}
+            <select
+              aria-label="Trạng thái"
+              value={status}
+              onChange={(event) => {
+                setStatus(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="" data-activity-status="">Mọi trạng thái</option>
+              {(admin
+                ? ["Draft", "Open", "Closed", "Completed", "Cancelled"]
+                : ["Open", "Closed", "Completed", "Cancelled"]
+              ).map((value) => (
+                <option key={value} value={value} data-activity-status={value}>{labels[value]}</option>
+              ))}
+            </select>
+            <ChevronDown size={16} aria-hidden="true" />
+          </div>
           <Button>Tìm kiếm</Button>
         </form>
       </div>
@@ -422,6 +435,7 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
   const admin = session.account.role === "Admin";
   const base = admin ? "admin/activities" : "activities";
   const { data, error, reload } = useData<Activity>(base + "/" + id, session);
+  const description = data && activityDescription(data.description);
   const [message, setMessage] = useState(""),
     [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
@@ -459,7 +473,7 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
       <Feedback error={error} loading={!data} />
       {data && (
         <>
-          <PageHeading title={data.title} icon={Briefcase} actions={
+          <PageHeading title={activityTitle(data.title)} icon={Briefcase} actions={
             <ActivityBadge activity={data} />
           } />
           {data.cancellationReason && (
@@ -480,7 +494,7 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
           <div className="activity-detail-layout">
             <section className="card activity-detail-body">
               <h2>Thông tin đợt lao động</h2>
-              <p className="message">{data.description}</p>
+              {description && <p className="message">{description}</p>}
               {data.completionCriteria && (
                 <>
                   <h3>Tiêu chí hoàn thành</h3>
@@ -496,7 +510,7 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
                 )}
                 <div className="detail-item">
                   <span><MapPin size={16} aria-hidden="true" /> Địa điểm</span>
-                  <strong>{data.location}</strong>
+                  <strong>{activityLocation(data.location)}</strong>
                 </div>
                 <div className="detail-item">
                   <span><CalendarDays size={16} aria-hidden="true" /> Bắt đầu</span>
@@ -729,7 +743,7 @@ function Dashboard({ session }: { session: Session }) {
               <ul className="roster-outcomes">
                 {studentData.cancelledActivities.map(item => (
                   <li key={item.id}>
-                    <Link href={"/student/activities/" + item.activityId}>{item.title}</Link>
+                    <Link href={"/student/activities/" + item.activityId}>{activityTitle(item.title)}</Link>
                     <span>{item.activityCancellationReason}</span>
                   </li>
                 ))}
@@ -764,7 +778,7 @@ function Dashboard({ session }: { session: Session }) {
                             <div className="recent-info">
                               <div className="recent-title-row">
                                 <Link href={"/admin/activities/" + x.id}>
-                                  {x.title}
+                                  {activityTitle(x.title)}
                                 </Link>
                                 <ActivityBadge activity={x} />
                                 <span className="hours-chip">
@@ -778,7 +792,7 @@ function Dashboard({ session }: { session: Session }) {
                                     strokeWidth={1.75}
                                     aria-hidden="true"
                                   />
-                                  {time(x.startAt)}
+                                  {activityTime(x.startAt, x.endAt)}
                                 </span>
                                 <span>
                                   <MapPin
@@ -786,7 +800,7 @@ function Dashboard({ session }: { session: Session }) {
                                     strokeWidth={1.75}
                                     aria-hidden="true"
                                   />
-                                  {x.location}
+                                  {activityLocation(x.location)}
                                 </span>
                               </div>
                             </div>
@@ -927,7 +941,7 @@ function Dashboard({ session }: { session: Session }) {
                                 className="cell-title"
                                 href={"/student/activities/" + x.activityId}
                               >
-                                {x.title}
+                                {activityTitle(x.title)}
                               </Link>
                               <div className="cell-meta">
                                 <span>
@@ -936,7 +950,7 @@ function Dashboard({ session }: { session: Session }) {
                                     strokeWidth={1.75}
                                     aria-hidden="true"
                                   />
-                                  {time(x.startAt)}
+                                  {activityTime(x.startAt, x.endAt)}
                                 </span>
                                 <span>
                                   <MapPin
@@ -944,7 +958,7 @@ function Dashboard({ session }: { session: Session }) {
                                     strokeWidth={1.75}
                                     aria-hidden="true"
                                   />
-                                  {x.location}
+                                  {activityLocation(x.location)}
                                 </span>
                               </div>
                             </div>
@@ -1020,13 +1034,13 @@ function Profile({ session }: { session: Session }) {
                 {data.fullName.slice(0, 1).toUpperCase()}
               </span>
               <div>
-                <h2>{data.fullName}</h2>
+                <h2>{studentName(data.fullName)}</h2>
                 <span className="code-chip">{data.studentCode}</span>
               </div>
             </div>
             <dl className="profile-details">
               <div><dt>Lớp</dt><dd>{data.className}</dd></div>
-              <div><dt>Khoa</dt><dd>{data.faculty}</dd></div>
+              <div><dt>Khoa</dt><dd>{facultyName(data.faculty)}</dd></div>
             </dl>
           </section>
           <section className="card profile-hours">
@@ -1089,12 +1103,12 @@ function Students({ session }: { session: Session }) {
                       <span className="avatar sm" aria-hidden="true">
                         {x.fullName.slice(0, 1).toUpperCase()}
                       </span>
-                      <span className="cell-title">{x.fullName}</span>
+                      <span className="cell-title">{studentName(x.fullName)}</span>
                     </span>
                   </td>
                   <td role="cell" data-label="Lớp / khoa">
                     <span className="cell-title">{x.className}</span>
-                    <div className="cell-sub">{x.faculty}</div>
+                    <div className="cell-sub">{facultyName(x.faculty)}</div>
                   </td>
                   <td role="cell" data-label="Số buổi công nhận">
                     <span className="hours-chip accent">
@@ -1330,14 +1344,14 @@ function Registrations({
                     <td role="cell" data-label="Chọn">
                       {selectable(x) && (
                         <input type="checkbox" checked={selected.includes(x.id)} onChange={() => toggle(x.id)}
-                          aria-label={"Chọn " + (x.fullName ?? x.studentCode ?? "sinh viên")} />
+                          aria-label={"Chọn " + (studentName(x.fullName) ?? x.studentCode ?? "sinh viên")} />
                       )}
                     </td>
                   )}
                   <td role="cell" className="record-title">
                     {activityId ? (
                       <>
-                        <span className="cell-title">{x.fullName}</span>
+                        <span className="cell-title">{studentName(x.fullName)}</span>
                         <div className="cell-sub">
                           {x.studentCode} · {x.className}
                         </div>
@@ -1348,7 +1362,7 @@ function Registrations({
                           className="cell-title"
                           href={"/student/activities/" + x.activityId}
                         >
-                          {x.title}
+                          {activityTitle(x.title)}
                         </Link>
                         <div className="cell-meta">
                           <span>
@@ -1357,7 +1371,7 @@ function Registrations({
                               strokeWidth={1.75}
                               aria-hidden="true"
                             />
-                            {time(x.startAt)}
+                            {activityTime(x.startAt, x.endAt)}
                           </span>
                           <span>
                             <MapPin
@@ -1365,7 +1379,7 @@ function Registrations({
                               strokeWidth={1.75}
                               aria-hidden="true"
                             />
-                            {x.location}
+                            {activityLocation(x.location)}
                           </span>
                         </div>
                       </>
@@ -1492,7 +1506,7 @@ function Editor({
     registrationDeadline: "Áp dụng cho sinh viên tự đăng ký. Để trống để nhận đến trước giờ bắt đầu.",
     eligibleFaculty: "Nhập tên khoa như trong hồ sơ sinh viên.",
     eligibleClassName: "Nhập tên lớp như trong hồ sơ sinh viên.",
-    startAt: "Không xếp lịch vào khung giờ dành cho đăng ký, thống kê buổi và cấp giấy xác nhận (mặc định chiều thứ Bảy 13:00–17:00, cấu hình được). Hệ thống báo lỗi nếu lịch trùng khung này.",
+    startAt: "Tránh khung giờ dành cho thống kê và cấp giấy (mặc định 13:00–17:00 thứ Bảy).",
   };
   const router = useRouter();
   const sections: { title: string; note: string; fields: [string, string, boolean?][] }[] =
@@ -1535,7 +1549,7 @@ function Editor({
         },
         {
           title: "Thời gian & chỉ tiêu",
-          note: "Ngày giờ tính theo múi giờ Việt Nam (UTC+07).",
+          note: "Giờ Việt Nam (UTC+7), định dạng 24 giờ.",
           fields: [
             ["startAt", "Bắt đầu"],
             ["endAt", "Kết thúc"],
@@ -1632,11 +1646,11 @@ function Editor({
                       key={name}
                       className={"field" + (full ? " field-full" : "")}
                     >
-                      <label htmlFor={name}>
-                        {label}
-                        {date && " (giờ Việt Nam)"}
-                      </label>
-                      {name === "enrollmentMode" || name === "workCategory" ? (
+                      <label htmlFor={name}>{label}</label>
+                      {date ? (
+                        <DateTimeInput id={name} name={name} label={label} defaultValue={value}
+                          optional={name === "registrationDeadline"} invalid={!!fieldErrors[name]?.length} />
+                      ) : name === "enrollmentMode" || name === "workCategory" ? (
                         <select id={name} name={name}
                           defaultValue={value || (name === "workCategory" ? "CampusCleaning" : "SelfRegistration")}
                           aria-invalid={Boolean(fieldErrors[name]?.length)}
@@ -1663,17 +1677,9 @@ function Editor({
                           required={!["registrationDeadline", "eligibleFaculty", "eligibleClassName"].includes(name)}
                           placeholder={placeholders[name]}
                           defaultValue={value}
-                          type={
-                            date
-                              ? "datetime-local"
-                              : numeric
-                                ? "number"
-                                : name === "initialPassword"
-                                  ? "password"
-                                  : "text"
-                          }
+                          type={numeric ? "number" : name === "initialPassword" ? "password" : "text"}
                           min={numeric ? 1 : undefined}
-                          max={date ? "2099-12-31T23:59" : numeric ? 2147483647 : undefined}
+                          max={numeric ? 2147483647 : undefined}
                           step={numeric ? "1" : undefined}
                           minLength={name === "initialPassword" ? 12 : 1}
                           maxLength={maximumLengths[name]}
@@ -1839,10 +1845,7 @@ function ChatPanel({ session }: { session: Session }) {
               Trợ lý AI chưa được cấu hình. Bạn vẫn có thể đăng ký ở trang{" "}
               <Link href="/student/activities" className="underline">Đợt lao động</Link>.
             </>
-          ) : "Tra cứu đợt lao động, lịch cá nhân và quy trình DEMO."}
-        actions={status?.configured && (
-          <span className="badge status-open">Đã cấu hình AI</span>
-        )}
+          ) : "Tra cứu lịch, số buổi và hướng dẫn đăng ký."}
       />
       <Feedback error={error || statusError} loading={!status} />
       <div className="card chat-shell">
@@ -1871,7 +1874,7 @@ function ChatPanel({ session }: { session: Session }) {
           <label className="chat-stream-option">
             <input type="checkbox" checked={streaming} disabled={busy}
               onChange={(event) => setStreaming(event.target.checked)} />
-            Truyền luồng
+            Hiện dần câu trả lời
           </label>
           {conversations && (conversations.hasMore || conversationPage > 1) && (
             <section
@@ -1959,8 +1962,8 @@ function ChatPanel({ session }: { session: Session }) {
                           <div className="row" style={{ marginTop: "10px" }}>
                             {turn.citations.map((source) => (
                               <span className="citation" key={source.chunkId}>
-                                {source.isDemo ? "DEMO · " : ""}
-                                {source.title} · {source.section} · v
+                                {source.isDemo ? "Tài liệu mẫu · " : ""}
+                                {source.isDemo ? source.title.replace(/ DEMO$/, "") : source.title} · {source.section} · v
                                 {source.version}
                               </span>
                             ))}
@@ -1969,7 +1972,7 @@ function ChatPanel({ session }: { session: Session }) {
                         {turn.pendingAction && (
                           <div className="card pending-card">
                             <div className="activity-head">
-                              <h2>{turn.pendingAction.activity.title}</h2>
+                              <h2>{activityTitle(turn.pendingAction.activity.title)}</h2>
                               <span className="badge status-registered">
                                 {labels[turn.pendingAction.state]}
                               </span>
@@ -1978,7 +1981,7 @@ function ChatPanel({ session }: { session: Session }) {
                               {time(turn.pendingAction.activity.startAt)} –{" "}
                               {time(turn.pendingAction.activity.endAt)}
                               <br />
-                              {turn.pendingAction.activity.location} ·{" "}
+                              {activityLocation(turn.pendingAction.activity.location)} ·{" "}
                               {laborCreditLabel(turn.pendingAction.activity.creditSessions)}
                             </p>
                             <small>
@@ -2111,7 +2114,7 @@ function VerifiedCards({ json }: { json: string }) {
             {typeof card.data.requiredSessions === "number" && typeof card.data.remainingSessions === "number" && (
               <>
                 <br />
-                Mốc DEMO {card.data.requiredSessions} buổi · {card.data.remainingSessions === 0
+                Mốc tham khảo {card.data.requiredSessions} buổi · {card.data.remainingSessions === 0
                   ? "Đã đủ buổi"
                   : `Còn thiếu ${formatSessions(card.data.remainingSessions)} buổi`}
               </>
@@ -2131,7 +2134,7 @@ function VerifiedCards({ json }: { json: string }) {
                     "/student/activities/" + String(item.id ?? item.activityId)
                   }
                 >
-                  {String(item.title ?? "Đợt lao động")}
+                  {activityTitle(String(item.title ?? "Đợt lao động"))}
                 </Link>
                 {item.startAt ? (
                   <>
@@ -2148,7 +2151,7 @@ function VerifiedCards({ json }: { json: string }) {
                 {typeof item.location === "string" && (
                   <>
                     <br />
-                    {item.location}
+                    {activityLocation(item.location)}
                   </>
                 )}
                 {typeof item.creditSessions === "number" && (

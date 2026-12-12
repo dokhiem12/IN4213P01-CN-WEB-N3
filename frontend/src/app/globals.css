@@ -796,7 +796,7 @@ main {
 
 .detail-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-top: 20px;
 }
@@ -1215,7 +1215,7 @@ form.card > button {
 }
 
 form.form-card {
-  max-width: 900px;
+  max-width: none;
   padding: 0;
   overflow: hidden;
 }
@@ -1280,22 +1280,6 @@ form.form-card {
   padding: 16px 28px;
   background: var(--bg);
   border-top: 1px solid var(--border);
-}
-
-.field-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  align-items: start;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-form.recommendation-form {
-  max-width: 900px;
-}
-
-.recommendation-form > .field {
-  margin-bottom: 12px;
 }
 
 .recommendation-summary {
@@ -2344,6 +2328,8 @@ main .profile-hours .panel-link:hover {
 
 .inline-check {
   display: inline-flex;
+  width: fit-content;
+  cursor: pointer;
   align-items: center;
   gap: 8px;
   margin: 0 0 12px;

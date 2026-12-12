@@ -30,7 +30,7 @@ public sealed class HttpBoundaryTests(ApiTestFixture fixture) : IClassFixture<Ap
         {
             ["fullName"] = "CHANGED TEST DEMO", ["className"] = "CHANGED", ["faculty"] = "CHANGED", [field] = value
         };
-        using var request = await Authenticated(HttpMethod.Put, $"/api/admin/students/{student.Id}", "demo.admin", values);
+        using var request = await Authenticated(HttpMethod.Put, $"/api/admin/students/{student.Id}", "admin", values);
         using var response = await fixture.Client.SendAsync(request);
         await AssertProblem(response, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
         Assert.Equal(before, await fixture.Database.Use<IdentityService, StudentDto>(service => service.FindAsync(student.Id, default)));
@@ -40,7 +40,7 @@ public sealed class HttpBoundaryTests(ApiTestFixture fixture) : IClassFixture<Ap
     public async Task T02_StudentCannotWriteAdminData()
     {
         var before = await fixture.Database.Use<LaborDbContext, int>(db => db.Students.CountAsync());
-        using var request = await Authenticated(HttpMethod.Post, "/api/admin/students", "demo.student.a", new
+        using var request = await Authenticated(HttpMethod.Post, "/api/admin/students", "sinhvien1", new
         {
             studentCode = "HTTPTESTDEMO", fullName = "HTTP TEST DEMO", className = "DEMO", faculty = "DEMO",
             username = "http.test.demo", initialPassword = "test-only-password"
@@ -68,7 +68,7 @@ public sealed class HttpBoundaryTests(ApiTestFixture fixture) : IClassFixture<Ap
     {
         var student = await fixture.Database.CreateStudent();
         using var request = await Authenticated(new HttpMethod(method),
-            "/api/admin/" + route.Replace("{student}", student.Id.ToString()), "demo.student.a",
+            "/api/admin/" + route.Replace("{student}", student.Id.ToString()), "sinhvien1",
             new { requiredSessions = 1, evidenceReference = "DEMO", condition = "HeavyRain", workArea = "DEMO" });
         using var response = await fixture.Client.SendAsync(request);
         await AssertProblem(response, HttpStatusCode.Forbidden, "FORBIDDEN");
@@ -78,7 +78,7 @@ public sealed class HttpBoundaryTests(ApiTestFixture fixture) : IClassFixture<Ap
     [Fact]
     public async Task StudentReadsOwnCompletionProgress()
     {
-        using var request = await Authenticated(HttpMethod.Get, "/api/students/me/completion", "demo.student.a", new { });
+        using var request = await Authenticated(HttpMethod.Get, "/api/students/me/completion", "sinhvien1", new { });
         using var response = await fixture.Client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -110,7 +110,7 @@ public sealed class HttpBoundaryTests(ApiTestFixture fixture) : IClassFixture<Ap
     public async Task T05_ClientCannotSetActivityStatusDuringCreate()
     {
         var now = fixture.Database.Clock.GetUtcNow().AddDays(5);
-        using var request = await Authenticated(HttpMethod.Post, "/api/admin/activities", "demo.admin", new
+        using var request = await Authenticated(HttpMethod.Post, "/api/admin/activities", "admin", new
         {
             title = "HTTP TEST DEMO", description = "TEST DEMO", location = "DEMO", startAt = now,
             endAt = now.AddHours(2), creditSessions = 2, capacity = 1, status = "Open"

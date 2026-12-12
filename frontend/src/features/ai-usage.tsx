@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Info,
 } from "lucide-react";
+import { DateInput, shortDate } from "@/components/ui/date-time-input";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeading } from "@/components/ui/page-heading";
@@ -109,20 +110,20 @@ export function AiUsagePanel({ session }: { session: Session }) {
         {([ ["from", "Từ ngày"], ["to", "Đến ngày"] ] as const).map(([name, label]) =>
           <div key={name}>
             <label htmlFor={"usage-" + name}>{label}</label>
-            <input id={"usage-" + name} type="date" required disabled={loading} value={range[name]}
+            <DateInput id={"usage-" + name} required disabled={loading} value={range[name]}
               onChange={event => setRange(value => ({ ...value, [name]: event.target.value }))}
               aria-invalid={!!fieldErrors[name]} aria-describedby={fieldErrors[name] ? "usage-" + name + "-error" : undefined} />
             {fieldErrors[name] && <span className="error" id={"usage-" + name + "-error"}>{fieldErrors[name].join(" ")}</span>}
           </div>)}
         <Button disabled={loading}>{loading ? "Đang tải thống kê…" : "Xem thống kê"}</Button>
       </form>
-      <p><small>Ngày theo giờ Việt Nam, bao gồm cả ngày kết thúc; mỗi lần xem tối đa 366 ngày. Mặc định 7 ngày gần nhất.</small></p>
+      <p><small>Tối đa 366 ngày, tính cả ngày kết thúc theo giờ Việt Nam.</small></p>
     </div>
     {loading && <p role="status" className="status-line">Đang tải thống kê AI…</p>}
     {current?.error && <p role="alert" className="error">{current.error}</p>}
     {data && <>
-      <p role="status" className="status-line">Dữ liệu từ {data.from} đến {data.to}. Cập nhật lúc {time(data.observedAt)}.</p>
-      <div className="stats">
+      <p role="status" className="status-line">Dữ liệu từ {shortDate(data.from)} đến {shortDate(data.to)}. Cập nhật lúc {time(data.observedAt)}.</p>
+      <div className="stats usage-stats">
         {([
           ["Lượt gọi đã ghi nhận", data.totals.requestCount, ActivityIcon],
           ["Thành công", data.totals.successfulRequests, CheckCircle2],
@@ -153,7 +154,7 @@ export function AiUsagePanel({ session }: { session: Session }) {
       <div className="note-box">
         <Info size={16} strokeWidth={1.75} aria-hidden="true" />
         <div>
-          <p>Một yêu cầu của sinh viên có thể tạo nhiều lượt gọi chat, embedding và kiểm duyệt. Thành công là trạng thái gọi provider, không phải kết quả đăng ký hay kết luận kiểm duyệt.</p>
+          <p>Mỗi câu hỏi có thể tạo nhiều lượt gọi AI. Trạng thái thành công chỉ cho biết dịch vụ đã phản hồi.</p>
           <p>Token là tổng phần đã được dịch vụ AI cung cấp; lượt thiếu số liệu không được tính là 0. Token đầu vào bao gồm cả embedding phục vụ RAG.</p>
         </div>
       </div>

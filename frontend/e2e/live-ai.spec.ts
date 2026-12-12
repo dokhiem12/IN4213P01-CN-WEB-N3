@@ -1,3 +1,4 @@
+import { fillDateTime } from "./date-time";
 import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
@@ -63,7 +64,7 @@ async function send(page: Page, question: string) {
 }
 
 test("Live recommendations rank a real eligible activity and require UI confirmation before registering", async ({ page, request }) => {
-  const token = await login(page, "demo.student.a");
+  const token = await login(page, "sinhvien1");
   const headers = { Authorization: "Bearer " + token };
   const activityId = process.env.WORKFLOW_AI_ACTIVITY_ID!;
   const detail = await request.get(apiUrl + "/api/activities/" + activityId, { headers });
@@ -75,8 +76,8 @@ test("Live recommendations rank a real eligible activity and require UI confirma
   expect((await before.json()).items.filter((row: { activityId: string }) => row.activityId === activityId)).toHaveLength(0);
   await page.getByRole("navigation").getByRole("link", { name: "Gợi ý phù hợp", exact: true }).click();
   const local = (utc: string) => new Date(new Date(utc).getTime() + 7 * 3600000).toISOString().slice(0, 16);
-  await page.getByLabel("Rảnh từ", { exact: true }).fill(local(activity.startAt));
-  await page.getByLabel("Rảnh đến", { exact: true }).fill(local(activity.endAt));
+  await fillDateTime(page, "availableFrom", local(activity.startAt));
+  await fillDateTime(page, "availableTo", local(activity.endAt));
   await page.getByLabel("Sở thích (không bắt buộc)").fill("Tôi muốn tham gia công việc DEMO phù hợp trong thời gian rảnh.");
   let result;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -154,7 +155,7 @@ test("Live AI creates a pending card and the student's UI confirmation writes ex
 });
 
 test("Live RAG answers DEMO questions with verified sources and refuses unsupported graduation requirements", async ({ page }) => {
-  await login(page, "demo.student.a");
+  await login(page, "sinhvien1");
   const questions = [
     "Điều kiện để đăng ký một đợt lao động là gì?",
     "Nếu tôi vắng mặt thì có được công nhận buổi không?",
@@ -169,7 +170,7 @@ test("Live RAG answers DEMO questions with verified sources and refuses unsuppor
       expect(answer.answer).toMatch(/DEMO/);
       expect(answer.answer).not.toMatch(/[\u3400-\u9fff\u3040-\u30ff]/);
       if (index === 1) expect(answer.answer).toMatch(/0\s*buổi/);
-      await expect(page.getByText(/DEMO · Quy trình lao động DEMO/).first()).toBeVisible();
+      await expect(page.getByText(/Tài liệu mẫu · Quy trình lao động/).first()).toBeVisible();
     } else {
       expect(answer.citations).toHaveLength(0);
       expect(answer.answer).not.toMatch(/\d/);
@@ -180,10 +181,10 @@ test("Live RAG answers DEMO questions with verified sources and refuses unsuppor
 });
 
 test("Live SSE gives each student their own DEMO progress", async ({ page }) => {
-  for (const [username, remaining] of [["demo.student.a", 15], ["demo.student.b", 18]] as const) {
+  for (const [username, remaining] of [["sinhvien1", 15], ["demo.student.b", 18]] as const) {
     const token = await login(page, username);
     const conversationId = await conversation(page);
-    await page.getByLabel("Truyền luồng", { exact: true }).check();
+    await page.getByLabel("Hiện dần câu trả lời", { exact: true }).check();
     const waitMs = 60_000 - (Date.now() - lastRequestAt);
     if (waitMs > 0) await pause(page, waitMs);
     await page.getByLabel("Câu hỏi", { exact: true }).fill("Tôi còn thiếu bao nhiêu buổi lao động?");
@@ -194,7 +195,7 @@ test("Live SSE gives each student their own DEMO progress", async ({ page }) => 
     const response = await pending;
     expect(response.ok()).toBeTruthy();
     expect(response.headers()["content-type"]).toContain("text/event-stream");
-    await expect(page.getByText(`Mốc DEMO 18 buổi · Còn thiếu ${remaining} buổi`)).toBeVisible();
+    await expect(page.getByText(`Mốc tham khảo 18 buổi · Còn thiếu ${remaining} buổi`)).toBeVisible();
     const historyResponse = await page.request.get(apiUrl + `/api/ai/conversations/${conversationId}/messages`, {
       headers: { Authorization: "Bearer " + token },
     });

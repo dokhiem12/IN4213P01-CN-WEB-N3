@@ -32,7 +32,7 @@ const steps = [
 const questions = [
   ["Tôi chưa có tài khoản thì làm thế nào?", "Chọn Đăng nhập, sau đó chọn Đăng ký ngay. Điền thông tin và gửi yêu cầu. Sau khi cán bộ duyệt, dùng mã sinh viên và mật khẩu đã tạo để đăng nhập."],
   ["Tôi có thể đăng ký hai đợt cùng giờ không?", "Bạn có thể chọn một trong hai đợt. Hệ thống kiểm tra lịch riêng của bạn và cho phép hai đợt liền nhau nếu giờ kết thúc đợt trước trùng giờ bắt đầu đợt sau."],
-  ["Tôi có thể hủy đăng ký khi nào?", "Trong bản DEMO, bạn có thể chọn Tự hủy ở mục Lao động của tôi khi còn ít nhất 24 giờ trước lúc bắt đầu. Suất được trả lại ngay khi hủy thành công."],
+  ["Tôi có thể hủy đăng ký khi nào?", "Vào mục Lao động của tôi và chọn Tự hủy ít nhất 24 giờ trước khi đợt bắt đầu. Suất trống sẽ được trả lại ngay."],
   ["Tôi xem tiến độ và giấy xác nhận ở đâu?", "Mở Tổng quan sau khi đăng nhập. Mục Tiến độ lao động hiển thị số buổi đã được công nhận và tình trạng giấy xác nhận. Khi nhận giấy, bạn nộp lại cho khoa."],
 ];
 

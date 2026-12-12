@@ -268,3 +268,217 @@ header.topbar { height:72px }
 @media print {
   .workspace-footer { display: none }
 }
+
+
+/* Cards and forms shared between the student and administration workspaces. */
+.workspace-col input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.inline-check {
+  padding: 10px 14px;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.inline-check:has(:checked) { background: var(--accent-subtle); border-color: var(--accent-border) }
+.activity-title {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 15px;
+}
+.activity-title h2 { margin: 0; font-size: 17px; letter-spacing: -.025em }
+.activity-title .date-tile {
+  width: 46px;
+  height: 50px;
+  overflow: hidden;
+  background: white;
+  justify-content: flex-start;
+}
+.activity-title .date-tile span {
+  width: 100%;
+  text-align: center;
+  background: var(--accent);
+  color: white;
+  font-size: 10px;
+  padding: 3px 0;
+}
+.activity-title .date-tile strong { padding-top: 4px }
+.activity-card .meta {
+  border-top: 1px dashed var(--border);
+  padding-top: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.detail-grid .detail-item:first-child:nth-last-child(3) { grid-column: 1/-1 }
+.detail-grid .detail-item { overflow-wrap: anywhere }
+.detail-grid .detail-item:nth-last-child(-n+2) { background: #eef9f3; border-color: #d9eee3 }
+.profile-hours {
+  background: radial-gradient(circle at 102% -15%, #80e4aa29 0 20%, transparent 20.4% 28%, #70e4bc19 28.4% 40%, transparent 40.4%),
+    linear-gradient(120deg, #093a34, #0a634d);
+}
+.profile-hours .hours { letter-spacing: -.025em; font-size: clamp(21px, 2vw, 29px) }
+.profile-card .profile { padding-bottom: 6px }
+.card.form-card:has(> form > .form-section) { padding: 0; overflow: hidden }
+.form-section-head { padding-left: 14px; border-left: 3px solid #68bf94 }
+.form-section-head h2 { letter-spacing: -.02em }
+.usage-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px }
+.usage-stats .card { padding: 16px; overflow-wrap: anywhere }
+.usage-stats .stat-head { align-items: flex-start; gap: 5px }
+.usage-stats .stat-icon { flex-shrink: 0 }
+.usage-stats .stat:nth-child(2) .stat-icon { background: #d7f6e2; color: #0e7953 }
+.usage-stats .stat:nth-child(3) .stat-icon { background: #ffebdb; color: #a3481d }
+.usage-stats .stat:nth-child(n+4) .stat-icon { background: #e8e8ff; color: #5842a4 }
+@media (max-width: 1230px) {
+  .usage-stats { grid-template-columns: repeat(6, minmax(0, 1fr)) }
+  .usage-stats .card { grid-column: span 2 }
+  .usage-stats .card:nth-child(n+4) { grid-column: span 3 }
+}
+@media (max-width: 580px) {
+  .usage-stats .card { padding: 12px; grid-column: span 3 }
+  .usage-stats .card:first-child { grid-column: 1/-1 }
+  .usage-stats .stat-head { font-size: 12px }
+  .usage-stats .stat strong { font-size: 21px }
+  .activity-title h2 { font-size: 16px }
+  .detail-grid { gap: 8px }
+  .detail-grid .detail-item { padding: 10px; font-size: 13px }
+}
+@media (max-width: 380px) {
+  .detail-grid { grid-template-columns: minmax(0, 1fr) }
+}
+
+
+/* Activity list actions */
+.btn.create-activity {
+  min-height: 46px;
+  padding: 7px 19px 7px 9px;
+  gap: 11px;
+  border-radius: 14px;
+  background: linear-gradient(110deg, #075344, #08775c);
+  border-color: #07644e;
+  box-shadow: inset 0 1px #ffffff24, 0 5px 12px -5px #00593955;
+  color: white;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -.015em;
+}
+.create-activity > span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: #c9f6b1;
+  color: #074b39;
+}
+.btn.create-activity:hover:not(:disabled) {
+  background: #075344;
+  border-color: #034d3c;
+  box-shadow: 0 6px 16px -6px #00593980;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn.create-activity { transition: transform .18s ease, box-shadow .18s ease }
+  .btn.create-activity:hover { transform: translateY(-2px) }
+  .activity-status > svg:last-child { transition: transform .18s ease }
+  .activity-status:has(select:open) > svg:last-child { transform: rotate(180deg) }
+}
+
+/* Use the same tones for the filter and the corresponding activity badges. */
+[data-activity-status=""] { --status-ink: #225748; --status-bg: #e8f6ef }
+[data-activity-status="Draft"], .activity-badge.status-draft { --status-ink: #525f77; --status-bg: #eff2f7 }
+[data-activity-status="Open"], .activity-badge.status-open { --status-ink: #08734d; --status-bg: #e6f9ee }
+[data-activity-status="Closed"], .activity-badge.status-closed { --status-ink: #9a4b07; --status-bg: #fff4de }
+[data-activity-status="Completed"], .activity-badge.status-completed { --status-ink: #2359af; --status-bg: #eaf2ff }
+[data-activity-status="Cancelled"], .activity-badge.status-cancelled { --status-ink: #b32341; --status-bg: #ffedf1 }
+.activity-badge:not(.status-registered) {
+  background: var(--status-bg);
+  color: var(--status-ink);
+  border-color: color-mix(in srgb, currentColor 19%, white);
+}
+.filter.activity-filter { grid-template-columns: minmax(0, 1fr) 186px auto }
+.activity-status { position: relative; color: var(--status-ink); min-width: 0 }
+.activity-status > :is(svg, .status-dot) {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+  z-index: 1;
+}
+.activity-status > :first-child { left: 13px }
+.activity-status > svg:last-child { right: 12px }
+.activity-status select {
+  appearance: none;
+  min-width: 0;
+  height: 40px;
+  cursor: pointer;
+  padding-inline: 38px 30px;
+  color: inherit;
+  background-color: var(--status-bg);
+  border-color: color-mix(in srgb, currentColor 25%, white);
+  font-size: 14px;
+  font-weight: 600;
+}
+.activity-status option { color: var(--status-ink); background: white; font-weight: 550 }
+.activity-status .status-dot, .activity-status option::before {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.activity-status .status-dot { margin-left: 4px; box-shadow: 0 0 0 4px #ffffffab }
+@supports (appearance: base-select) {
+  .activity-status select, .activity-status select::picker(select) { appearance: base-select }
+  .activity-status select { align-items: center; white-space: nowrap }
+  .activity-status select::picker-icon { display: none }
+  .activity-status select::picker(select) {
+    margin-block: 6px;
+    padding: 6px;
+    min-width: max(192px, anchor-size(width));
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px #123b3024, 0 2px 6px #123b300a;
+  }
+  .activity-status option {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    border-radius: 9px;
+    padding: 10px 12px;
+    min-height: 42px;
+    font-size: 14px;
+  }
+  .activity-status option::before { content: "" }
+  .activity-status option::checkmark { order: 1; margin-left: auto; font-weight: 750 }
+  .activity-status option:is(:checked, :hover, :focus-visible) { background: var(--status-bg) }
+  .activity-status option:focus-visible { outline-offset: -2px; outline-color: currentColor }
+}
+@media (max-width: 860px) {
+  .activity-list-heading {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 7px 10px;
+  }
+  .activity-list-heading .page-heading-title, .activity-list-heading .page-heading-title > div { display: contents }
+  .activity-list-heading .page-heading-title p { grid-column: 1/-1; grid-row: 2; margin: 0; font-size: 13px }
+  .activity-list-heading .page-heading-actions { grid-column: 3; grid-row: 1 }
+  .btn.create-activity { min-height: 40px; padding: 6px 12px 6px 7px; gap: 7px; font-size: 13px; border-radius: 12px }
+  .create-activity > span { width: 24px; height: 24px; border-radius: 7px }
+  .filter.activity-filter { grid-template-columns: minmax(0, 1fr) auto; gap: 8px }
+  .activity-filter .activity-search { grid-column: 1/-1 }
+  .activity-filter > .btn { padding-inline: 20px }
+}
+@media (max-width: 380px) {
+  .activity-list-heading .page-heading-icon { display: none }
+  .activity-list-heading h1 { grid-column: 1/3; font-size: 23px }
+  .activity-filter > .btn { padding-inline: 11px }
+  .activity-status select { padding-inline: 31px 23px; font-size: 13px }
+  .activity-status > :first-child { left: 8px }
+  .activity-status > svg:last-child { right: 7px }
+}

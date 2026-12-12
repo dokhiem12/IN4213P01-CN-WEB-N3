@@ -83,7 +83,7 @@ public sealed class ApiTestFixture : IAsyncLifetime
     public HttpClient Client { get; private set; } = null!;
     private readonly Dictionary<string, LoginDto> sessions = [];
 
-    public async Task<LoginDto> LoginAsync(string username = "demo.admin")
+    public async Task<LoginDto> LoginAsync(string username = "admin")
     {
         if (sessions.TryGetValue(username, out var cached)) return cached;
         using var response = await Client.PostAsJsonAsync("/api/auth/login", new

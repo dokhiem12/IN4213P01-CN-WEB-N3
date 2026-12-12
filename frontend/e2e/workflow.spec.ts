@@ -1,3 +1,4 @@
+import { fillDateTime } from "./date-time";
 import { expect, test, type Page } from "@playwright/test";
 
 // Real HTTP API, real PostgreSQL and real JWT. Only business time and AI provider
@@ -24,12 +25,15 @@ async function navigate(page: Page, name: string) {
   await page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
 }
 async function fill(page: Page, values: Record<string, string>) {
-  for (const [name, value] of Object.entries(values)) await page.locator("#" + name).fill(value);
+  for (const [name, value] of Object.entries(values)) {
+    if (["startAt", "endAt", "registrationDeadline"].includes(name)) await fillDateTime(page, name, value);
+    else await page.locator("#" + name).fill(value);
+  }
 }
 function bearer(token: string) { return { Authorization: "Bearer " + token }; }
 
 test("Admin usage screen aggregates seeded TEST metadata through real HTTP and PostgreSQL", async ({ page }) => {
-  await login(page, "demo.admin");
+  await login(page, "admin");
   await navigate(page, "Thống kê AI");
   await expect(page.getByRole("button", { name: "Xem thống kê", exact: true })).toBeEnabled();
   await page.getByLabel("Từ ngày", { exact: true }).fill("2030-01-01");
@@ -51,7 +55,7 @@ test("Admin usage screen aggregates seeded TEST metadata through real HTTP and P
 
 test("Real API: assign a roster and notify the registered student when the organizer cancels", async ({ page, request }) => {
   page.on("dialog", dialog => dialog.accept());
-  await login(page, "demo.admin");
+  await login(page, "admin");
   await navigate(page, "Đợt lao động");
   await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
   const title = "Lao động theo lớp DEMO " + suffix;
@@ -101,7 +105,7 @@ test("Real API: assign a roster and notify the registered student when the organ
 
 test("Real API: manage an activity, cancel and re-register, record visits and recognize a partial result once", async ({ page, request }) => {
   page.on("dialog", dialog => dialog.accept());
-  const adminToken = await login(page, "demo.admin");
+  const adminToken = await login(page, "admin");
   await navigate(page, "Sinh viên");
   await page.getByRole("link", { name: "Thêm sinh viên", exact: true }).click();
   await fill(page, student);
@@ -130,7 +134,7 @@ test("Real API: manage an activity, cancel and re-register, record visits and re
   await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
   await expect(page.locator("#endAt-error")).toBeVisible();
   await expect(page.locator("#title")).toHaveValue(title);
-  await page.locator("#endAt").fill("2030-01-05T11:00");
+  await fillDateTime(page, "endAt", "2030-01-05T11:00");
   await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
   await page.getByRole("link", { name: title, exact: true }).click();
   await expect(page.getByRole("heading", { name: title, exact: true, level: 1 })).toBeVisible();
@@ -255,7 +259,7 @@ test("Real API with scripted AI provider: pending card requires confirmation and
   expect(answer.pendingAction.activity.id).toBe(activityId);
   const before = await request.get(historyUrl, { headers: bearer(token) });
   expect((await before.json()).items.filter((item: { activityId: string }) => item.activityId === activityId)).toHaveLength(0);
-  const adminSession = await request.post(apiUrl + "/api/auth/login", { data: { username: "demo.admin", password: demoPassword } });
+  const adminSession = await request.post(apiUrl + "/api/auth/login", { data: { username: "admin", password: demoPassword } });
   expect(adminSession.ok()).toBeTruthy();
   const adminToken = (await adminSession.json()).accessToken;
   const closed = await request.post(apiUrl + "/api/admin/activities/" + activityId + "/close", { headers: bearer(adminToken) });
@@ -286,7 +290,7 @@ test("Real API with scripted AI provider: pending card requires confirmation and
 });
 
 test("Real API recommendation fallback leads to details and requires confirmation to register", async ({ page, request }) => {
-  const adminLogin = await request.post(apiUrl + "/api/auth/login", { data: { username: "demo.admin", password: demoPassword } });
+  const adminLogin = await request.post(apiUrl + "/api/auth/login", { data: { username: "admin", password: demoPassword } });
   expect(adminLogin.ok()).toBeTruthy();
   const admin = (await adminLogin.json()).accessToken;
   const created = await request.post(apiUrl + "/api/admin/activities", { headers: bearer(admin), data: {
@@ -297,10 +301,10 @@ test("Real API recommendation fallback leads to details and requires confirmatio
   const activity = await created.json();
   const opened = await request.post(apiUrl + "/api/admin/activities/" + activity.id + "/open", { headers: bearer(admin) });
   expect(opened.ok()).toBeTruthy();
-  const token = await login(page, "demo.student.a");
+  const token = await login(page, "sinhvien1");
   await navigate(page, "Gợi ý phù hợp");
-  await page.getByLabel("Rảnh từ", { exact: true }).fill("2030-01-20T08:00");
-  await page.getByLabel("Rảnh đến", { exact: true }).fill("2030-01-20T10:00");
+  await fillDateTime(page, "availableFrom", "2030-01-20T08:00");
+  await fillDateTime(page, "availableTo", "2030-01-20T10:00");
   await page.getByLabel("Sở thích (không bắt buộc)").fill("Cây xanh DEMO");
   const pending = page.waitForResponse(response => response.url().endsWith("/api/ai/recommendations") && response.request().method() === "POST");
   await page.getByRole("button", { name: "Tìm gợi ý", exact: true }).click();
@@ -330,7 +334,7 @@ test("Real API recommendation fallback leads to details and requires confirmatio
 
 test("Real API: work areas with a leader, late filter, rain record and its undo, then area inspection", async ({ page, request }) => {
   page.on("dialog", dialog => dialog.accept());
-  const adminToken = await login(page, "demo.admin");
+  const adminToken = await login(page, "admin");
   // Totals are read through the admin API: the login rate limit leaves no room for more student sign-ins in this run.
   const studentId = async (code: string) => (await (await request.get(apiUrl + "/api/admin/students?search=" + code,
     { headers: bearer(adminToken) })).json()).items.find((x: { studentCode: string }) => x.studentCode === code).id as string;
@@ -430,7 +434,7 @@ test("Student submits a signup and Admin verifies the request before creating th
   await expect(page.getByRole("status")).toHaveText("Đã gửi yêu cầu đăng ký");
   await page.getByRole("button", { name: "Về đăng nhập" }).click();
   await expect(page.locator("#login-username")).toHaveValue(code);
-  await login(page, "demo.admin");
+  await login(page, "admin");
   await navigate(page, "Sinh viên");
   await page.getByRole("link", { name: "Duyệt tài khoản" }).click();
   const row = page.getByRole("row").filter({ hasText: code });

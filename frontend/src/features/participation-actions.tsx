@@ -1,6 +1,7 @@
 "use client";
 
 import type { FormEvent } from "react";
+import { DateTimeInput } from "@/components/ui/date-time-input";
 import { Button } from "@/components/ui/button";
 import type { History } from "@/lib/api";
 
@@ -119,9 +120,10 @@ export function ParticipationActions({
                 <option value="CheckOut">Check-out</option>
               </select>
             </label>
-            <label>Thời điểm (giờ Việt Nam)
-              <input name="occurredAt" type="datetime-local" required max="2099-12-31T23:59" />
-            </label>
+            <div className="field">
+              <span>Thời điểm (giờ Việt Nam, 24 giờ)</span>
+              <DateTimeInput name="occurredAt" label="Thời điểm (giờ Việt Nam)" disabled={busy} />
+            </div>
             <Button className="sm" disabled={busy}>Lưu giờ</Button>
           </form>
         </details>

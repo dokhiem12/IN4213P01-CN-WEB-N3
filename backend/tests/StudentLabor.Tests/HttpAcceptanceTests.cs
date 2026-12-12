@@ -22,7 +22,7 @@ public sealed class EmptyDashboardTests
         {
             await using var factory = new ApiTestFactory(database);
             using var client = factory.CreateClient();
-            await HttpAcceptance.Login(client, "demo.admin", database.Configuration["Demo:Password"]!);
+            await HttpAcceptance.Login(client, "admin", database.Configuration["Demo:Password"]!);
             var admin = await client.GetFromJsonAsync<JsonElement>("/api/admin/dashboard");
             foreach (var field in new[] { "studentCount", "activityCount", "registrationCount", "completedCount" })
                 Assert.Equal(0, admin.GetProperty(field).GetInt32());
@@ -111,7 +111,7 @@ public sealed class ChatRateLimitTests(ApiTestFixture fixture) : IClassFixture<A
             response.EnsureSuccessStatusCode();
             return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         }
-        var first = await Conversation("demo.student.a");
+        var first = await Conversation("sinhvien1");
         for (var index = 0; index < 13; index++)
         {
             using var response = await fixture.Client.PostAsJsonAsync($"/api/ai/conversations/{first}/messages", new { message = "DEMO " + index });

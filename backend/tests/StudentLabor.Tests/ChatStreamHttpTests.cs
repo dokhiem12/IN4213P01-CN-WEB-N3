@@ -12,7 +12,7 @@ public sealed class ChatStreamHttpTests(ApiTestFixture fixture) : IClassFixture<
     [Fact]
     public async Task CountQuestionUsesDatabaseEvenWhenChatProviderIsUnavailable()
     {
-        var student = await fixture.LoginAsync("demo.student.a");
+        var student = await fixture.LoginAsync("sinhvien1");
         using var client = fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", student.AccessToken);
         var route = await NewConversationAsync(client);
@@ -34,7 +34,7 @@ public sealed class ChatStreamHttpTests(ApiTestFixture fixture) : IClassFixture<
     [Fact]
     public async Task ProgressUsesEachStudentsOwnRecognizedSessionsAndStreamsVerifiedResult()
     {
-        var studentA = await fixture.LoginAsync("demo.student.a");
+        var studentA = await fixture.LoginAsync("sinhvien1");
         var studentB = await fixture.LoginAsync("demo.student.b");
         using var clientA = fixture.Factory.CreateClient();
         using var clientB = fixture.Factory.CreateClient();
@@ -77,7 +77,7 @@ public sealed class ChatStreamHttpTests(ApiTestFixture fixture) : IClassFixture<
     [Fact]
     public async Task FailedModerationAfterStreamStartsSendsErrorWithoutAnswerOrCompletion()
     {
-        var student = await fixture.LoginAsync("demo.student.a");
+        var student = await fixture.LoginAsync("sinhvien1");
         using var client = fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", student.AccessToken);
         var route = await NewConversationAsync(client);

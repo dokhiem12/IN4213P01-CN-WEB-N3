@@ -9,6 +9,10 @@ namespace StudentLabor.Infrastructure.Persistence;
 
 internal static class DemoSeed
 {
+    private const string AdminLogin = "admin";
+    private const string StudentLogin = "sinhvien1";
+    private const string LegacyAdmin = "demo.admin";
+    private const string LegacyStudent = "demo.student.a";
     private const string Location = "Cơ sở DEMO";
     private static readonly (string Title, int Sessions)[] ActivityCredits =
     [
@@ -32,7 +36,7 @@ internal static class DemoSeed
                             where activity.CreditHours != null && (activity.CreditSessions != null
                                 ? results.Any(result => result.ActivityId == activity.Id &&
                                     result.RecognizedHours != null && result.RecognizedSessions == null)
-                                : creator.Username == "demo.admin" && activity.CreatedAt == creator.CreatedAt &&
+                                : (creator.Username == LegacyAdmin || creator.Username == AdminLogin) && creator.Role == UserRole.Admin && activity.CreatedAt == creator.CreatedAt &&
                                   activity.Location == Location && !results.Any(result => result.ActivityId == activity.Id &&
                                       result.RecognizedSessions == null && result.RecognizedHours != activity.CreditHours))
                             select new { activity.Id, activity.Title, activity.Description, activity.CreditSessions })
@@ -53,7 +57,13 @@ internal static class DemoSeed
         var password = services.GetRequiredService<IConfiguration>()["Demo:Password"] ?? "";
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(421301)", ct);
-        if (await db.Users.AnyAsync(x => x.Username == "demo.admin", ct)) return;
+        if (await db.Users.AnyAsync(x => x.Username == LegacyAdmin && x.Role == UserRole.Admin, ct))
+        {
+            await RenameLegacyAccountsAsync(db, ct);
+            await transaction.CommitAsync(ct);
+            return;
+        }
+        if (await db.Users.AnyAsync(x => x.Username == AdminLogin && x.Role == UserRole.Admin, ct)) return;
         if (await db.Users.AnyAsync(ct)) throw new InvalidOperationException("Seed requires an empty demo database.");
         if (password.Length is < 12 or > 256) throw new InvalidOperationException("Configure Demo:Password with 12–256 characters.");
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
@@ -65,7 +75,7 @@ internal static class DemoSeed
             db.Add(account);
             return account;
         }
-        var admin = Account("demo.admin", UserRole.Admin);
+        var admin = Account(AdminLogin, UserRole.Admin);
         Student CreateStudent(string username, string code, string name)
         {
             var user = Account(username, UserRole.Student);
@@ -82,7 +92,7 @@ internal static class DemoSeed
             db.Add(student);
             return student;
         }
-        var first = CreateStudent("demo.student.a", "DEMO001", "Sinh viên A (DEMO)");
+        var first = CreateStudent(StudentLogin, "DEMO001", "Sinh viên A (DEMO)");
         var second = CreateStudent("demo.student.b", "DEMO002", "Sinh viên B (DEMO)");
         var day = DateOnly.FromDateTime(now.ToOffset(VietnamTime.Offset).DateTime);
         var days = new[] { 1, 2, 1, 3, -1, -3, 4, 5 };
@@ -133,6 +143,29 @@ internal static class DemoSeed
         SeedReducedStudent(db, CreateStudent("demo.student.c", "DEMO003", "Sinh viên C (DEMO)"), admin.Id, day);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    // Only upgrade the original pair created together by the development seed.
+    // Updating usernames in place preserves passwords, user IDs and linked records.
+    private static async Task RenameLegacyAccountsAsync(LaborDbContext db, CancellationToken ct)
+    {
+        var pair = await (from admin in db.Users
+                          join account in db.Users on admin.CreatedAt equals account.CreatedAt
+                          join student in db.Students on account.Id equals student.UserId
+                          where admin.Username == LegacyAdmin && admin.Role == UserRole.Admin &&
+                                account.Username == LegacyStudent && account.Role == UserRole.Student &&
+                                student.StudentCode == "DEMO001" && student.CreatedAt == account.CreatedAt
+                          select new { AdminId = admin.Id, StudentId = account.Id }).SingleOrDefaultAsync(ct);
+        if (pair is null)
+            throw new InvalidOperationException("Cannot identify the original demo accounts. No accounts were changed.");
+        if (await db.Users.AnyAsync(x => x.Username == AdminLogin || x.Username == StudentLogin, ct) ||
+            await db.Signups.AnyAsync(x => x.StudentCode.ToLower() == AdminLogin || x.StudentCode.ToLower() == StudentLogin, ct))
+            throw new InvalidOperationException("A demo login conflicts with an account or signup. No accounts were changed.");
+
+        var updated = await db.Users.Where(x => (x.Id == pair.AdminId && x.Username == LegacyAdmin) ||
+                                                (x.Id == pair.StudentId && x.Username == LegacyStudent))
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.Username, x => x.Id == pair.AdminId ? AdminLogin : StudentLogin), ct);
+        if (updated != 2) throw new InvalidOperationException("Demo accounts changed concurrently. Rename cancelled.");
     }
 
     // DEMO student with a reduced requirement who is waiting for the paper certificate: one regular result,

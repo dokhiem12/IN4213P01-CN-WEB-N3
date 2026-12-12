@@ -1,3 +1,4 @@
+import { fillDateTime } from "./date-time";
 import { expect, test } from "@playwright/test";
 
 // UI state verification only: API responses are deliberately mocked here.
@@ -40,15 +41,37 @@ test("Recommendation form handles validation, loading, AI/basic/empty results an
     }
     return route.fulfill({ json: { items: [], pageNumber: 1, hasMore: false } });
   });
+  await page.clock.setFixedTime(new Date("2029-12-30T18:00:00Z"));
   await page.goto("/login");
   await page.getByLabel("Tên đăng nhập").fill("test.demo");
   await page.getByLabel("Mật khẩu", { exact: true }).fill("test-only-password");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await page.getByRole("navigation").getByRole("link", { name: "Gợi ý phù hợp", exact: true }).click();
-  await page.getByLabel("Rảnh từ", { exact: true }).fill("2030-01-02T08:00");
-  await page.getByLabel("Rảnh đến", { exact: true }).fill("2030-01-02T07:00");
+  // Midnight has passed in Việt Nam even when the browser is on UTC.
+  await expect(page.locator("#availableFrom")).toHaveValue("2030-01-01");
+  await page.getByRole("button", { name: "7 ngày tới" }).click();
+  await expect(page.locator("#availableTo")).toHaveValue("2030-01-07");
+  await page.getByRole("button", { name: "31/01/2030" }).click();
+  await page.getByRole("button", { name: "Tháng sau" }).click();
+  await page.getByRole("button", { name: "02/02/2030" }).click();
+  await expect(page.locator("#availableFrom")).toHaveValue("2030-01-31");
+  await expect(page.locator("#availableTo")).toHaveValue("2030-02-02");
+  await expect(page.getByText(/khoảng liên tục/)).toBeVisible();
+  await page.getByRole("button", { name: "Ngày mai" }).click();
+  await page.getByRole("button", { name: /Buổi chiều/ }).click();
+  await expect(page.locator('[name="availableFrom"]')).toHaveValue("2030-01-01T13:00");
+  await expect(page.locator('[name="availableTo"]')).toHaveValue("2030-01-01T17:00");
+  await fillDateTime(page, "availableTo", "2030-04-03T10:00");
+  await page.getByRole("button", { name: "Tìm gợi ý", exact: true }).click();
+  await expect(page.locator("#availableTo-error")).toContainText("90 ngày");
+  await fillDateTime(page, "availableFrom", "2030-01-02T08:00");
+  await fillDateTime(page, "availableTo", "2030-01-02T07:00");
   await page.getByLabel("Sở thích (không bắt buộc)").fill("Cây xanh DEMO");
   const submit = page.getByRole("button", { name: "Tìm gợi ý", exact: true });
+  await submit.click();
+  await expect(page.locator("#availableTo-error")).toContainText("Giờ kết thúc phải sau");
+  expect(submitted).toHaveLength(0);
+  await fillDateTime(page, "availableTo", "2030-01-02T09:00");
   await submit.click();
   await expect(page.locator("#availableTo-error")).toHaveText("Kết thúc phải sau bắt đầu TEST DEMO.");
   await expect(page.locator("#availableTo")).toHaveAttribute("aria-invalid", "true");
@@ -64,7 +87,7 @@ test("Recommendation form handles validation, loading, AI/basic/empty results an
   expect(Math.abs(fromTop - toTop)).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 390, height: 844 });
 
-  await page.locator("#availableTo").fill("2030-01-02T10:00");
+  await fillDateTime(page, "availableTo", "2030-01-02T10:00");
   await submit.click();
   await expect(page.getByRole("button", { name: "Đang tìm gợi ý…", exact: true })).toBeDisabled();
   release();

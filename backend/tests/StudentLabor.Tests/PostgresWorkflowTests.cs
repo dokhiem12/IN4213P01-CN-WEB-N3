@@ -53,8 +53,8 @@ public sealed class PostgresWorkflowTests
         }
         Task<LoginDto> Login(string username) => Use<IdentityService, LoginDto>(s =>
             s.LoginAsync(new(username, config["Demo:Password"]), default));
-        var adminLogin = await Login("demo.admin");
-        var a = await Login("demo.student.a");
+        var adminLogin = await Login("admin");
+        var a = await Login("sinhvien1");
         var b = await Login("demo.student.b");
         Assert.Equal(UserRole.Admin, adminLogin.Account.Role);
         var initial = await Use<RegistrationService, StudentDashboard>(s => s.StudentDashboardAsync(a.Account.Id, default));
@@ -62,7 +62,7 @@ public sealed class PostgresWorkflowTests
         Assert.Equal(2, initial.RegistrationCount);
         Assert.Equal(1, initial.CompletedCount);
         var badLogin = await Assert.ThrowsAsync<AppException>(() =>
-            Use<IdentityService, LoginDto>(s => s.LoginAsync(new("demo.student.a", "wrong-password"), default)));
+            Use<IdentityService, LoginDto>(s => s.LoginAsync(new("sinhvien1", "wrong-password"), default)));
         Assert.Equal(401, badLogin.Status);
         var duplicate = await Assert.ThrowsAsync<AppException>(() => Use<IdentityService, StudentDto>(s => s.CreateAsync(
             new("DEMO001", "DEMO", "DEMO", "DEMO", "new.demo", "Generated-password-test"), default)));

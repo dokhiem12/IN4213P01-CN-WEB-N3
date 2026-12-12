@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { apiRequest, ApiError } from "@/lib/api";
 
 const fields = [
-  ["studentCode", "Mã sinh viên (MSSV)", "VD. DEMO123", 40, "username"],
+  ["studentCode", "Mã sinh viên (MSSV)", "Nhập mã sinh viên", 40, "username"],
   ["fullName", "Họ và tên", "Nhập họ và tên", 150, "name"],
   ["className", "Lớp", "Nhập mã lớp", 100, "off"],
   ["faculty", "Khoa", "Nhập tên khoa", 120, "off"],

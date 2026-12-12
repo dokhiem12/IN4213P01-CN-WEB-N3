@@ -16,7 +16,7 @@ export function CampusFooter({ dashboard }: { dashboard?: string }) {
   if (!dashboard) {
     return (
       <footer className="workspace-footer">
-        <small>Lao động sinh viên · DEMO</small>
+        <small>© {new Date().getFullYear()} Lao động sinh viên</small>
         <Link href="/#hoi-dap"><CircleHelp size={16}/> Hỗ trợ</Link>
         <BackToTop />
       </footer>
@@ -48,7 +48,7 @@ export function CampusFooter({ dashboard }: { dashboard?: string }) {
             </div>
           </div>
           <div className="footer-bottom">
-            <small>© {new Date().getFullYear()} Lao động sinh viên · Hệ thống DEMO</small>
+            <small>© {new Date().getFullYear()} Lao động sinh viên</small>
             <BackToTop />
           </div>
         </div>
