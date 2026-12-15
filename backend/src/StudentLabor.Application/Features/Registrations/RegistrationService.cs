@@ -23,6 +23,7 @@ public sealed record RegistrationDto(Guid Id, Guid ActivityId, RegistrationStatu
 public sealed record AssignRegistrationsInput(string?[]? StudentCodes);
 public sealed record RemoveRegistrationInput(string? Reason);
 public sealed record AssignmentOutcome(string StudentCode, Guid? RegistrationId, string? Code, string? Message);
+public sealed record ParticipationReviewDto(int Rating, string? Comment, DateTimeOffset ReviewedAt);
 public sealed record HistoryItem
 {
     public Guid Id { get; init; }
@@ -35,6 +36,7 @@ public sealed record HistoryItem
     public DateTimeOffset? CancelledAt { get; init; }
     public DateTimeOffset? CancellationDeadline { get; init; }
     public bool CanCancel { get; init; }
+    public ParticipationReviewDto? Review { get; init; }
     public bool IsAssigned { get; init; }
     public string? ActivityCancellationReason { get; init; }
     public string? RemovalReason { get; init; }
@@ -51,7 +53,8 @@ public sealed record ActivityRegistration(Guid Id, string StudentCode, string Fu
     DateTimeOffset RegisteredAt, RegistrationStatus Status, AttendanceStatus? Attendance, decimal? RecognizedHours,
     decimal? RecognizedSessions, DateTimeOffset? CancelledAt = null, DateTimeOffset? CheckedInAt = null,
     DateTimeOffset? CheckedOutAt = null, string? RecognitionReason = null, bool IsAssigned = false,
-    string? RemovalReason = null, string? WorkArea = null, bool IsLate = false, bool IsAreaLeader = false);
+    string? RemovalReason = null, string? WorkArea = null, bool IsLate = false, bool IsAreaLeader = false,
+    ParticipationReviewDto? Review = null, bool CanReview = false);
 public sealed record StudentDashboard(decimal TotalRecognizedHours, int CompletedCount, int RegistrationCount,
     int UpcomingCount, IReadOnlyList<HistoryItem> Upcoming, decimal TotalRecognizedSessions,
     IReadOnlyList<HistoryItem>? CancelledActivities = null);
@@ -369,7 +372,14 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
         var activity = await activities.RequireAsync(activityId, false, false, ct);
         var rows = await repository.ActivityRegistrationsAsync(activityId, page,
             lateOnly ? activity.StartAt + LaborActivity.CheckInGracePeriod : null, ct);
-        return rows with { Items = rows.Items.Select(x => x with { IsLate = activity.IsLateCheckIn(x.CheckedInAt) }).ToArray() };
+        return rows with
+        {
+            Items = rows.Items.Select(x => x with
+            {
+                IsLate = activity.IsLateCheckIn(x.CheckedInAt),
+                CanReview = x.Review is null && ParticipationReview.CanReview(activity.Status, x.Status)
+            }).ToArray()
+        };
     }
 
     public async Task<LaborTotals> MyTotalsAsync(Guid userId, CancellationToken ct) =>

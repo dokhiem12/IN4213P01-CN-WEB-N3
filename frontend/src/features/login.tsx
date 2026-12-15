@@ -7,7 +7,7 @@ import { ArrowRight, CircleHelp, Eye, EyeOff, Lock, User, X } from "lucide-react
 import { CampusSkyline } from "@/components/campus-skyline";
 import { Button } from "@/components/ui/button";
 import { apiRequest, ApiError, type Session } from "@/lib/api";
-import { SignupForm } from "./signup";
+import { PasswordRecovery } from "./password-recovery";
 import { useSession } from "./auth-context";
 
 export function Login() {
@@ -17,7 +17,7 @@ export function Login() {
   const request = useRef<AbortController | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [signup, setSignup] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const [username, setUsername] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
@@ -34,7 +34,7 @@ export function Login() {
     const modal = dialog.current!;
     modal.scrollTop = 0;
     modal.querySelector("input")?.focus({ preventScroll: true });
-  }, [signup]);
+  }, [recovering]);
 
   function dismiss() {
     request.current?.abort();
@@ -70,7 +70,7 @@ export function Login() {
   }
 
   return (
-    <dialog ref={dialog} className={signup ? "login-dialog signup-dialog" : "login-dialog"} aria-labelledby="login-title"
+    <dialog ref={dialog} className={recovering ? "login-dialog recovery-dialog" : "login-dialog"} aria-labelledby="login-title"
       onCancel={event => { event.preventDefault(); dismiss(); }}
       onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
       <div className="login-card">
@@ -78,17 +78,18 @@ export function Login() {
         <button type="button" className="login-close" aria-label="Đóng hộp thoại" onClick={dismiss}>
           <X size={19} />
         </button>
-        {signup ? <SignupForm onBack={code => { setUsername(code ?? ""); setSignup(false); }} /> : (
+        {recovering ? <PasswordRecovery onBack={() => setRecovering(false)} /> : (
         <form onSubmit={submit} aria-busy={busy}>
           <div className="login-head">
             <h2 id="login-title">Đăng nhập</h2>
-            <p>Chào mừng bạn trở lại cổng lao động sinh viên.</p>
+            <p>Sử dụng tài khoản do nhà trường cấp.</p>
           </div>
           <div className="field">
             <label htmlFor="login-username">Tên đăng nhập</label>
             <div className="input-icon">
               <User size={18} aria-hidden="true" />
-              <input id="login-username" name="username" defaultValue={username} placeholder="Nhập tên đăng nhập" required autoComplete="username" maxLength={100} />
+              <input id="login-username" name="username" value={username} onChange={event => setUsername(event.target.value)}
+                placeholder="Nhập tên đăng nhập" required autoComplete="username" maxLength={100} />
             </div>
           </div>
           <div className="field">
@@ -109,11 +110,11 @@ export function Login() {
             {busy ? "Đang đăng nhập…" : "Đăng nhập"}
             {!busy && <ArrowRight size={18} aria-hidden="true" />}
           </Button>
-          <p className="auth-switch">Chưa có tài khoản? <button type="button" disabled={busy} onClick={() => {
+          <p className="auth-switch"><button type="button" disabled={busy} onClick={() => {
             setError("");
             setShowPassword(false);
-            setSignup(true);
-          }}>Đăng ký ngay</button></p>
+            setRecovering(true);
+          }}>Quên mật khẩu?</button></p>
         </form>
         )}
         <footer className="login-card-foot">

@@ -32,6 +32,52 @@ async function fill(page: Page, values: Record<string, string>) {
 }
 function bearer(token: string) { return { Authorization: "Bearer " + token }; }
 
+test("Admin reviews a participant, student reads it on mobile and sends a separate suggestion", async ({ page }) => {
+  const admin = await page.context().newPage();
+  admin.on("dialog", dialog => dialog.accept());
+  await login(admin, "admin");
+  await navigate(admin, "Đợt lao động");
+  await admin.getByRole("link", { name: "Vệ sinh khu vực chung", exact: true }).click();
+  await admin.getByRole("link", { name: "Điểm danh & kết quả", exact: true }).click();
+  const row = admin.getByRole("row").filter({ hasText: "DEMO001" });
+  await row.getByRole("button", { name: "Đánh giá", exact: true }).click();
+  const dialog = admin.getByRole("dialog", { name: "Đánh giá sinh viên" });
+  await expect(dialog).toContainText("DEMO001");
+  await dialog.getByRole("button", { name: "Gửi đánh giá" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("chọn số sao");
+  await dialog.getByRole("radio", { name: "4 sao" }).check();
+  await dialog.getByRole("textbox").fill("Chủ động hỗ trợ nhóm DEMO");
+  await dialog.getByRole("button", { name: "Gửi đánh giá" }).click();
+  await expect(row).toContainText("Chủ động hỗ trợ nhóm DEMO");
+  await expect(row.getByRole("button", { name: "Đánh giá", exact: true })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  await login(page, "sinhvien1");
+  await navigate(page, "Lao động của tôi");
+  const result = page.getByRole("row").filter({ hasText: "Vệ sinh khu vực chung" });
+  await expect(result).toContainText("Chủ động hỗ trợ nhóm DEMO");
+  await expect(result).toContainText("4/5");
+  await expect(page.getByRole("button", { name: "Đánh giá", exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  await navigate(page, "Góp ý & phản hồi");
+  await page.getByLabel("Nội dung góp ý").fill("Bổ sung hướng dẫn DEMO");
+  await page.getByRole("button", { name: "Gửi góp ý" }).click();
+  await expect(page.getByText("Bổ sung hướng dẫn DEMO")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+
+  await navigate(admin, "Góp ý & phản hồi");
+  await admin.getByLabel("Trạng thái phản hồi").selectOption("false");
+  const suggestion = admin.getByRole("article").filter({ hasText: "Bổ sung hướng dẫn DEMO" });
+  await suggestion.getByRole("button", { name: "Phản hồi" }).click();
+  await suggestion.getByLabel("Nội dung phản hồi").fill("Cảm ơn góp ý DEMO");
+  await suggestion.getByRole("button", { name: "Gửi phản hồi" }).click();
+  await expect(admin.getByText("Đã gửi phản hồi cho sinh viên.")).toBeVisible();
+  await expect(suggestion).toHaveCount(0);
+  await page.getByLabel("Trạng thái phản hồi").selectOption("true");
+  await expect(page.getByText("Cảm ơn góp ý DEMO")).toBeVisible();
+  await expect(page.getByText("Chủ động hỗ trợ nhóm DEMO")).toHaveCount(0);
+});
+
 test("Admin usage screen aggregates seeded TEST metadata through real HTTP and PostgreSQL", async ({ page }) => {
   await login(page, "admin");
   await navigate(page, "Thống kê AI");
@@ -420,29 +466,43 @@ test("Real API: work areas with a leader, late filter, rain record and its undo,
   await expect(rowB.getByText(/^Check-out /)).toBeVisible();
 });
 
-test("Student submits a signup and Admin verifies the request before creating the profile", async ({ page }) => {
-  const code = "SIGNUP" + suffix.toUpperCase();
-  await page.goto("/");
-  await page.getByRole("link", { name: "Đăng nhập", exact: true }).click();
-  await page.getByRole("button", { name: "Đăng ký ngay" }).click();
-  await fill(page, {
-    "signup-studentCode": code, "signup-fullName": student.fullName, "signup-className": student.className,
-    "signup-faculty": student.faculty, "signup-email": code + "@example.edu",
-    "signup-password": student.initialPassword, "signup-confirmPassword": student.initialPassword,
-  });
-  await page.getByRole("button", { name: "Gửi đăng ký" }).click();
-  await expect(page.getByRole("status")).toHaveText("Đã gửi yêu cầu đăng ký");
-  await page.getByRole("button", { name: "Về đăng nhập" }).click();
-  await expect(page.locator("#login-username")).toHaveValue(code);
+test("School issues an account, updates the student profile and verifies password recovery", async ({ page }) => {
   await login(page, "admin");
   await navigate(page, "Sinh viên");
-  await page.getByRole("link", { name: "Duyệt tài khoản" }).click();
-  const row = page.getByRole("row").filter({ hasText: code });
-  await expect(row).toContainText(student.fullName);
+  await expect(page.getByRole("link", { name: "Duyệt tài khoản" })).toHaveCount(0);
+  const row = page.getByRole("row").filter({ hasText: "DEMO003" });
+  await row.getByRole("link", { name: "Sửa", exact: true }).click();
+  await expect(page.getByText("demo.student.c", { exact: true })).toBeVisible();
+  await fill(page, { major: "Ngành DEMO", cohort: "K25", schoolEmail: "school@example.edu", phone: "0000000000" });
+  await page.getByRole("button", { name: "Lưu thông tin" }).click();
+  await expect(row).toContainText("Ngành DEMO");
+  await expect(row).toContainText("K25");
+
+  const guest = await page.context().newPage();
+  await guest.setViewportSize({ width: 360, height: 800 });
+  await guest.goto("/login");
+  await expect(guest.getByRole("button", { name: "Đăng ký ngay" })).toHaveCount(0);
+  await guest.getByRole("button", { name: "Quên mật khẩu?" }).click();
+  await guest.getByLabel("Mã sinh viên").fill("DEMO003");
+  await guest.getByRole("button", { name: "Gửi yêu cầu" }).click();
+  await expect(guest.getByRole("status")).toContainText("Đã nhận yêu cầu");
+  await page.getByRole("link", { name: "Khôi phục mật khẩu" }).click();
   page.once("dialog", dialog => dialog.accept());
-  await row.getByRole("button", { name: "Duyệt", exact: true }).click();
-  await expect(page.getByText("Đã kích hoạt tài khoản " + code + ".")).toBeVisible();
+  await row.getByRole("button", { name: "Cấp mã", exact: true }).click();
+  const modal = page.getByRole("dialog", { name: "Mã khôi phục cho DEMO003" });
+  const code = await modal.locator("code").innerText();
+  await modal.getByRole("button", { name: "Đóng" }).click();
+  const newPassword = "New-TEST-password-" + suffix;
+  await guest.getByLabel("Mã khôi phục").fill(code);
+  await guest.getByLabel("Mật khẩu mới", { exact: true }).fill(newPassword);
+  await guest.getByLabel("Nhập lại mật khẩu mới").fill(newPassword);
+  await guest.getByRole("button", { name: "Đặt lại mật khẩu" }).click();
+  await expect(guest.getByRole("status")).toContainText("Đã đặt lại mật khẩu");
+  await guest.getByRole("button", { name: "Về đăng nhập" }).click();
+  await login(guest, "demo.student.c", newPassword);
+  await navigate(guest, "Hồ sơ");
+  await expect(guest.getByText("school@example.edu")).toBeVisible();
+  await expect(guest.getByText("0000000000")).toBeVisible();
+  await page.getByRole("button", { name: "Tải lại" }).click();
   await expect(row).toHaveCount(0);
-  await navigate(page, "Sinh viên");
-  await expect(page.getByRole("cell", { name: code, exact: true })).toBeVisible();
 });

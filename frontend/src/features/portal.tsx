@@ -23,8 +23,11 @@ import {
   Users,
   GraduationCap,
   LayoutDashboard,
+  KeyRound,
   LogOut,
   MessageSquare,
+  MessagesSquare,
+  Star,
   Sparkles,
   Activity as UsageIcon,
   UserRound,
@@ -41,7 +44,8 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useSession } from "@/features/auth-context";
-import { SignupReview } from "@/features/signup-review";
+import { PasswordResets } from "@/features/password-resets";
+import { FeedbackPanel, ParticipationReview, ReviewDialog } from "@/features/feedback";
 import { Home } from "@/features/home";
 import { Recommendations } from "@/features/recommendations";
 import { AiUsagePanel } from "@/features/ai-usage";
@@ -84,6 +88,7 @@ const navIcons: Record<string, LucideIcon> = {
   recommendations: Sparkles,
   profile: UserRound,
   chat: MessageSquare,
+  feedback: MessagesSquare,
 };
 export function Portal() {
   const { session, setSession } = useSession();
@@ -106,6 +111,7 @@ export function Portal() {
         ["students", "Sinh viên"],
         ["activities", "Đợt lao động"],
         ["certificates", "Giấy xác nhận"],
+        ["feedback", "Góp ý & phản hồi"],
         ["ai-usage", "Thống kê AI"],
       ]
       : [
@@ -115,6 +121,7 @@ export function Portal() {
         ["recommendations", "Gợi ý phù hợp"],
         ["profile", "Hồ sơ"],
         ["chat", "Trợ lý AI"],
+        ["feedback", "Góp ý & phản hồi"],
       ];
   const valid = path.startsWith("/" + role + "/");
   const isChat = role === "student" && path === "/student/chat";
@@ -196,11 +203,13 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     return id ? <CertificatePrintView session={session} id={id} /> : <CertificatesPanel session={session} />;
   if (section === "recommendations" && !admin) return <Recommendations key={session.account.id} session={session} />;
   if (section === "chat") return <ChatPanel session={session} />;
+  if (section === "feedback") return <FeedbackPanel key={session.account.id} session={session} />;
   if (section === "dashboard") return <Dashboard session={session} />;
   if (section === "profile") return <Profile session={session} />;
   if (section === "registrations" || parts[3] === "registrations")
     return <Registrations session={session} activityId={id} />;
-  if (admin && section === "students" && id === "signups") return <SignupReview session={session} />;
+  if (admin && section === "students" && id === "password-resets") return <PasswordResets session={session} />;
+  if (admin && section === "students" && id === "signups") return <Students session={session} />;
   if (section === "students")
     return id ? (
       <Editor session={session} kind="students" id={id} />
@@ -1041,6 +1050,10 @@ function Profile({ session }: { session: Session }) {
             <dl className="profile-details">
               <div><dt>Lớp</dt><dd>{data.className}</dd></div>
               <div><dt>Khoa</dt><dd>{facultyName(data.faculty)}</dd></div>
+                <div><dt>Ngành học</dt><dd>{data.major || "Chưa cập nhật"}</dd></div>
+                <div><dt>Khóa học</dt><dd>{data.cohort || "Chưa cập nhật"}</dd></div>
+                <div><dt>Email trường</dt><dd>{data.schoolEmail || "Chưa cập nhật"}</dd></div>
+                <div><dt>Số điện thoại</dt><dd>{data.phone || "Chưa cập nhật"}</dd></div>
             </dl>
           </section>
           <section className="card profile-hours">
@@ -1070,7 +1083,7 @@ function Students({ session }: { session: Session }) {
         description="Danh sách hồ sơ sinh viên và số buổi lao động đã công nhận."
         actions={
           <>
-          <Link className="btn" href="/admin/students/signups"><ClipboardList size={16} /> Duyệt tài khoản</Link>
+          <Link className="btn" href="/admin/students/password-resets"><KeyRound size={16} /> Khôi phục mật khẩu</Link>
           <Link className="btn primary" href="/admin/students/new">
             <UserPlus size={15} strokeWidth={1.75} aria-hidden="true" />
             Thêm sinh viên
@@ -1088,6 +1101,7 @@ function Students({ session }: { session: Session }) {
                 <th>Mã sinh viên</th>
                 <th>Họ tên</th>
                 <th>Lớp / khoa</th>
+                <th>Ngành / khóa</th>
                 <th>Số buổi</th>
                 <th>Thao tác</th>
               </tr>
@@ -1103,12 +1117,16 @@ function Students({ session }: { session: Session }) {
                       <span className="avatar sm" aria-hidden="true">
                         {x.fullName.slice(0, 1).toUpperCase()}
                       </span>
-                      <span className="cell-title">{studentName(x.fullName)}</span>
+                      <Link className="cell-title" href={"/admin/students/" + x.id + "/edit"}>{studentName(x.fullName)}</Link>
                     </span>
                   </td>
                   <td role="cell" data-label="Lớp / khoa">
                     <span className="cell-title">{x.className}</span>
                     <div className="cell-sub">{facultyName(x.faculty)}</div>
+                  </td>
+                  <td role="cell" data-label="Ngành / khóa">
+                    <span>{x.major || "Chưa cập nhật"}</span>
+                    {x.cohort && <div className="cell-sub">{x.cohort}</div>}
                   </td>
                   <td role="cell" data-label="Số buổi công nhận">
                     <span className="hours-chip accent">
@@ -1148,6 +1166,7 @@ function Registrations({
     [busy, setBusy] = useState(false),
     [selected, setSelected] = useState<string[]>([]),
     [lateOnly, setLateOnly] = useState(false);
+  const [review, setReview] = useState<History | null>(null);
   const base = "admin/activities/" + activityId + "/registrations";
   const { data, error, reload } = useData<Page<History>>(
     (activityId ? base : "students/me/registrations") + "?page=" + page + (activityId && lateOnly ? "&late=true" : ""),
@@ -1274,8 +1293,8 @@ function Registrations({
       <PageHeading
         title={activityId ? "Điểm danh & kết quả" : "Lao động của tôi"}
         description={activityId
-          ? "Ghi nhận điểm danh và công nhận kết quả lao động cho sinh viên tham gia."
-          : "Theo dõi các đợt đã đăng ký, trạng thái điểm danh và số buổi được công nhận."}
+          ? "Điểm danh, công nhận kết quả và đánh giá từng sinh viên sau khi hoàn tất đợt."
+          : "Theo dõi điểm danh, số buổi được công nhận và đánh giá của cán bộ theo từng đợt."}
         icon={ClipboardList}
         actions={activityId ? (
           ended && !locked && (
@@ -1298,6 +1317,14 @@ function Registrations({
       <Feedback error={error} loading={!data} />
       {failure && <p className="error" role="alert">{failure}</p>}
       {message && <p className="success" role="status">{message}</p>}
+      {review && activity && session.account.role === "Admin" &&
+        <ReviewDialog session={session} activity={activity} participant={review} onClose={() => setReview(null)}
+        onDone={() => {
+          setReview(null);
+          setFailure("");
+          setMessage("Đã gửi đánh giá cho sinh viên " + review.studentCode + ".");
+          reload();
+        }} />}
       {activityId && activity?.weather && (
         <p className="note-box" role="status">
           <span>
@@ -1422,6 +1449,7 @@ function Registrations({
                       <span className="muted-cell">{x.status === "Absent" ? "0 buổi" : "Chưa công nhận"}</span>
                     )}
                     {x.recognitionReason && <div className="cell-sub">{x.recognitionReason}</div>}
+                    {x.review && <ParticipationReview review={x.review} />}
                   </td>
                   <td role="cell" data-label="Thao tác" className="record-actions">
                     {activityId && activity && !locked && !started && x.removalReason && !activeCodes.has(x.studentCode) && (
@@ -1437,6 +1465,11 @@ function Registrations({
                     {activityId && activity && !locked && x.status !== "Cancelled" && (
                       <ParticipationActions record={x} busy={busy} started={started}
                         update={(action) => update(x.id, action)} />
+                    )}
+                    {activityId && activity && session.account.role === "Admin" && x.canReview && (
+                      <Button variant="outline" className="sm" onClick={() => setReview(x)}>
+                        <Star size={15} aria-hidden="true" /> Đánh giá
+                      </Button>
                     )}
                     {!activityId && x.cancellationDeadline && (
                       <div>
@@ -1484,6 +1517,7 @@ function Editor({
   const needsSessionCredit = kind === "activities" && !creating && data?.creditSessions === null;
   const maximumLengths: Record<string, number> = {
     studentCode: 40, username: 100, initialPassword: 256, fullName: 150,
+    major: 150, cohort: 40, schoolEmail: 254, phone: 24,
     className: 100, faculty: 120, title: 200, description: 4000, location: 300,
     eligibleClassName: 100, eligibleFaculty: 120, completionCriteria: 4000,
   };
@@ -1494,6 +1528,10 @@ function Editor({
     fullName: "vd. Nguyễn Văn An",
     className: "vd. CNTT1",
     faculty: "vd. Công nghệ thông tin",
+    major: "vd. Kỹ thuật phần mềm",
+    cohort: "vd. K24",
+    schoolEmail: "vd. sv2026001@example.edu",
+    phone: "Nhập số điện thoại liên hệ",
     title: "vd. Vệ sinh khuôn viên khu A",
     description: "Mô tả ngắn gọn công việc, dụng cụ cần chuẩn bị và yêu cầu tham gia…",
     location: "vd. Sân trường khu A",
@@ -1532,6 +1570,16 @@ function Editor({
             ["fullName", "Họ tên", !creating],
             ["className", "Lớp"],
             ["faculty", "Khoa"],
+            ["major", "Ngành học (tùy chọn)"],
+            ["cohort", "Khóa học (tùy chọn)"],
+          ],
+        },
+        {
+          title: "Thông tin liên hệ",
+          note: "Chỉ cán bộ và sinh viên sở hữu hồ sơ xem được thông tin liên hệ.",
+          fields: [
+            ["schoolEmail", "Email trường (tùy chọn)"],
+            ["phone", "Số điện thoại (tùy chọn)"],
           ],
         },
       ]
@@ -1613,12 +1661,30 @@ function Editor({
         description={kind === "students"
           ? creating
             ? "Khởi tạo tài khoản đăng nhập và hồ sơ học vụ cho sinh viên mới."
-            : "Cập nhật thông tin lớp, khoa hoặc họ tên sinh viên."
+            : "Xem tài khoản do trường cấp, cập nhật hồ sơ học vụ và thông tin liên hệ."
           : creating
             ? "Thiết lập lịch, địa điểm, sức chứa và số buổi công nhận cho đợt mới."
             : "Điều chỉnh thông tin đợt lao động."}
       />
       <Feedback error={error} loading={!data} />
+      {kind === "students" && !creating && data && (
+        <section className="card student-summary" aria-label="Thông tin tài khoản sinh viên">
+          <div className="profile">
+            <span className="avatar large" aria-hidden="true">{String(data.fullName).slice(0, 1).toUpperCase()}</span>
+            <div>
+              <h2>{studentName(String(data.fullName))}</h2>
+              <span className="code-chip">{data.studentCode}</span>
+            </div>
+          </div>
+          <dl className="profile-details">
+            <div><dt>Tên đăng nhập</dt><dd>{data.username ?? "Chưa cập nhật"}</dd></div>
+            <div><dt>Ngày cấp tài khoản</dt><dd>{data.createdAt ? time(String(data.createdAt)) : "Chưa cập nhật"}</dd></div>
+            <div><dt>Cập nhật hồ sơ</dt><dd>{data.updatedAt ? time(String(data.updatedAt)) : "Chưa cập nhật"}</dd></div>
+            <div><dt>Đợt đã hoàn thành</dt><dd>{data.completedCount ?? "—"}</dd></div>
+            <div><dt>Số buổi công nhận</dt><dd>{data.totalRecognizedSessions == null ? "—" : laborCreditLabel(Number(data.totalRecognizedSessions))}</dd></div>
+          </dl>
+        </section>
+      )}
       {needsSessionCredit && (
         <p className="note-box">Đợt chưa có mức công nhận. Cài số buổi tại{" "}
           <Link href={"/" + endpoint}>trang chi tiết đợt</Link>.
@@ -1674,10 +1740,11 @@ function Editor({
                         <input
                           id={name}
                           name={name}
-                          required={!["registrationDeadline", "eligibleFaculty", "eligibleClassName"].includes(name)}
+                          required={!["registrationDeadline", "eligibleFaculty", "eligibleClassName", "major", "cohort", "schoolEmail", "phone"].includes(name)}
                           placeholder={placeholders[name]}
                           defaultValue={value}
-                          type={numeric ? "number" : name === "initialPassword" ? "password" : "text"}
+                          type={numeric ? "number" : name === "initialPassword" ? "password"
+                            : name === "schoolEmail" ? "email" : name === "phone" ? "tel" : "text"}
                           min={numeric ? 1 : undefined}
                           max={numeric ? 2147483647 : undefined}
                           step={numeric ? "1" : undefined}

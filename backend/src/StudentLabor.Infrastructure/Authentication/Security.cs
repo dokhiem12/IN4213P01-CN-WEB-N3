@@ -35,6 +35,7 @@ public sealed class TokenIssuer(IOptions<JwtOptions> options, TimeProvider clock
         var expiry = now.AddMinutes(config.Minutes);
         var token = new JwtSecurityToken(config.Issuer, config.Audience,
             [new Claim(JwtRegisteredClaimNames.Sub, account.Id.ToString()),
+             new Claim("session_version", account.SessionVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
              new Claim(ClaimTypes.Role, account.Role.ToString())],
             now.UtcDateTime, expiry.UtcDateTime,
             new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(config.SigningKey)), SecurityAlgorithms.HmacSha256));

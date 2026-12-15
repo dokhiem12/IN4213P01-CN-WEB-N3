@@ -12,7 +12,7 @@ Hệ thống đưa đăng ký, điểm danh, thống kê số buổi và cấp g
 
 Một sinh viên đi qua các bước sau:
 
-1. Có tài khoản: gửi yêu cầu và được cán bộ duyệt, hoặc được cán bộ tạo sẵn.
+1. Nhận tài khoản do nhà trường cấp.
 2. Đăng ký một đợt lao động, hoặc được cán bộ gán theo danh sách lớp.
 3. Đến nơi tập trung, điểm danh, nhận khu vực làm việc, làm việc và được nghiệm thu trước khi ra về.
 4. Được cán bộ công nhận số buổi sau khi đợt kết thúc.
@@ -58,28 +58,24 @@ Công tác lao động sinh viên do **Phòng Thiết bị và Xây dựng cơ b
 
 | Vai trò | Việc trong quy trình | Trên hệ thống |
 |---|---|---|
-| **Khách** | Tìm hiểu cách tham gia | Xem trang chủ, hướng dẫn, hỏi đáp; gửi yêu cầu tạo tài khoản |
+| **Khách** | Tìm hiểu cách tham gia | Xem trang chủ, hướng dẫn, hỏi đáp, đăng nhập và khôi phục mật khẩu |
 | **Sinh viên** | Đăng ký, tham gia lao động, nhận giấy và nộp về khoa | Tài khoản `Student`; chỉ xem và thao tác trên dữ liệu của mình |
 | **Cán bộ phụ trách** | Tổ chức đợt, điểm danh, công nhận, xét giảm, cấp giấy | Tài khoản `Admin`; mọi cán bộ có quyền như nhau |
 | **Lớp phó hoạt động** | Kiểm tra đủ các nhóm khi lớp đi chung; ở lại làm tiếp nếu khu vực còn bẩn | Không có tài khoản riêng; cán bộ có thể đánh dấu là người phụ trách khu vực (mục 5.2) |
 | **Khoa** | Nhận giấy xác nhận do sinh viên nộp | Ngoài hệ thống |
 
-### 2.2. Tạo tài khoản sinh viên
+### 2.2. Tài khoản do trường cấp và hồ sơ sinh viên
 
-**Sinh viên gửi yêu cầu**
+- Cán bộ tạo tài khoản sinh viên kèm hồ sơ, tên đăng nhập và mật khẩu ban đầu từ 12 đến 256 ký tự. Sinh viên chưa có tài khoản liên hệ cán bộ phụ trách. Cổng không nhận đăng ký tài khoản công khai.
+- Mã sinh viên cố định sau khi tạo. Cán bộ có thể sửa họ tên, lớp, khoa và các trường tùy chọn gồm ngành học, khóa học, email trường, số điện thoại. Thông tin liên hệ chỉ hiển thị trong hồ sơ của chính sinh viên và trang chi tiết dành cho cán bộ.
+- Khi xem hồ sơ, cán bộ thấy tên đăng nhập, ngày cấp tài khoản, lần cập nhật hồ sơ gần nhất, số đợt đã hoàn thành và số buổi đã công nhận.
 
-1. Sinh viên nhập mã sinh viên, họ tên, lớp, khoa, email và mật khẩu từ 12 đến 256 ký tự.
-2. Yêu cầu vào danh sách chờ. Trong lúc chờ, sinh viên chưa đăng nhập được.
-3. Cán bộ đối chiếu thông tin với hồ sơ trường, xác minh người gửi qua kênh chính thức, rồi duyệt hoặc từ chối.
-4. Khi được duyệt, hệ thống tạo tài khoản cùng hồ sơ sinh viên. Tên đăng nhập là mã sinh viên.
+### 2.3. Quên mật khẩu sinh viên (DEMO)
 
-Mã sinh viên đã có tài khoản hoặc đang có yêu cầu chờ thì không gửi thêm được. Yêu cầu bị từ chối sẽ bị xóa khỏi danh sách và sinh viên có thể gửi lại.
-
-**Cán bộ tạo trực tiếp** tài khoản kèm hồ sơ, với tên đăng nhập và mật khẩu ban đầu do cán bộ đặt.
-
-Cán bộ sửa được họ tên, lớp và khoa. Mã sinh viên giữ cố định sau khi tạo.
-
-**Giới hạn hiện tại:** hệ thống chỉ kiểm tra định dạng email, không gửi email xác minh và không kết nối danh bạ của trường. Hệ thống chưa có chức năng đổi hoặc đặt lại mật khẩu.
+1. Sinh viên chọn **Quên mật khẩu?**, nhập mã sinh viên và gửi yêu cầu. Hệ thống trả cùng thông báo cho mọi mã đúng định dạng. Mỗi sinh viên chỉ có một yêu cầu tại một thời điểm.
+2. Cán bộ vào **Sinh viên → Khôi phục mật khẩu**, đối chiếu hồ sơ và xác minh danh tính qua kênh chính thức của trường. Cán bộ có thể hủy yêu cầu hoặc cấp mã và chuyển riêng cho sinh viên. Hệ thống chưa gửi email hay SMS tự động.
+3. Sinh viên nhập mã sinh viên, mã khôi phục và mật khẩu mới từ 12 đến 256 ký tự. Mã chỉ dùng một lần trong 15 phút từ lúc cấp. Cán bộ có thể cấp lại sau khi mã hết hạn. Hủy yêu cầu làm mất hiệu lực mã đã cấp.
+4. Đặt lại thành công sẽ kết thúc các phiên đăng nhập trước đó. Sinh viên đăng nhập lại bằng tên tài khoản đã được cấp và mật khẩu mới.
 
 ## 3. Đợt lao động
 
@@ -334,19 +330,29 @@ Cán bộ xem số lượt gọi AI, số lượt lỗi và lượng token theo 
 
 | Vai trò | Màn hình | Nội dung chính |
 |---|---|---|
-| **Khách** | Trang chủ | Giới thiệu, hướng dẫn nhanh, hỏi đáp, đăng nhập và gửi yêu cầu tạo tài khoản |
+| **Khách** | Trang chủ | Giới thiệu, hướng dẫn nhanh, hỏi đáp, đăng nhập và quên mật khẩu |
 | **Sinh viên** | Tổng quan | Tiến độ số buổi, trạng thái giấy xác nhận, lịch sắp tới, thông báo đợt bị hủy |
 | | Đợt lao động | Tìm, lọc, xem chi tiết và đăng ký |
-| | Lao động của tôi | Lịch sử đăng ký, khu vực, điểm danh, kết quả kèm lý do, tự hủy |
+| | Lao động của tôi | Lịch sử đăng ký, khu vực, điểm danh, kết quả kèm lý do, đánh giá của cán bộ, tự hủy |
+| | Góp ý & phản hồi | Gửi góp ý chung và đọc trả lời của cán bộ |
 | | Gợi ý phù hợp | Chọn thời gian rảnh và xem đợt được gợi ý |
 | | Hồ sơ | Thông tin cá nhân và tổng số buổi |
 | | Trợ lý AI | Hội thoại và thẻ xác nhận đăng ký |
 | **Cán bộ** | Tổng quan | Số liệu chung, số đợt chờ xử lý kết quả, số sinh viên chờ cấp giấy |
-| | Sinh viên | Duyệt tài khoản, quản lý hồ sơ, giảm lao động, cấp giấy |
+| | Sinh viên | Cấp tài khoản, khôi phục mật khẩu, quản lý hồ sơ, giảm lao động, cấp giấy |
 | | Đợt lao động | Tạo, sửa, mở, đóng, hoàn tất, hủy đợt và gán danh sách |
-| | Điểm danh & kết quả | Điểm danh, phân khu vực, nghiệm thu, xử lý mưa, công nhận, loại và khôi phục sinh viên |
+| | Điểm danh & kết quả | Điểm danh, phân khu vực, nghiệm thu, xử lý mưa, công nhận, loại và khôi phục sinh viên, đánh giá từng sinh viên |
 | | Giấy xác nhận | Danh sách chờ cấp, chờ nhận, đã nhận; cấp, in, thu hồi, ghi nhận nhận giấy |
 | | Thống kê AI | Lượt gọi và token |
+| | Góp ý & phản hồi | Xem ý kiến sinh viên, lọc theo trạng thái và trả lời riêng |
+
+### 9.1. Đánh giá, góp ý và phản hồi (DEMO)
+
+- Sau khi hoàn tất đợt, cán bộ mở **Điểm danh & kết quả**, chọn **Đánh giá** ở dòng của sinh viên đã tham gia và có kết quả, kể cả kết quả 0 buổi. Cán bộ chấm từ 1 đến 5 sao và có thể viết nhận xét. Mỗi lượt tham gia chỉ được đánh giá một lần.
+- Sinh viên xem đánh giá của cán bộ cạnh kết quả trong **Lao động của tôi**. Sinh viên chỉ xem được đánh giá của mình và không có quyền chấm sao.
+- Sinh viên có thể gửi nhiều góp ý chung trong **Góp ý & phản hồi** mà không cần tham gia đợt nào. Góp ý chung cần có nội dung và không chấm sao.
+- Cán bộ thấy họ tên và mã sinh viên của người gửi. Mỗi ý kiến được trả lời một lần. Chỉ sinh viên gửi ý kiến và cán bộ xem được nội dung. Cả hai bên có thể lọc theo trạng thái chờ phản hồi hoặc đã phản hồi.
+- Nhận xét, góp ý và câu trả lời dài tối đa 1.000 ký tự mỗi nội dung. Những thao tác này không thay đổi điểm danh, kết quả hay số buổi.
 
 ## 10. Hướng mở rộng (chưa triển khai)
 
@@ -368,8 +374,8 @@ Vì chưa có phiếu điều chỉnh, sai sót phát hiện sau khi đợt hoà
 | Mã | Tình huống | Kết quả mong đợi |
 |---|---|---|
 | **Tài khoản** | | |
-| N01 | Sinh viên đăng nhập khi yêu cầu còn chờ duyệt | Không đăng nhập được; sau khi được duyệt thì đăng nhập bằng mã sinh viên |
-| N02 | Gửi yêu cầu với mã sinh viên đã có tài khoản | Bị từ chối; hồ sơ và mật khẩu có sẵn không đổi |
+| N01 | Khách tự đăng ký hoặc gọi API đăng ký cũ | Không tạo được tài khoản. Chỉ cán bộ có quyền cấp tài khoản sinh viên |
+| N02 | Sinh viên sử dụng mã khôi phục do cán bộ cấp | Chỉ mã đúng người, còn hạn và chưa dùng mới đặt lại được mật khẩu. Phiên cũ mất hiệu lực |
 | N03 | Sinh viên gọi chức năng của cán bộ | Bị từ chối |
 | **Đợt lao động** | | |
 | N04 | Tạo đợt 14:00–16:00 thứ Bảy | Bị từ chối, thông báo nêu đúng khung giờ dành riêng |
@@ -401,3 +407,8 @@ Vì chưa có phiếu điều chỉnh, sai sót phát hiện sau khi đợt hoà
 | N26 | Bấm Xác nhận trên thẻ đã quá 5 phút | Bị từ chối và được hướng dẫn tạo thẻ mới |
 | N27 | Hỏi quy định không có trong tài liệu | Trả lời là chưa tìm thấy thông tin, không tự đưa ra quy định |
 | N28 | Tìm gợi ý khi dịch vụ AI không dùng được | Hiển thị danh sách lọc cơ bản và ghi rõ không phải kết quả AI |
+| **Đánh giá và góp ý (DEMO)** | | |
+| N29 | Sinh viên tự chấm sao hoặc cán bộ đánh giá lượt vắng, đã hủy, thuộc đợt khác hay đợt chưa hoàn tất | Bị từ chối |
+| N30 | Cán bộ gửi hai đánh giá đồng thời cho cùng lượt tham gia | Chỉ lưu một đánh giá, đúng sinh viên đọc được, số buổi giữ nguyên |
+| N31 | Sinh viên gửi góp ý chung và cán bộ trả lời | Người gửi đọc được phản hồi, sinh viên khác không thấy ý kiến hay câu trả lời |
+| N32 | Hai cán bộ cùng trả lời một ý kiến | Chỉ một phản hồi được lưu, nội dung không bị ghi đè |

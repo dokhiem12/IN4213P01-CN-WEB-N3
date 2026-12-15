@@ -5,6 +5,7 @@ using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.AI;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Completion;
+using StudentLabor.Application.Features.Feedback;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Application.Features.Recommendations;
 using StudentLabor.Domain;
@@ -60,8 +61,10 @@ public static class DependencyInjection
         services.AddScoped<IAiProvider>(sp => sp.GetRequiredService<OpenAiAdapter>());
         services.AddScoped<IAiDiagnostics>(sp => sp.GetRequiredService<OpenAiAdapter>());
         services.AddScoped<IdentityService>();
-        services.AddScoped<ISignupRepository, SignupRepository>();
-        services.AddScoped<SignupService>();
+        services.AddScoped<IPasswordResetRepository, PasswordResetRepository>();
+        services.AddScoped<PasswordResetService>();
+        services.AddScoped<IFeedbackRepository, FeedbackRepository>();
+        services.AddScoped<FeedbackService>();
         services.AddSingleton(sp => ReadSchedulePolicy(sp.GetRequiredService<IConfiguration>()));
         services.AddScoped<ActivityService>();
         services.AddSingleton(sp =>

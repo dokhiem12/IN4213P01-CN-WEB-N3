@@ -525,6 +525,70 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("StudentLabor.Domain.ParticipationReview", b =>
+                {
+                    b.Property<Guid>("RegistrationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ReviewedBy")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("RegistrationId");
+
+                    b.HasIndex("ReviewedBy");
+
+                    b.ToTable("participation_reviews", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_participation_rating", " \"Rating\" BETWEEN 1 AND 5 ");
+                        });
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.PasswordResetRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CodeHash")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("IssuedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IssuedBy");
+
+                    b.HasIndex("StudentId")
+                        .IsUnique();
+
+                    b.ToTable("password_reset_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_password_reset_issued", "(\"CodeHash\" IS NULL AND \"ExpiresAt\" IS NULL AND \"IssuedBy\" IS NULL)\nOR (\"CodeHash\" IS NOT NULL AND \"ExpiresAt\" IS NOT NULL AND \"IssuedBy\" IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("StudentLabor.Domain.PendingAction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -620,6 +684,10 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("Cohort")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -632,6 +700,18 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
+
+                    b.Property<string>("Major")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("SchoolEmail")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
 
                     b.Property<string>("StudentCode")
                         .IsRequired()
@@ -654,6 +734,62 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("students", (string)null);
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.StudentFeedback", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ActivityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int?>("Rating")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("RepliedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RepliedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reply")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActivityId");
+
+                    b.HasIndex("RepliedBy");
+
+                    b.HasIndex("SubmittedAt");
+
+                    b.HasIndex("StudentId", "ActivityId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_feedback_student_activity")
+                        .HasFilter(" \"ActivityId\" IS NOT NULL ");
+
+                    b.HasIndex("StudentId", "SubmittedAt");
+
+                    b.ToTable("student_feedback", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_feedback_content", "((\"ActivityId\" IS NULL AND \"Rating\" IS NULL AND \"Message\" IS NOT NULL)\nOR (\"ActivityId\" IS NOT NULL AND \"Rating\" IS NOT NULL AND \"Rating\" BETWEEN 1 AND 5))\nAND (\"Message\" IS NULL OR btrim(\"Message\") <> '')");
+
+                            t.HasCheckConstraint("ck_feedback_reply", "(\"Reply\" IS NULL AND \"RepliedBy\" IS NULL AND \"RepliedAt\" IS NULL)\nOR (\"Reply\" IS NOT NULL AND btrim(\"Reply\") <> '' AND \"RepliedBy\" IS NOT NULL AND \"RepliedAt\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("StudentLabor.Domain.StudentSignup", b =>
@@ -720,6 +856,10 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)");
+
+                    b.Property<int>("SessionVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
 
                     b.Property<string>("Username")
                         .IsRequired()
@@ -997,6 +1137,35 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("StudentLabor.Domain.ParticipationReview", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.LaborRegistration", null)
+                        .WithOne()
+                        .HasForeignKey("StudentLabor.Domain.ParticipationReview", "RegistrationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.PasswordResetRequest", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("IssuedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StudentLabor.Domain.Student", null)
+                        .WithOne()
+                        .HasForeignKey("StudentLabor.Domain.PasswordResetRequest", "StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("StudentLabor.Domain.PendingAction", b =>
                 {
                     b.HasOne("StudentLabor.Domain.Conversation", null)
@@ -1026,6 +1195,25 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.HasOne("StudentLabor.Domain.UserAccount", null)
                         .WithOne()
                         .HasForeignKey("StudentLabor.Domain.Student", "UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.StudentFeedback", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.LaborActivity", null)
+                        .WithMany()
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("RepliedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StudentLabor.Domain.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

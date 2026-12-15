@@ -62,6 +62,7 @@ public sealed class UserAccount
     public Guid Id { get; init; } = Guid.NewGuid();
     public required string Username { get; init; }
     public required string PasswordHash { get; set; }
+    public int SessionVersion { get; set; }
     public UserRole Role { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
 }
@@ -74,6 +75,10 @@ public sealed class Student
     public required string FullName { get; set; }
     public required string ClassName { get; set; }
     public required string Faculty { get; set; }
+    public string? Major { get; set; }
+    public string? Cohort { get; set; }
+    public string? SchoolEmail { get; set; }
+    public string? Phone { get; set; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; set; }
 }

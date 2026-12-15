@@ -62,7 +62,11 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
 
     public Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken ct) => operation(ct);
     public Task<UserAccount?> FindAccountAsync(string username, CancellationToken ct) => throw Unused();
-    public Task<UserAccount?> FindAccountAsync(Guid id, CancellationToken ct) => throw Unused();
+    public Task<UserAccount?> FindAccountAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(id == Student.UserId ? new UserAccount
+        {
+            Id = id, Role = UserRole.Student, Username = "unit.demo", PasswordHash = "unused"
+        } : null);
     public Task<Student?> FindStudentByUserAsync(Guid userId, CancellationToken ct) => Task.FromResult(userId == Student.UserId ? Student : null);
     public Task<Student?> FindStudentAsync(Guid id, CancellationToken ct) => Task.FromResult(id == Student.Id ? Student : null);
     public Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct) => throw Unused();

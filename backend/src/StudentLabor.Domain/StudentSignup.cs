@@ -1,6 +1,6 @@
 namespace StudentLabor.Domain;
 
-// An application has no role or access to the portal until reviewed.
+// Historical requests only. Self-registration and approval are disabled.
 public sealed class StudentSignup
 {
     public Guid Id { get; init; } = Guid.NewGuid();

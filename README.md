@@ -20,6 +20,15 @@ Backend gồm bốn project Domain, Application, Infrastructure, WebAPI, target 
 
 Trước khi chạy nhánh bài tập lớn trên cơ sở dữ liệu đã dùng cho bản giữa kỳ, chạy lệnh `--migrate` ở phần dưới. Các thay đổi schema giữ dữ liệu hiện có. Sau khi migrate, dùng `--ingest` để cập nhật kho hỏi đáp DEMO lên bản 1.7.
 
+### Đánh giá, góp ý và phản hồi (DEMO)
+
+Với DB đã có dữ liệu, nạp `. ./scripts/local-env.ps1` rồi chạy `dotnet run --project backend/src/StudentLabor.WebAPI -- --migrate` và khởi động lại API. Migration `AddStudentFeedback` lưu góp ý và phản hồi. Migration `AddParticipationReviews` lưu đánh giá của cán bộ theo từng lượt tham gia. Không cần seed lại.
+
+- Đăng nhập bằng `admin`, mở **Đợt lao động → Vệ sinh khu vực chung → Điểm danh & kết quả** và chọn **Đánh giá** ở dòng sinh viên `DEMO001`. Chấm 1–5 sao và thêm nhận xét nếu muốn. Mỗi lượt đã có kết quả trong đợt hoàn tất được đánh giá một lần. Sinh viên đăng nhập bằng `sinhvien1` để xem trong **Lao động của tôi**. Điểm sao không làm thay đổi số buổi.
+- Mở **Góp ý & phản hồi** để gửi góp ý chung hoặc xem lại ý kiến đã gửi. Cán bộ dùng cùng mục, lọc **Chờ phản hồi** rồi chọn **Phản hồi**. Sinh viên có thể bấm **Tải lại** để xem câu trả lời.
+- Chỉ cán bộ gọi `POST /api/admin/activities/{id}/registrations/{registrationId}/review` với `rating` và tùy chọn `comment`. Sinh viên xem trường `review` trong `GET /api/students/me/registrations`.
+- API sinh viên dùng `GET` và `POST /api/students/me/feedback` để xem và gửi góp ý với trường `message`. Cán bộ dùng `GET /api/admin/feedback` và `POST /api/admin/feedback/{id}/reply` với trường `reply`. Hai danh sách nhận `page` và tùy chọn `replied=true|false`.
+
 ## Khởi động local trên Windows
 
 Yêu cầu SDK .NET 10, Node.js 22 trở lên, npm và Docker Desktop. Môi trường đã kiểm tra dùng SDK 10.0.404 được cài riêng trong `.local/dotnet`, Node 24.19.0, npm 11.17.0. Script ưu tiên SDK local khi có. Các máy khác cài SDK .NET 10 trước khi chạy.
@@ -47,14 +56,15 @@ npm run dev
 
 Mở [trang chủ](http://localhost:3000/) để xem hướng dẫn và hỏi đáp khi chưa đăng nhập. Khách chọn một tiện ích sẽ mở khung đăng nhập tại chỗ. Sau khi xác thực, sinh viên vào tiện ích đã chọn, Admin vào tổng quan quản trị. Khách không cần tài khoản riêng.
 
-### Đăng ký tài khoản sinh viên (DEMO)
+### Tài khoản trường cấp và quên mật khẩu (DEMO)
 
-Mở [khung đăng nhập](http://localhost:3000/login) và chọn **Đăng ký ngay**. Nhập MSSV, họ tên, lớp, khoa, email trường và mật khẩu từ 12 đến 256 ký tự. Chỉ dùng thông tin giả lập khi thử nghiệm.
+Chỉ cán bộ cấp tài khoản trong **Sinh viên → Thêm sinh viên**. Chọn tên hoặc **Sửa** để xem thông tin tài khoản, cập nhật ngành học, khóa học, email trường và số điện thoại. Dữ liệu bổ sung có thể để trống. Khi thử nghiệm chỉ dùng dữ liệu giả lập DEMO.
 
-- `POST /api/auth/register` trả 202 khi lưu được yêu cầu. MSSV dùng làm tên đăng nhập, không phân biệt hoa thường. Tài khoản chờ duyệt chưa đăng nhập được. Mỗi IP gửi tối đa 6 yêu cầu/phút.
-- Admin vào **Sinh viên → Duyệt tài khoản** để xem danh sách chờ tại `GET /api/admin/signups`. Cần đối chiếu với hồ sơ trường và xác minh chính người gửi qua kênh chính thức. Hệ thống chỉ kiểm tra định dạng email, chưa tích hợp danh bạ trường hay gửi mã xác minh.
-- `POST /api/admin/signups/{id}/approve` tạo đồng thời tài khoản Student và hồ sơ mới. `POST /api/admin/signups/{id}/reject` từ chối và cho phép gửi lại. Khi xử lý xong, yêu cầu chờ cùng email được xóa. Thao tác này không sửa hồ sơ hoặc đặt lại mật khẩu tài khoản có sẵn.
-- Với DB đã có dữ liệu, nạp `scripts/local-env.ps1` rồi chạy `dotnet run --project backend/src/StudentLabor.WebAPI -- --migrate` trước khi khởi động lại API. Migration `AddStudentSignups` chỉ bổ sung bảng chờ duyệt và chỉ mục duy nhất trên MSSV.
+1. Tại [Đăng nhập](http://localhost:3000/login), sinh viên chọn **Quên mật khẩu?** rồi gửi mã sinh viên qua `POST /api/auth/forgot-password`. API trả 202 dù mã sinh viên có tồn tại hay không. Gửi lại không làm mất hiệu lực mã đang dùng.
+2. Cán bộ mở **Sinh viên → Khôi phục mật khẩu** (`GET /api/admin/password-resets`), xác minh danh tính qua kênh chính thức của trường rồi chọn **Cấp mã** (`POST /api/admin/password-resets/{id}/issue`). Chuyển mã riêng cho đúng sinh viên. Mã chỉ hiển thị một lần, hệ thống không gửi email hay SMS. Cán bộ có thể hủy yêu cầu và mã qua `DELETE /api/admin/password-resets/{id}`.
+3. Sinh viên chọn **Tôi đã có mã**, nhập mã sinh viên, mã khôi phục và mật khẩu mới 12–256 ký tự. `POST /api/auth/reset-password` nhận mã trong 15 phút từ khi cấp, chỉ cho dùng một lần và vô hiệu hóa phiên cũ sau khi đổi thành công. Mỗi IP được gửi tối đa 6 yêu cầu/phút cho từng API công khai này. Khi mã hết hạn, cán bộ tải lại danh sách để cấp lại.
+
+Với DB cũ, nạp `. ./scripts/local-env.ps1` và chạy `dotnet run --project backend/src/StudentLabor.WebAPI -- --migrate` trước khi khởi động lại API. Migration `SchoolAccountsAndPasswordRecovery` giữ hồ sơ cũ và bảng yêu cầu đăng ký cũ để đối chiếu. Các API đăng ký và duyệt đăng ký đã đóng. Không cần seed lại.
 
 Tại [trang đăng nhập](http://localhost:3000/login), tài khoản seed gồm `admin`, `sinhvien1`, `demo.student.b`, `demo.student.c`. `demo.student.c` (DEMO003) đã được giảm mốc còn 5 buổi, có một đợt kết thúc sớm do mưa lớn và đang chờ cấp giấy xác nhận. Seed chỉ chạy trên cơ sở dữ liệu trống, nên cơ sở dữ liệu đã seed trước đây sẽ không có tài khoản này. Mật khẩu được sinh cục bộ trong `.local/demo-secrets.json`, trường `DemoPassword`. Chỉ mở file này trên máy local để lấy mật khẩu. Các file trong `.local` đã được gitignore.
 

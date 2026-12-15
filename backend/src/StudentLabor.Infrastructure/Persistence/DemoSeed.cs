@@ -86,6 +86,9 @@ internal static class DemoSeed
                 FullName = name,
                 ClassName = "DEMO01",
                 Faculty = "CNTT (DEMO)",
+                Major = "Kỹ thuật phần mềm (DEMO)",
+                Cohort = "K24 (DEMO)",
+                SchoolEmail = code.ToLowerInvariant() + "@example.edu",
                 CreatedAt = now,
                 UpdatedAt = now
             };

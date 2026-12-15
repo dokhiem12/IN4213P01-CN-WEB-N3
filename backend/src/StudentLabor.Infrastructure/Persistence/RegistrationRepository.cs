@@ -69,6 +69,8 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                           from attendance in attendances.DefaultIfEmpty()
                           join result in db.Results on registration.Id equals result.RegistrationId into results
                           from result in results.DefaultIfEmpty()
+                          join review in db.ParticipationReviews on registration.Id equals review.RegistrationId into reviews
+                          from review in reviews.DefaultIfEmpty()
                           where registration.ActivityId == activityId &&
                               (checkedInAfter == null || attendance.CheckedInAt > checkedInAfter)
                           orderby registration.RegisteredAt, registration.Id
@@ -77,7 +79,8 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                               result.RecognizedHours, result.RecognizedSessions, registration.CancelledAt,
                               attendance.CheckedInAt, attendance.CheckedOutAt, result.RecognitionReason,
                               registration.AssignedBy != null, registration.RemovalReason, registration.WorkArea, false,
-                              registration.IsAreaLeader))
+                              registration.IsAreaLeader, review == null ? null :
+                                  new ParticipationReviewDto(review.Rating, review.Comment, review.ReviewedAt), false))
             .Skip(Page<ActivityRegistration>.Offset(page)).Take(Page<ActivityRegistration>.Size + 1).ToListAsync(ct);
         return Page<ActivityRegistration>.From(rows, page);
     }
@@ -218,6 +221,8 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         from attendance in attendances.DefaultIfEmpty()
         join result in db.Results on registration.Id equals result.RegistrationId into results
         from result in results.DefaultIfEmpty()
+        join review in db.ParticipationReviews on registration.Id equals review.RegistrationId into reviews
+        from review in reviews.DefaultIfEmpty()
         where registration.StudentId == studentId
         select new HistoryItem
         {
@@ -234,6 +239,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
             RemovalReason = registration.RemovalReason,
             WorkArea = registration.WorkArea,
             Status = registration.Status,
+            Review = review == null ? null : new ParticipationReviewDto(review.Rating, review.Comment, review.ReviewedAt),
             Attendance = (AttendanceStatus?)attendance.Status,
             CheckedInAt = attendance.CheckedInAt,
             CheckedOutAt = attendance.CheckedOutAt,

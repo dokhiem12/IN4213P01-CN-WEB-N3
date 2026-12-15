@@ -7,6 +7,9 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
 {
     public DbSet<UserAccount> Users => Set<UserAccount>();
     public DbSet<StudentSignup> Signups => Set<StudentSignup>();
+    public DbSet<PasswordResetRequest> PasswordResets => Set<PasswordResetRequest>();
+    public DbSet<StudentFeedback> Feedback => Set<StudentFeedback>();
+    public DbSet<ParticipationReview> ParticipationReviews => Set<ParticipationReview>();
     public DbSet<Student> Students => Set<Student>();
     public DbSet<LaborActivity> Activities => Set<LaborActivity>();
     public DbSet<LaborRegistration> Registrations => Set<LaborRegistration>();
@@ -25,6 +28,7 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         users.ToTable("users", table => table.HasCheckConstraint("ck_users_role", """ "Role" IN ('Admin','Student') """));
         users.Property(x => x.Role).HasConversion<string>().HasMaxLength(12);
         users.Property(x => x.Username).HasMaxLength(100);
+        users.Property(x => x.SessionVersion).IsConcurrencyToken();
         users.HasIndex(x => x.Username).IsUnique().HasDatabaseName("ux_users_username");
 
         var signups = model.Entity<StudentSignup>();
@@ -42,9 +46,23 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         students.Property(x => x.FullName).HasMaxLength(150);
         students.Property(x => x.ClassName).HasMaxLength(100);
         students.Property(x => x.Faculty).HasMaxLength(120);
+        students.Property(x => x.Major).HasMaxLength(150);
+        students.Property(x => x.Cohort).HasMaxLength(40);
+        students.Property(x => x.SchoolEmail).HasMaxLength(254);
+        students.Property(x => x.Phone).HasMaxLength(24);
         students.HasIndex(x => x.UserId).IsUnique();
         students.HasIndex(x => x.StudentCode).IsUnique().HasDatabaseName("ux_students_code");
         students.HasOne<UserAccount>().WithOne().HasForeignKey<Student>(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+
+        var resets = model.Entity<PasswordResetRequest>();
+        resets.ToTable("password_reset_requests", table => table.HasCheckConstraint("ck_password_reset_issued", """
+            ("CodeHash" IS NULL AND "ExpiresAt" IS NULL AND "IssuedBy" IS NULL)
+            OR ("CodeHash" IS NOT NULL AND "ExpiresAt" IS NOT NULL AND "IssuedBy" IS NOT NULL)
+            """));
+        resets.Property(x => x.CodeHash).HasMaxLength(64).IsConcurrencyToken();
+        resets.HasIndex(x => x.StudentId).IsUnique();
+        resets.HasOne<Student>().WithOne().HasForeignKey<PasswordResetRequest>(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        resets.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.IssuedBy).OnDelete(DeleteBehavior.Restrict);
 
         var activities = model.Entity<LaborActivity>();
         activities.ToTable("labor_activities", table =>
@@ -120,6 +138,39 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         registrations.HasOne<LaborActivity>().WithMany().HasForeignKey(x => x.ActivityId).OnDelete(DeleteBehavior.Restrict);
         registrations.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.AssignedBy).OnDelete(DeleteBehavior.Restrict);
         registrations.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.RemovedBy).OnDelete(DeleteBehavior.Restrict);
+
+        var feedback = model.Entity<StudentFeedback>();
+        feedback.ToTable("student_feedback", table =>
+        {
+            table.HasCheckConstraint("ck_feedback_content", """
+                (("ActivityId" IS NULL AND "Rating" IS NULL AND "Message" IS NOT NULL)
+                OR ("ActivityId" IS NOT NULL AND "Rating" IS NOT NULL AND "Rating" BETWEEN 1 AND 5))
+                AND ("Message" IS NULL OR btrim("Message") <> '')
+                """);
+            table.HasCheckConstraint("ck_feedback_reply", """
+                ("Reply" IS NULL AND "RepliedBy" IS NULL AND "RepliedAt" IS NULL)
+                OR ("Reply" IS NOT NULL AND btrim("Reply") <> '' AND "RepliedBy" IS NOT NULL AND "RepliedAt" IS NOT NULL)
+                """);
+        });
+        feedback.Property(x => x.Message).HasMaxLength(1000);
+        feedback.Property(x => x.Reply).HasMaxLength(1000);
+        feedback.Property(x => x.RepliedAt).IsConcurrencyToken();
+        feedback.HasIndex(x => new { x.StudentId, x.ActivityId }).IsUnique()
+            .HasFilter(""" "ActivityId" IS NOT NULL """).HasDatabaseName("ux_feedback_student_activity");
+        feedback.HasIndex(x => new { x.StudentId, x.SubmittedAt });
+        feedback.HasIndex(x => x.SubmittedAt);
+        feedback.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+        feedback.HasOne<LaborActivity>().WithMany().HasForeignKey(x => x.ActivityId).OnDelete(DeleteBehavior.Restrict);
+        feedback.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.RepliedBy).OnDelete(DeleteBehavior.Restrict);
+
+        var reviews = model.Entity<ParticipationReview>();
+        reviews.ToTable("participation_reviews", table =>
+            table.HasCheckConstraint("ck_participation_rating", """ "Rating" BETWEEN 1 AND 5 """));
+        reviews.HasKey(x => x.RegistrationId);
+        reviews.Property(x => x.Comment).HasMaxLength(1000);
+        reviews.HasOne<LaborRegistration>().WithOne().HasForeignKey<ParticipationReview>(x => x.RegistrationId)
+            .OnDelete(DeleteBehavior.Restrict);
+        reviews.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.ReviewedBy).OnDelete(DeleteBehavior.Restrict);
 
         var attendance = model.Entity<Attendance>();
         attendance.ToTable("attendance", table =>

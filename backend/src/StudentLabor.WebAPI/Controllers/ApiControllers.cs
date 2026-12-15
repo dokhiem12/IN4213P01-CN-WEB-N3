@@ -9,6 +9,7 @@ using StudentLabor.Application;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.Completion;
+using StudentLabor.Application.Features.Feedback;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Application.Features.AI;
 using StudentLabor.Application.Features.Recommendations;
@@ -24,11 +25,17 @@ public abstract class AuthenticatedController : ControllerBase
 [Route("api/auth")]
 public sealed class AuthController(IdentityService service) : AuthenticatedController
 {
-    [HttpPost("register"), EnableRateLimiting("signup")]
-    public async Task<IActionResult> Register(SignupInput input, [FromServices] SignupService signups, CancellationToken ct)
+    [HttpPost("forgot-password"), EnableRateLimiting("recovery")]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordInput input, [FromServices] PasswordResetService resets, CancellationToken ct)
     {
-        await signups.RegisterAsync(input, ct);
+        await resets.RequestAsync(input, ct);
         return Accepted();
+    }
+    [HttpPost("reset-password"), EnableRateLimiting("reset")]
+    public async Task<IActionResult> ResetPassword(ResetPasswordInput input, [FromServices] PasswordResetService resets, CancellationToken ct)
+    {
+        await resets.ResetAsync(input, ct);
+        return NoContent();
     }
     [HttpPost("login"), EnableRateLimiting("login")]
     public Task<LoginDto> Login(LoginInput input, CancellationToken ct) => service.LoginAsync(input, ct);
@@ -37,24 +44,20 @@ public sealed class AuthController(IdentityService service) : AuthenticatedContr
     [HttpPost("logout"), Authorize]
     public IActionResult Logout() => NoContent();
 }
-[Authorize(Roles = "Admin"), Route("api/admin/signups")]
-public sealed class SignupsController(SignupService service) : AuthenticatedController
+[Authorize(Roles = "Admin"), Route("api/admin/password-resets")]
+public sealed class PasswordResetsController(PasswordResetService service) : AuthenticatedController
 {
     [HttpGet]
-    public Task<StudentLabor.Application.Page<SignupDto>> List(int page = 1, CancellationToken ct = default) =>
+    public Task<StudentLabor.Application.Page<PasswordResetRow>> List(int page = 1, CancellationToken ct = default) =>
         service.ListAsync(page, ct);
 
-    [HttpPost("{id:guid}/approve")]
-    public async Task<IActionResult> Approve(Guid id, CancellationToken ct)
-    {
-        await service.ApproveAsync(id, ct);
-        return NoContent();
-    }
+    [HttpPost("{id:guid}/issue")]
+    public Task<IssuedCode> Issue(Guid id, CancellationToken ct) => service.IssueAsync(UserId, id, ct);
 
-    [HttpPost("{id:guid}/reject")]
-    public async Task<IActionResult> Reject(Guid id, CancellationToken ct)
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Cancel(Guid id, CancellationToken ct)
     {
-        await service.RejectAsync(id, ct);
+        await service.CancelAsync(id, ct);
         return NoContent();
     }
 }
@@ -131,6 +134,13 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
     [HttpGet("{id:guid}/registrations")]
     public Task<StudentLabor.Application.Page<ActivityRegistration>> Registrations(Guid id, int page = 1, bool late = false,
         CancellationToken ct = default) => registrations.ForActivityAsync(id, page, ct, late);
+    [HttpPost("{id:guid}/registrations/{registrationId:guid}/review")]
+    public async Task<IActionResult> Review(Guid id, Guid registrationId, ReviewInput input,
+        [FromServices] FeedbackService feedback, CancellationToken ct)
+    {
+        await feedback.ReviewAsync(UserId, id, registrationId, input, ct);
+        return NoContent();
+    }
     [HttpPost("{id:guid}/registrations/assign")]
     public Task<IReadOnlyList<AssignmentOutcome>> Assign(Guid id, AssignRegistrationsInput input, CancellationToken ct) =>
         registrations.AssignAsync(UserId, id, input, ct);

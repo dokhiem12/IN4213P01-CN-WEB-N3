@@ -1360,6 +1360,11 @@ form.form-card {
   gap: 14px;
 }
 
+.student-summary .profile-details {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+.student-summary .profile { overflow-wrap: anywhere }
+.student-summary .profile .avatar { flex-shrink: 0 }
 .profile-details dt {
   color: var(--text-muted);
 }

@@ -69,6 +69,10 @@ export type Student = {
   fullName: string;
   className: string;
   faculty: string;
+  major?: string | null;
+  cohort?: string | null;
+  schoolEmail?: string | null;
+  phone?: string | null;
   totalRecognizedSessions: number;
 };
 export type History = {
@@ -83,6 +87,8 @@ export type History = {
   cancellationDeadline?: string | null;
   canCancel?: boolean;
   isAssigned?: boolean;
+  canReview?: boolean;
+  review?: { rating: number; comment: string | null; reviewedAt: string } | null;
   activityCancellationReason?: string | null;
   removalReason?: string | null;
   status: string;

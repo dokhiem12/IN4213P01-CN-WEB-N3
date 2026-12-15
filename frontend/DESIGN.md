@@ -17,7 +17,7 @@ Tiêu đề, nội dung và số liệu dùng Inter Variable. Màu xanh, vàng v
 
 ## Bố cục và thành phần
 
-- Khung đăng nhập nằm giữa trang chủ. Có thể đóng bằng nút ×, phím Esc hoặc bấm ra ngoài khung. Nút **Đăng ký ngay** chuyển sang biểu mẫu trong cùng hộp thoại. Sau khi gửi, sinh viên thấy trạng thái chờ duyệt. Form dùng nhãn cố định, nút hiện mật khẩu và thông báo lỗi ngay cạnh thao tác.
+- Khung đăng nhập nằm giữa trang chủ. Có thể đóng bằng nút ×, phím Esc hoặc bấm ra ngoài khung. Nút **Quên mật khẩu?** cho sinh viên gửi yêu cầu hoặc dùng mã do cán bộ cấp để đặt mật khẩu mới. Tài khoản do trường cấp.
 - Điều hướng đặt bên trái trên máy tính và hiện tất cả mục ở đầu trang trên điện thoại. Mục được chọn có `aria-current`.
 - Vòng tiến độ sinh viên thể hiện số buổi đã tích lũy so với mức cần đạt. Vòng tổng quan Admin thể hiện tỷ lệ lượt hoàn thành trong tổng lượt đăng ký. Dashboard dùng chung thẻ số liệu và bố cục hai cột khi đủ chỗ. Màn hình hẹp dùng hai thẻ số liệu mỗi hàng và xếp các khối nội dung theo chiều dọc.
 - Các trang nghiệp vụ dùng chung tiêu đề, nút, bộ lọc, kiểu báo lỗi và trạng thái rỗng. Chi tiết đợt đặt lịch và địa điểm cạnh số buổi, số chỗ và thao tác.

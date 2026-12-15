@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 using StudentLabor.Application;
 using StudentLabor.Application.Features.AI;
+using StudentLabor.Application.Features.Identity;
 using StudentLabor.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -40,6 +41,19 @@ if (builder.Environment.IsDevelopment())
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
     options.MapInboundClaims = false;
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var principal = context.Principal!;
+            // Existing tokens predate session versions and are valid only until the first reset.
+            if (!Guid.TryParse(principal.FindFirstValue("sub"), out var userId) ||
+                !int.TryParse(principal.FindFirstValue("session_version") ?? "0", out var version) ||
+                !await context.HttpContext.RequestServices.GetRequiredService<PasswordResetService>()
+                    .IsCurrentSessionAsync(userId, version, context.HttpContext.RequestAborted))
+                context.Fail("Session is no longer valid.");
+        }
+    };
     options.TokenValidationParameters = new()
     {
         ValidateIssuer = true,
@@ -63,7 +77,9 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = 429;
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(_ =>
         RateLimitPartition.GetFixedWindowLimiter("global", _ => new() { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
-    options.AddPolicy("signup", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+    options.AddPolicy("recovery", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("reset", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
