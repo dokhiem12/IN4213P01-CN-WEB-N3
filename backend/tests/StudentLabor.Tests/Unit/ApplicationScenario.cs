@@ -67,6 +67,7 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
         {
             Id = id, Role = UserRole.Student, Username = "unit.demo", PasswordHash = "unused"
         } : null);
+    public Task<UserAccount?> FindTrackedAccountAsync(Guid id, CancellationToken ct) => FindAccountAsync(id, ct);
     public Task<Student?> FindStudentByUserAsync(Guid userId, CancellationToken ct) => Task.FromResult(userId == Student.UserId ? Student : null);
     public Task<Student?> FindStudentAsync(Guid id, CancellationToken ct) => Task.FromResult(id == Student.Id ? Student : null);
     public Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct) => throw Unused();

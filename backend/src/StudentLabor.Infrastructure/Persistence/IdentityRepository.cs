@@ -14,6 +14,9 @@ public sealed class IdentityRepository(LaborDbContext db) : IIdentityRepository
     public Task<UserAccount?> FindAccountAsync(Guid id, CancellationToken ct) =>
         db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
 
+    public Task<UserAccount?> FindTrackedAccountAsync(Guid id, CancellationToken ct) =>
+        db.Users.SingleOrDefaultAsync(x => x.Id == id, ct);
+
     public Task<Student?> FindStudentByUserAsync(Guid userId, CancellationToken ct) =>
         (from student in db.Students.AsNoTracking()
          join account in db.Users on student.UserId equals account.Id
