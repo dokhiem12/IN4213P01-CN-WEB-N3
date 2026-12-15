@@ -1,0 +1,308 @@
+export type Account = {
+  id: string;
+  username: string;
+  role: "Student" | "Admin";
+};
+export type Session = {
+  accessToken: string;
+  expiresAt: string;
+  account: Account;
+};
+export type Page<T> = { items: T[]; pageNumber: number; hasMore: boolean };
+export const enrollmentModes = {
+  SelfRegistration: "Sinh viên tự đăng ký",
+  Assigned: "Cán bộ gán danh sách",
+  Mixed: "Tự đăng ký và gán danh sách",
+};
+export const workCategories = {
+  CampusCleaning: "Vệ sinh khuôn viên, phòng ban",
+  EventSupport: "Phục vụ sự kiện",
+};
+export const weatherConditions = {
+  LightRain: "Mưa nhỏ",
+  HeavyRain: "Mưa lớn",
+};
+// Display phase computed by the backend from status and time (spec MO_RONG 3.2).
+export const activityPhases = {
+  Draft: "Nháp",
+  Open: "Mở đăng ký",
+  RosterLocked: "Chốt danh sách",
+  InProgress: "Đang diễn ra",
+  AwaitingResults: "Chờ xử lý kết quả",
+  Completed: "Hoàn thành",
+  Cancelled: "Đã hủy",
+};
+export type Activity = {
+  id: string;
+  title: string;
+  description: string;
+  location: string;
+  startAt: string;
+  endAt: string;
+  registrationDeadline?: string | null;
+  enrollmentMode?: keyof typeof enrollmentModes;
+  eligibleFaculty?: string | null;
+  eligibleClassName?: string | null;
+  completionCriteria?: string | null;
+  canAssign?: boolean;
+  canCancel?: boolean;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  creditSessions: number | null;
+  capacity: number;
+  registeredCount: number;
+  remainingSlots: number;
+  status: string;
+  phase?: keyof typeof activityPhases;
+  /** Server time used for the derived fields; compare deadlines with this, not the browser clock. */
+  observedAt?: string;
+  selfCancellationDeadline?: string | null;
+  workCategory?: keyof typeof workCategories;
+  weather?: keyof typeof weatherConditions | null;
+  weatherNote?: string | null;
+  endedEarlyAt?: string | null;
+  registrationBlockCode: string | null;
+};
+export type Student = {
+  id: string;
+  studentCode: string;
+  fullName: string;
+  className: string;
+  faculty: string;
+  major?: string | null;
+  cohort?: string | null;
+  schoolEmail?: string | null;
+  phone?: string | null;
+  totalRecognizedSessions: number;
+};
+export type History = {
+  id: string;
+  activityId: string;
+  title: string;
+  location: string;
+  startAt: string;
+  endAt: string;
+  registeredAt: string;
+  cancelledAt?: string | null;
+  cancellationDeadline?: string | null;
+  canCancel?: boolean;
+  isAssigned?: boolean;
+  canReview?: boolean;
+  review?: { rating: number; comment: string | null; reviewedAt: string } | null;
+  activityCancellationReason?: string | null;
+  removalReason?: string | null;
+  status: string;
+  attendance: string | null;
+  checkedInAt?: string | null;
+  checkedOutAt?: string | null;
+  recognizedSessions: number | null;
+  recognitionReason?: string | null;
+  workArea?: string | null;
+  isAreaLeader?: boolean;
+  isLate?: boolean;
+  studentCode?: string;
+  fullName?: string;
+  className?: string;
+};
+export const completionStatuses = {
+  NoPolicy: "Chưa cấu hình số buổi phải đạt",
+  InProgress: "Chưa đủ buổi",
+  AwaitingCertificate: "Đủ buổi, chờ cấp giấy xác nhận",
+  ReadyForPickup: "Đã cấp giấy, chờ nhận",
+  Collected: "Đã nhận giấy xác nhận",
+};
+export type Certificate = {
+  id: string;
+  number: string;
+  totalSessions: number;
+  requiredSessions: number;
+  issuedAt: string;
+  pickupFrom: string;
+  collectedAt: string | null;
+  revokedAt?: string | null;
+  revocationReason?: string | null;
+};
+export type CertificatePrint = {
+  certificate: Certificate;
+  studentCode: string;
+  fullName: string;
+  className: string;
+  faculty: string;
+  isReduced: boolean;
+};
+export type ReductionDecision = {
+  action: "Set" | "Removed";
+  requiredSessions: number | null;
+  evidenceReference: string | null;
+  decidedAt: string;
+};
+export type LaborProgress = {
+  totalRecognizedSessions: number;
+  completedCount: number;
+  requiredSessions: number | null;
+  remainingSessions: number | null;
+  standardRequiredSessions: number | null;
+  isReduced: boolean;
+  status: keyof typeof completionStatuses;
+  certificate: Certificate | null;
+  reduction: { requiredSessions: number; evidenceReference: string; decidedAt: string } | null;
+};
+export type CompletionRow = {
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  className: string;
+  faculty: string;
+  totalSessions: number;
+  requiredSessions: number;
+  isReduced: boolean;
+  certificate: Certificate | null;
+};
+export type StudentDashboard = {
+  totalRecognizedSessions: number;
+  completedCount: number;
+  registrationCount: number;
+  upcomingCount: number;
+  upcoming: History[];
+  cancelledActivities?: History[];
+};
+export type AdminDashboard = {
+  studentCount: number;
+  activityCount: number;
+  registrationCount: number;
+  completedCount: number;
+  recentActivities: Activity[];
+  awaitingResultsCount?: number;
+  awaitingCertificateCount?: number;
+};
+export type Pending = {
+  id: string;
+  state: string;
+  expiresAt: string;
+  activity: Pick<Activity, "id" | "title" | "location" | "startAt" | "endAt" | "creditSessions">;
+};
+export type Chat = {
+  messageId: string;
+  question: string;
+  answer: string | null;
+  errorCode: string | null;
+  pendingAction: Pending | null;
+  cardsJson: string | null;
+  citations: {
+    chunkId: string;
+    title: string;
+    section: string;
+    version: string;
+    isDemo: boolean;
+  }[];
+  createdAt: string;
+};
+export const labels: Record<string, string> = {
+  Draft: "Bản nháp",
+  Open: "Đang mở",
+  Closed: "Đã đóng",
+  Completed: "Hoàn thành",
+  Registered: "Đã đăng ký",
+  Absent: "Vắng mặt",
+  Cancelled: "Đã hủy",
+  Present: "Có mặt",
+  Pending: "Chờ xác nhận",
+  Confirmed: "Đã xác nhận",
+  Declined: "Đã từ chối",
+  Expired: "Hết hạn",
+  ALREADY_REGISTERED: "Bạn đã đăng ký",
+  SCHEDULE_CONFLICT: "Trùng lịch",
+  ACTIVITY_FULL: "Đã hết chỗ",
+  ACTIVITY_STARTED: "Đã bắt đầu",
+  ACTIVITY_CANCELLED: "Đợt đã hủy",
+  REGISTRATION_CLOSED: "Đã đóng đăng ký",
+  REGISTRATION_DEADLINE_PASSED: "Đã hết hạn đăng ký",
+  ASSIGNMENT_ONLY: "Nhận theo danh sách",
+  REMOVED_BY_ORGANIZER: "Đã bị loại khỏi đợt",
+  PARTICIPANT_NOT_ELIGIBLE: "Không thuộc đối tượng tham gia",
+};
+export function time(value: string) {
+  return new Intl.DateTimeFormat("vi-VN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(new Date(value));
+}
+const activityRange = new Intl.DateTimeFormat("vi-VN", {
+  day: "2-digit", month: "2-digit", year: "numeric",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Ho_Chi_Minh",
+});
+
+export function activityTime(start: string, end: string) {
+  if (!end || Date.parse(end) < Date.parse(start)) return time(start);
+  return activityRange.formatRange(new Date(start), new Date(end));
+}
+
+export function laborCreditLabel(sessions: number | null) {
+  return sessions != null ? `${formatSessions(sessions)} buổi` : "Chưa có số buổi";
+}
+export function formatSessions(sessions: number) {
+  return sessions.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
+}
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code: string | undefined,
+    public readonly fieldErrors: Record<string, string[]> = {},
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+export async function api<T>(
+  path: string,
+  session: Session | null,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const response = await apiRequest(path, session, method, body);
+  return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export async function apiRequest(
+  path: string,
+  session: Session | null,
+  method: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  accept?: string,
+): Promise<Response> {
+  const response = await fetch(
+    (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5080") +
+      "/api/" +
+      path,
+    {
+      method,
+      headers: {
+        ...(session ? { Authorization: "Bearer " + session.accessToken } : {}),
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(accept ? { Accept: accept } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+      signal,
+    },
+  );
+  if (!response.ok) {
+    if (response.status === 401 && session)
+      window.dispatchEvent(new Event("session-expired"));
+    const problem = await response.json().catch(() => null);
+    throw new ApiError(
+      problem?.message ??
+        problem?.title ??
+        (response.status === 403
+          ? "Bạn không có quyền truy cập."
+          : "Yêu cầu thất bại (" + response.status + ")."),
+      response.status,
+      problem?.code,
+      problem?.fieldErrors ?? {},
+    );
+  }
+  return response;
+}

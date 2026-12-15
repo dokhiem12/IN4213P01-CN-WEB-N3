@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_DB: student_labor_demo
+      POSTGRES_USER: student_labor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD for the local demo database}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - student-labor-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U student_labor -d student_labor_demo"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  student-labor-data:

@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/.next/
+**/.next-workflow/
+/frontend/next-env.d.ts
+**/*.tsbuildinfo
+**/playwright-report/
+**/test-results/
+.local/
+/debug.log
+.vscode/settings.json
+.env
+.env.*
+!.env.example

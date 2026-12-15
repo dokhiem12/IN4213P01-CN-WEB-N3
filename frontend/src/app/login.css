@@ -1,0 +1,128 @@
+html:has(.login-dialog[open]) { overflow: hidden }
+.login-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(428px, calc(100% - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: none;
+  border-radius: 24px;
+  background: white;
+  color: var(--text);
+  box-shadow: 0 32px 100px #001f1c52;
+}
+.login-dialog::backdrop { background: #03291f88; backdrop-filter: blur(6px) }
+.login-card { position: relative }
+.login-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: #ffffffed;
+  color: #204d41;
+  border: 1px solid #d2e6db;
+  border-radius: 50%;
+}
+.login-close:hover { background: #e2f5e7 }
+.login-landscape {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  background: linear-gradient(120deg,#e7f7dc,#fcfae6 45%,#caf0ea);
+  height: 102px;
+}
+.login-landscape .campus-skyline {
+  flex: none;
+  width: auto;
+  height: 92%;
+  position: static;
+  transform: none;
+}
+.login-card form {
+  display: grid;
+  gap: 18px;
+  padding: 24px clamp(18px, 6vw, 34px) 0;
+}
+.login-head { text-align: center; margin-bottom: 3px }
+.login-head h2 { font-size: 29px; color: #0b392e; line-height: 1.25; letter-spacing: -.045em; margin: 0 0 6px }
+.login-head p, .login-card .error { margin: 0 }
+.login-card .field { min-width: 0; gap: 7px }
+.login-card input, .login-card .btn { min-height: 48px; border-radius: 12px }
+.login-card input { min-width: 0; font-size: 16px }
+.login-card input::placeholder { color: #74857f; font-size: 14px }
+.login-card .pwd-toggle { width: 38px; height: 38px; right: 4px }
+.login-card .input-icon.has-action input { padding-right: 45px }
+.login-card .btn { margin-top: 4px; gap: 12px; width: 100%; font-size: 15px }
+.login-card-foot { display: flex; justify-content: center; padding: 9px 0 14px }
+.login-card-foot a {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 610;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+}
+.login-card-foot a:hover { text-decoration: underline }
+@media (max-height: 590px) {
+  .login-landscape { height: 62px }
+  .login-card form { padding-top: 14px; gap: 12px }
+  .login-card-foot { padding: 4px 0 }
+}
+@media (max-height: 430px) {
+  .login-landscape, .login-head p { display: none }
+  .login-head h2 { font-size: 23px; margin: 0 }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .login-dialog[open] { animation: login-pop .27s cubic-bezier(.2,.85,.3,1) }
+  .login-dialog[open]::backdrop { animation: login-dim .2s ease-out }
+  @keyframes login-pop { from { opacity: 0; transform: translateY(12px) scale(.97) } }
+  @keyframes login-dim { from { opacity: 0 } }
+}
+
+.auth-switch { color: var(--text-muted); text-align: center; margin: 0; font-size: 14px }
+.auth-switch button { color: var(--accent); font-weight: 680; padding: 4px }
+.auth-switch button:hover { text-decoration: underline }
+.recovery-dialog .login-landscape { height: 70px }
+.recovery-dialog .login-head h2 { font-size: 25px }
+.recovery-dialog .login-head p { color: var(--text-secondary); line-height: 1.55 }
+.recovery-dialog .recovery-form { gap: 14px; padding-top: 20px }
+.recovery-dialog .field input { padding-left: 12px; min-height: 44px }
+.recovery-form .auth-switch button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 0; font-size: 13px }
+.recovery-form .login-head > svg { margin: 0 auto 12px; color: var(--accent) }
+.recovery-form .field small { color: var(--text-muted) }
+.reset-code-dialog {
+  width: min(440px, calc(100% - 28px));
+  margin: auto;
+  padding: 24px;
+  border-radius: var(--radius-card);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.reset-code-dialog::backdrop { background: #03291f88 }
+.reset-code-dialog code {
+  display: block;
+  background: var(--accent-subtle);
+  border-radius: var(--radius-control);
+  padding: 12px;
+  margin: 14px 0;
+  user-select: all;
+  font-size: 16px;
+  text-align: center;
+}
+.reset-code-dialog .row { margin-top: 20px }
+@media (max-height: 590px) {
+  .recovery-dialog .login-landscape { height: 54px }
+  .recovery-dialog .login-head p { display: block }
+}
+@media (max-width: 370px) {
+  .recovery-form .auth-switch { justify-content: center; gap: 6px 14px }
+}
