@@ -9,6 +9,9 @@ namespace StudentLabor.Infrastructure.Persistence;
 
 public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRepository, ILaborResultsReader
 {
+    public Task<bool> StudentExistsAsync(Guid studentId, CancellationToken ct) =>
+        db.Students.AnyAsync(x => x.Id == studentId, ct);
+
     public async Task<bool> LockStudentAsync(Guid studentId, CancellationToken ct) =>
         (await db.Students.FromSqlInterpolated($"""SELECT * FROM students WHERE "Id" = {studentId} FOR UPDATE""")
             .AsNoTracking().ToListAsync(ct)).Count > 0;
@@ -58,6 +61,17 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         var rows = await query.OrderByDescending(x => x.StartAt).ThenBy(x => x.Id)
             .Skip(Page<HistoryItem>.Offset(page)).Take(Page<HistoryItem>.Size + 1).ToListAsync(ct);
         return Page<HistoryItem>.From(rows, page);
+    }
+
+    public async Task<ReviewSummary> ReviewSummaryAsync(Guid studentId, CancellationToken ct)
+    {
+        var summary = await (from review in db.ParticipationReviews
+                             join registration in db.Registrations on review.RegistrationId equals registration.Id
+                             where registration.StudentId == studentId
+                             group review by registration.StudentId into reviews
+                             select new ReviewSummary(reviews.Count(), reviews.Average(x => (decimal)x.Rating)))
+            .SingleOrDefaultAsync(ct);
+        return summary ?? new ReviewSummary(0, null);
     }
 
     public async Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page,

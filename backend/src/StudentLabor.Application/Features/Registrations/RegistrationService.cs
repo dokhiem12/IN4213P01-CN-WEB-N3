@@ -24,6 +24,9 @@ public sealed record AssignRegistrationsInput(string?[]? StudentCodes);
 public sealed record RemoveRegistrationInput(string? Reason);
 public sealed record AssignmentOutcome(string StudentCode, Guid? RegistrationId, string? Code, string? Message);
 public sealed record ParticipationReviewDto(int Rating, string? Comment, DateTimeOffset ReviewedAt);
+public sealed record ReviewSummary(int ReviewCount, decimal? AverageRating);
+public sealed record AdminStudentHistory(IReadOnlyList<HistoryItem> Items, int PageNumber, bool HasMore,
+    int ReviewCount, decimal? AverageRating);
 public sealed record HistoryItem
 {
     public Guid Id { get; init; }
@@ -45,6 +48,7 @@ public sealed record HistoryItem
     public AttendanceStatus? Attendance { get; init; }
     public DateTimeOffset? CheckedInAt { get; init; }
     public DateTimeOffset? CheckedOutAt { get; init; }
+    public bool IsLate { get; init; }
     public decimal? RecognizedHours { get; init; }
     public decimal? RecognizedSessions { get; init; }
     public string? RecognitionReason { get; init; }
@@ -70,6 +74,7 @@ public sealed record LaborProgress(decimal TotalRecognizedSessions, int Complete
 
 public interface IRegistrationRepository
 {
+    Task<bool> StudentExistsAsync(Guid studentId, CancellationToken ct);
     Task<bool> LockStudentAsync(Guid studentId, CancellationToken ct);
     Task<IReadOnlyList<Student>> LockStudentsByCodesAsync(string[] codes, CancellationToken ct);
     Task<bool> AlreadyRegisteredAsync(Guid activityId, Guid studentId, CancellationToken ct);
@@ -81,6 +86,7 @@ public interface IRegistrationRepository
     Task AddRegistrationAsync(LaborRegistration registration, CancellationToken ct);
     Task<Page<HistoryItem>> HistoryAsync(Guid studentId, RegistrationStatus? status, int page,
         DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct);
+    Task<ReviewSummary> ReviewSummaryAsync(Guid studentId, CancellationToken ct);
     Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page, DateTimeOffset? checkedInAfter,
         CancellationToken ct);
     Task<LaborRegistration?> FindRegistrationAsync(Guid activityId, Guid id, CancellationToken ct);
@@ -364,6 +370,23 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
                 return item with { CancellationDeadline = deadline, CanCancel = now <= deadline };
             }).ToArray()
         };
+    }
+
+    public async Task<AdminStudentHistory> AdminHistoryAsync(Guid studentId, RegistrationStatus? status, int page,
+        CancellationToken ct)
+    {
+        if (status.HasValue && !Enum.IsDefined(status.Value))
+            throw AppException.Invalid(new() { ["status"] = ["Trạng thái không hợp lệ."] });
+        if (!await repository.StudentExistsAsync(studentId, ct))
+            throw AppException.Missing("STUDENT_NOT_FOUND", "Không tìm thấy sinh viên.");
+
+        var history = await repository.HistoryAsync(studentId, status, page, null, null, ct);
+        var summary = await repository.ReviewSummaryAsync(studentId, ct);
+        var items = history.Items.Select(item => item with
+        {
+            IsLate = LaborActivity.IsLateCheckIn(item.StartAt, item.CheckedInAt)
+        }).ToArray();
+        return new(items, history.PageNumber, history.HasMore, summary.ReviewCount, summary.AverageRating);
     }
 
     public async Task<Page<ActivityRegistration>> ForActivityAsync(Guid activityId, int page, CancellationToken ct,

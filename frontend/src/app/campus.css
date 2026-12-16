@@ -37,6 +37,11 @@
 header.topbar { height:72px }
 .portal-date { display:flex; align-items:center; gap:10px; font-size:13px; color:var(--text-muted); font-weight:520 }
 [role="tablist"].badge-group { margin-bottom:16px }
+.student-detail-tabs { max-width:100%; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch }
+.student-detail-tabs > [role="tab"] { flex:0 0 auto }
+.student-detail-panel { min-width:0 }
+.student-detail-progress, .student-review-summary { display:flex; align-items:center; flex-wrap:wrap; gap:8px 18px }
+.student-history-filter { min-width:190px; margin:0 }
 .portal-date svg { color:var(--accent) }
 .user { font-weight:650; gap:11px }
 .user small { display:block; font-size:11.5px; font-weight:480 }
