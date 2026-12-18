@@ -23,6 +23,26 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
         var activities = db.Activities.AsNoTracking().AsQueryable();
         if (publishedOnly) activities = activities.Where(x => x.Status != ActivityStatus.Draft);
         if (filter.Status.HasValue) activities = activities.Where(x => x.Status == filter.Status.Value);
+        if (filter.Phase.HasValue)
+        {
+            activities = filter.Phase.Value switch
+            {
+                ActivityPhase.Draft => activities.Where(x => x.Status == ActivityStatus.Draft),
+                ActivityPhase.Completed => activities.Where(x => x.Status == ActivityStatus.Completed),
+                ActivityPhase.Cancelled => activities.Where(x => x.Status == ActivityStatus.Cancelled),
+                ActivityPhase.AwaitingResults => activities.Where(x =>
+                    (x.Status == ActivityStatus.Open || x.Status == ActivityStatus.Closed) &&
+                    (x.EndedEarlyAt ?? x.EndAt) <= now),
+                ActivityPhase.InProgress => activities.Where(x =>
+                    (x.Status == ActivityStatus.Open || x.Status == ActivityStatus.Closed) &&
+                    x.StartAt <= now && (x.EndedEarlyAt ?? x.EndAt) > now),
+                ActivityPhase.Open => activities.Where(x =>
+                    x.Status == ActivityStatus.Open && x.StartAt > now),
+                ActivityPhase.RosterLocked => activities.Where(x =>
+                    x.Status == ActivityStatus.Closed && x.StartAt > now),
+                _ => activities
+            };
+        }
         if (from.HasValue) activities = activities.Where(x => x.EndAt > from.Value);
         if (to.HasValue) activities = activities.Where(x => x.StartAt < to.Value);
         if (!string.IsNullOrEmpty(filter.Search))

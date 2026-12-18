@@ -6,6 +6,7 @@ using StudentLabor.Application.Features.AI;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Feedback;
+using StudentLabor.Application.Features.Notifications;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Application.Features.Recommendations;
 using StudentLabor.Domain;
@@ -65,6 +66,8 @@ public static class DependencyInjection
         services.AddScoped<PasswordResetService>();
         services.AddScoped<IFeedbackRepository, FeedbackRepository>();
         services.AddScoped<FeedbackService>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.AddScoped<NotificationService>();
         services.AddSingleton(sp => ReadSchedulePolicy(sp.GetRequiredService<IConfiguration>()));
         services.AddScoped<ActivityService>();
         services.AddSingleton(sp =>

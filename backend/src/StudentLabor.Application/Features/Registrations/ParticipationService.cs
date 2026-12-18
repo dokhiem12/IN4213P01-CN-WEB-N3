@@ -1,5 +1,7 @@
 using StudentLabor.Application.Features.Activities;
+using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Identity;
+using StudentLabor.Application.Features.Notifications;
 using StudentLabor.Domain;
 
 namespace StudentLabor.Application.Features.Registrations;
@@ -25,7 +27,8 @@ public sealed record ResultDto(Guid RegistrationId, RegistrationStatus Status, d
     string? Reason);
 
 public sealed class ParticipationService(ActivityService activities, IRegistrationRepository repository, ILaborResultsReader results,
-    ITransaction transaction, TimeProvider clock)
+    ITransaction transaction, TimeProvider clock, CompletionService? completion = null,
+    NotificationService? notifications = null)
 {
     public Task<AttendanceDto> MarkAsync(Guid adminId, Guid activityId, Guid registrationId,
         AttendanceStatus status, CancellationToken ct) =>
@@ -97,6 +100,10 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             var pending = await repository.FindPresentWithoutResultAsync(activityId, token);
             foreach (var registration in pending)
                 await RecordResultAsync(registration, maximum, null, adminId, now, token);
+            if (notifications is not null && pending.Count > 0)
+            {
+                await NotifyConfirmedAsync(activity, pending.Select(x => x.StudentId).ToArray(), token);
+            }
             return new BulkConfirmDto(pending.Count);
         }, ct);
 
@@ -145,6 +152,10 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
                     attendance.CheckedOutBy = adminId;
                 }
                 await RecordResultAsync(registration, maximum, reason, adminId, now, token, byWeather: true);
+            }
+            if (notifications is not null && pending.Count > 0)
+            {
+                await NotifyConfirmedAsync(activity, pending.Select(x => x.StudentId).ToArray(), token);
             }
             return new WeatherDto(pending.Count, activity.EndedEarlyAt, weather);
         }, ct);
@@ -404,11 +415,52 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             validation.Check();
 
             var created = await RecordResultAsync(registration, sessions, reason, adminId, now, token);
+            if (notifications is not null)
+            {
+                await NotifyConfirmedAsync(activity, [registration.StudentId], token);
+            }
             return (created, registration.StudentId);
         }, ct);
         var totals = await results.GetTotalsAsync(studentId, ct);
         return new(registrationId, RegistrationStatus.Completed, result.RecognizedHours, result.ConfirmedAt,
             totals.TotalRecognizedHours, result.RecognizedSessions, totals.TotalRecognizedSessions, result.RecognitionReason);
+    }
+
+    private async Task NotifyConfirmedAsync(LaborActivity activity, IReadOnlyCollection<Guid> studentIds, CancellationToken ct)
+    {
+        if (notifications is null || studentIds.Count == 0) return;
+        await notifications.NotifyStudentsAsync(
+            studentIds,
+            NotificationType.ResultConfirmed,
+            "Đã công nhận kết quả lao động",
+            $"Kết quả tham gia đợt \"{activity.Title}\" đã được xác nhận.",
+            "registration",
+            activity.Id,
+            ct);
+
+        if (completion is null) return;
+        foreach (var studentId in studentIds.Distinct())
+        {
+            var progress = await completion.ForStudentAsync(studentId, ct);
+            if (progress.Status == CompletionStatus.AwaitingCertificate)
+            {
+                await notifications.NotifyStudentsAsync(
+                    [studentId],
+                    NotificationType.CertificateEligible,
+                    "Đủ điều kiện cấp giấy xác nhận",
+                    "Bạn đã tích lũy đủ số buổi lao động và đang chờ cấp giấy xác nhận.",
+                    "completion",
+                    studentId,
+                    ct);
+                await notifications.NotifyAdminsAsync(
+                    NotificationType.StudentCertificateEligible,
+                    "Sinh viên đủ điều kiện cấp giấy",
+                    "Có sinh viên vừa tích lũy đủ số buổi lao động và đang chờ cấp giấy xác nhận.",
+                    "student",
+                    studentId,
+                    ct);
+            }
+        }
     }
 
     // The result and its ledger entry are written together in the caller's transaction.
