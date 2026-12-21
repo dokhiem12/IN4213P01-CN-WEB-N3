@@ -39,6 +39,9 @@ public sealed class AuthController(IdentityService service) : AuthenticatedContr
     }
     [HttpPost("login"), EnableRateLimiting("login")]
     public Task<LoginDto> Login(LoginInput input, CancellationToken ct) => service.LoginAsync(input, ct);
+    [HttpPost("change-password"), Authorize, EnableRateLimiting("reset")]
+    public Task<LoginDto> ChangePassword(ChangePasswordInput input, CancellationToken ct) =>
+        service.ChangePasswordAsync(UserId, input, ct);
     [HttpGet("me"), Authorize]
     public Task<AccountDto> Me(CancellationToken ct) => service.MeAsync(UserId, ct);
     [HttpPost("logout"), Authorize]

@@ -142,4 +142,48 @@ public sealed class PasswordRecoveryTests(ApiTestFixture fixture) : IClassFixtur
         Assert.Equal("K25", current.Cohort);
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Get, path, "demo.student.b")).StatusCode);
     }
+
+    [Fact]
+    public async Task AuthenticatedUserCanChangePasswordAndOldSessionsAreRevoked()
+    {
+        const string username = "demo.changepass";
+        const string initialPassword = "test-only-password";
+        const string updatedPassword = "test-only-changed-password";
+        var create = await Send(HttpMethod.Post, "/api/admin/students", body: new StudentInput(
+            "DEMOCHANGEPASS", "Sinh viên Đổi MK", "TEST", "Khoa DEMO", username, initialPassword));
+        create.EnsureSuccessStatusCode();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await fixture.Client.PostAsJsonAsync("/api/auth/change-password",
+            new ChangePasswordInput(initialPassword, updatedPassword))).StatusCode);
+
+        var loginResponse = await fixture.Client.PostAsJsonAsync("/api/auth/login",
+            new { username, password = initialPassword });
+        loginResponse.EnsureSuccessStatusCode();
+        var oldSession = (await loginResponse.Content.ReadFromJsonAsync<LoginDto>())!;
+        using var wrongCurrent = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password");
+        wrongCurrent.Headers.Authorization = new("Bearer", oldSession.AccessToken);
+        wrongCurrent.Content = JsonContent.Create(new ChangePasswordInput("wrong-password", updatedPassword));
+        Assert.Equal(HttpStatusCode.BadRequest, (await fixture.Client.SendAsync(wrongCurrent)).StatusCode);
+
+        using var change = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password");
+        change.Headers.Authorization = new("Bearer", oldSession.AccessToken);
+        change.Content = JsonContent.Create(new ChangePasswordInput(initialPassword, updatedPassword));
+        var changed = await fixture.Client.SendAsync(change);
+        changed.EnsureSuccessStatusCode();
+        var nextSession = (await changed.Content.ReadFromJsonAsync<LoginDto>())!;
+
+        using var staleRequest = new HttpRequestMessage(HttpMethod.Get, "/api/students/me");
+        staleRequest.Headers.Authorization = new("Bearer", oldSession.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await fixture.Client.SendAsync(staleRequest)).StatusCode);
+
+        using var freshRequest = new HttpRequestMessage(HttpMethod.Get, "/api/students/me");
+        freshRequest.Headers.Authorization = new("Bearer", nextSession.AccessToken);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.Client.SendAsync(freshRequest)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await fixture.Client.PostAsJsonAsync("/api/auth/login",
+            new { username, password = initialPassword })).StatusCode);
+        var relogin = await fixture.Client.PostAsJsonAsync("/api/auth/login",
+            new { username, password = updatedPassword });
+        relogin.EnsureSuccessStatusCode();
+    }
 }

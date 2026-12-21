@@ -4,6 +4,7 @@ using StudentLabor.Domain;
 namespace StudentLabor.Application.Features.Identity;
 
 public sealed record LoginInput(string? Username, string? Password);
+public sealed record ChangePasswordInput(string? CurrentPassword, string? NewPassword);
 public sealed record AccountDto(Guid Id, string Username, UserRole Role);
 public sealed record LoginDto(string AccessToken, DateTimeOffset ExpiresAt, AccountDto Account);
 public sealed record StudentInput(string? StudentCode, string? FullName, string? ClassName, string? Faculty,
@@ -20,6 +21,7 @@ public interface IIdentityRepository
 {
     Task<UserAccount?> FindAccountAsync(string username, CancellationToken ct);
     Task<UserAccount?> FindAccountAsync(Guid id, CancellationToken ct);
+    Task<UserAccount?> FindTrackedAccountAsync(Guid id, CancellationToken ct);
     Task<Student?> FindStudentByUserAsync(Guid userId, CancellationToken ct);
     Task<Student?> FindStudentAsync(Guid id, CancellationToken ct);
     Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct);
@@ -63,6 +65,30 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
             ?? throw new AppException("UNAUTHENTICATED", "Phiên đăng nhập không hợp lệ.", 401);
         await ValidateAccountAsync(account, ct);
         return new(account.Id, account.Username, account.Role);
+    }
+
+    public async Task<LoginDto> ChangePasswordAsync(Guid userId, ChangePasswordInput input, CancellationToken ct)
+    {
+        var validation = new InputValidation();
+        if (string.IsNullOrWhiteSpace(input.CurrentPassword) || input.CurrentPassword.Length > 256)
+            validation.Add("currentPassword", "Nhập mật khẩu hiện tại hợp lệ.");
+        if (string.IsNullOrWhiteSpace(input.NewPassword) || input.NewPassword.Length is < 12 or > 256)
+            validation.Add("newPassword", "Mật khẩu mới phải có từ 12 đến 256 ký tự.");
+        else if (input.NewPassword == input.CurrentPassword)
+            validation.Add("newPassword", "Mật khẩu mới phải khác mật khẩu hiện tại.");
+        validation.Check();
+
+        var account = await repository.FindTrackedAccountAsync(userId, ct)
+            ?? throw new AppException("UNAUTHENTICATED", "Phiên đăng nhập không hợp lệ.", 401);
+        await ValidateAccountAsync(account, ct);
+        if (!passwords.Verify(account, input.CurrentPassword!))
+            throw new AppException("INVALID_CURRENT_PASSWORD", "Mật khẩu hiện tại không đúng.", 400,
+                new Dictionary<string, string[]> { ["currentPassword"] = ["Mật khẩu hiện tại không đúng."] });
+
+        account.PasswordHash = passwords.Hash(account, input.NewPassword!);
+        account.SessionVersion++;
+        await repository.SaveStudentAsync(ct);
+        return tokens.Issue(account);
     }
 
     public async Task<Student> RequireStudentAsync(Guid userId, CancellationToken ct) =>
