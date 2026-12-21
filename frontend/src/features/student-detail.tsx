@@ -123,7 +123,7 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
   const progress = useData<LaborProgress>(`admin/students/${studentId}/completion`, session);
   const showingHistory = activeTab >= 1 && activeTab <= 3;
   const historyPath = showingHistory
-    ? `admin/students/${studentId}/registrations?page=${page}${activeTab === 1 && status ? `&status=${status}` : ""}`
+    ? `admin/students/${studentId}/registrations?page=${page}${activeTab === 1 && status ? `&status=${status}` : ""}${activeTab === 3 ? "&reviewedOnly=true" : ""}`
     : null;
   const history = useData<AdminStudentHistory>(historyPath, session);
 
@@ -258,14 +258,14 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
                       : `Trung bình ${history.data.averageRating.toFixed(1)}/5 sao`}
                   </span>
                 </section>
-                {history.data.items.filter((item) => item.review).length === 0 ? (
+                {history.data.items.length === 0 ? (
                   <p className="cell-sub">Chưa có dữ liệu.</p>
                 ) : (
                   <div className="card scroll record-list">
                     <table aria-label="Đánh giá của cán bộ">
                       <thead><tr><th>Đợt lao động</th><th>Số sao</th><th>Nhận xét</th><th>Thời điểm đánh giá</th></tr></thead>
                       <tbody>
-                        {history.data.items.filter((item) => item.review).map((item) => (
+                        {history.data.items.map((item) => (
                           <tr key={item.id}>
                             <td className="record-title">
                               <Link className="cell-title" href={"/admin/activities/" + item.activityId}>{item.title}</Link>

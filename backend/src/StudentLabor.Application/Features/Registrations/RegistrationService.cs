@@ -88,6 +88,7 @@ public interface IRegistrationRepository
     Task AddRegistrationAsync(LaborRegistration registration, CancellationToken ct);
     Task<Page<HistoryItem>> HistoryAsync(Guid studentId, RegistrationStatus? status, int page,
         DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct);
+    Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, int page, CancellationToken ct);
     Task<ReviewSummary> ReviewSummaryAsync(Guid studentId, CancellationToken ct);
     Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page, DateTimeOffset? checkedInAfter,
         CancellationToken ct);
@@ -391,14 +392,16 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
     }
 
     public async Task<AdminStudentHistory> AdminHistoryAsync(Guid studentId, RegistrationStatus? status, int page,
-        CancellationToken ct)
+        CancellationToken ct, bool reviewedOnly = false)
     {
         if (status.HasValue && !Enum.IsDefined(status.Value))
             throw AppException.Invalid(new() { ["status"] = ["Trạng thái không hợp lệ."] });
         if (!await repository.StudentExistsAsync(studentId, ct))
             throw AppException.Missing("STUDENT_NOT_FOUND", "Không tìm thấy sinh viên.");
 
-        var history = await repository.HistoryAsync(studentId, status, page, null, null, ct);
+        var history = reviewedOnly
+            ? await repository.ReviewedHistoryAsync(studentId, page, ct)
+            : await repository.HistoryAsync(studentId, status, page, null, null, ct);
         var summary = await repository.ReviewSummaryAsync(studentId, ct);
         var items = history.Items.Select(item => item with
         {

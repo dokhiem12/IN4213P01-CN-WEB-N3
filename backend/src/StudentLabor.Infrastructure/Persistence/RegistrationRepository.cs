@@ -63,6 +63,16 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         return Page<HistoryItem>.From(rows, page);
     }
 
+    public async Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, int page, CancellationToken ct)
+    {
+        // Lọc trước, chia trang sau.
+        var rows = await History(studentId)
+            .Where(x => db.ParticipationReviews.Any(r => r.RegistrationId == x.Id))
+            .OrderByDescending(x => x.StartAt).ThenBy(x => x.Id)
+            .Skip(Page<HistoryItem>.Offset(page)).Take(Page<HistoryItem>.Size + 1).ToListAsync(ct);
+        return Page<HistoryItem>.From(rows, page);
+    }
+
     public async Task<ReviewSummary> ReviewSummaryAsync(Guid studentId, CancellationToken ct)
     {
         var summary = await (from review in db.ParticipationReviews

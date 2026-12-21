@@ -71,7 +71,8 @@ public sealed class StudentsAdminController(IdentityService service, Registratio
     [HttpGet("{id:guid}")] public Task<StudentDto> Get(Guid id, CancellationToken ct) => service.FindAsync(id, ct);
     [HttpGet("{id:guid}/registrations")]
     public Task<AdminStudentHistory> Registrations(Guid id, RegistrationStatus? status,
-        int page = 1, CancellationToken ct = default) => registrations.AdminHistoryAsync(id, status, page, ct);
+        int page = 1, bool reviewedOnly = false, CancellationToken ct = default) =>
+        registrations.AdminHistoryAsync(id, status, page, ct, reviewedOnly);
     [HttpPost] public Task<StudentDto> Create(StudentInput input, CancellationToken ct) => service.CreateAsync(input, ct);
     [HttpPut("{id:guid}")] public Task<StudentDto> Update(Guid id, StudentUpdate input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
     [HttpGet("{id:guid}/completion")]
