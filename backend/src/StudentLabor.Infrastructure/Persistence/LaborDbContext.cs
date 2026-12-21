@@ -19,6 +19,7 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
     public DbSet<LaborReduction> Reductions => Set<LaborReduction>();
     public DbSet<CompletionCertificate> Certificates => Set<CompletionCertificate>();
     public DbSet<LaborReductionDecision> ReductionDecisions => Set<LaborReductionDecision>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -268,6 +269,16 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         decisions.HasIndex(x => new { x.StudentId, x.DecidedAt });
         decisions.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         decisions.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.DecidedBy).OnDelete(DeleteBehavior.Restrict);
+
+        var notifications = model.Entity<Notification>();
+        notifications.ToTable("notifications");
+        notifications.Property(x => x.Type).HasConversion<string>().HasMaxLength(40);
+        notifications.Property(x => x.Title).HasMaxLength(200);
+        notifications.Property(x => x.Message).HasMaxLength(1000);
+        notifications.Property(x => x.ReferenceType).HasMaxLength(40);
+        notifications.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAt })
+            .HasDatabaseName("ix_notifications_user_read_created");
+        notifications.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
 
         ConfigureAi(model);
     }

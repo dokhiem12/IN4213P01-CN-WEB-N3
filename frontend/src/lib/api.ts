@@ -175,6 +175,32 @@ export type AdminDashboard = {
   awaitingResultsCount?: number;
   awaitingCertificateCount?: number;
 };
+export type NotificationType =
+  | "AssignedToActivity"
+  | "ActivityCancelled"
+  | "ResultConfirmed"
+  | "FeedbackOrReviewReceived"
+  | "CertificateEligible"
+  | "PasswordResetRequested"
+  | "NewFeedbackReceived"
+  | "ActivityAwaitingResults"
+  | "StudentCertificateEligible";
+export type NotificationItem = {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  referenceType: string | null;
+  referenceId: string | null;
+  isRead: boolean;
+  createdAt: string;
+};
+export type NotificationPage = Page<NotificationItem> & {
+  unreadCount: number;
+};
+export type UnreadCount = {
+  unreadCount: number;
+};
 export type Pending = {
   id: string;
   state: string;
@@ -201,6 +227,7 @@ export const labels: Record<string, string> = {
   Draft: "Bản nháp",
   Open: "Đang mở",
   Closed: "Đã đóng",
+  AwaitingResults: "Đợt chờ xử lý kết quả",
   Completed: "Hoàn thành",
   Registered: "Đã đăng ký",
   Absent: "Vắng mặt",

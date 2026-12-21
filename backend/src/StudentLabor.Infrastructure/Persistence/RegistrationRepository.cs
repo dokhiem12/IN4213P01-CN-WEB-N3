@@ -238,6 +238,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
             ActivityCancellationReason = registration.CancelledByActivity ? activity.CancellationReason : null,
             RemovalReason = registration.RemovalReason,
             WorkArea = registration.WorkArea,
+            IsAreaLeader = registration.IsAreaLeader,
             Status = registration.Status,
             Review = review == null ? null : new ParticipationReviewDto(review.Rating, review.Comment, review.ReviewedAt),
             Attendance = (AttendanceStatus?)attendance.Status,
