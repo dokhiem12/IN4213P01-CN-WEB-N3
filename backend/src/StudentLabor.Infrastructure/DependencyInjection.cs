@@ -1,3 +1,5 @@
+
+using StudentLabor.Application.Features.Reports;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,6 +78,8 @@ public static class DependencyInjection
         });
         services.AddScoped<ICompletionRepository, CompletionRepository>();
         services.AddScoped<CompletionService>();
+        services.AddScoped<ILaborReportRepository, LaborReportRepository>();
+        services.AddScoped<LaborReportService>();
         services.AddScoped<RegistrationService>();
         services.AddScoped<ParticipationService>();
         services.AddScoped<AiActions>();

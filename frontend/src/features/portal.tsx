@@ -49,6 +49,7 @@ import { FeedbackPanel, ParticipationReview, ReviewDialog } from "@/features/fee
 import { Home } from "@/features/home";
 import { Recommendations } from "@/features/recommendations";
 import { AiUsagePanel } from "@/features/ai-usage";
+import { LaborReportPanel } from "@/features/labor-report";
 import { ParticipationActions, type ParticipationAction } from "@/features/participation-actions";
 import { RosterAssignment } from "@/features/roster-assignment";
 import { ActivityCancellation } from "@/features/activity-cancellation";
@@ -83,6 +84,7 @@ const navIcons: Record<string, LucideIcon> = {
   students: GraduationCap,
   activities: Briefcase,
   "ai-usage": UsageIcon,
+  "labor-report": ClipboardList,
   certificates: FileText,
   registrations: ClipboardList,
   recommendations: Sparkles,
@@ -113,6 +115,7 @@ export function Portal() {
         ["certificates", "Giấy xác nhận"],
         ["feedback", "Góp ý & phản hồi"],
         ["ai-usage", "Thống kê AI"],
+        ["labor-report", "Báo cáo & thống kê"],
       ]
       : [
         ["dashboard", "Tổng quan"],
@@ -199,6 +202,7 @@ function Workspace({ path, session }: { path: string; session: Session }) {
   const section = parts[1];
   const id = parts[2];
   if (section === "ai-usage" && admin) return <AiUsagePanel key={session.account.id} session={session} />;
+  if (section === "labor-report" && admin) return <LaborReportPanel key={session.account.id} session={session} />;
   if (section === "certificates" && admin)
     return id ? <CertificatePrintView session={session} id={id} /> : <CertificatesPanel session={session} />;
   if (section === "recommendations" && !admin) return <Recommendations key={session.account.id} session={session} />;
