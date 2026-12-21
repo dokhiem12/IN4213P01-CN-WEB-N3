@@ -1,5 +1,6 @@
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.Identity;
+using StudentLabor.Application.Features.Notifications;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Domain;
 
@@ -49,7 +50,8 @@ public interface ICompletionRepository
 /// collects it from the next day and submits it to the faculty outside this system.
 /// </summary>
 public sealed class CompletionService(ICompletionRepository repository, ILaborResultsReader results,
-    IdentityService identity, ITransaction transaction, TimeProvider clock, LaborProgressPolicy policy)
+    IdentityService identity, ITransaction transaction, TimeProvider clock, LaborProgressPolicy policy,
+    NotificationService? notifications = null)
 {
     public async Task<LaborProgress> ForUserAsync(Guid userId, CancellationToken ct) =>
         await ProgressAsync((await identity.RequireStudentAsync(userId, ct)).Id, ct);
@@ -109,7 +111,26 @@ public sealed class CompletionService(ICompletionRepository repository, ILaborRe
                 StudentId = studentId, Action = ReductionAction.Set, RequiredSessions = reduction.RequiredSessions,
                 EvidenceReference = evidence, DecidedBy = adminId, DecidedAt = now
             }, token);
-            return await ProgressAsync(studentId, token, reduction);
+            var progress = await ProgressAsync(studentId, token, reduction);
+            if (notifications is not null && progress.Status == CompletionStatus.AwaitingCertificate)
+            {
+                await notifications.NotifyStudentsAsync(
+                    [studentId],
+                    NotificationType.CertificateEligible,
+                    "Đủ điều kiện cấp giấy xác nhận",
+                    "Bạn đã đủ số buổi lao động theo mức quy định và đang chờ cấp giấy xác nhận.",
+                    "completion",
+                    studentId,
+                    token);
+                await notifications.NotifyAdminsAsync(
+                    NotificationType.StudentCertificateEligible,
+                    "Sinh viên đủ điều kiện cấp giấy",
+                    "Có sinh viên đủ số buổi sau khi cập nhật mức giảm lao động và đang chờ cấp giấy xác nhận.",
+                    "student",
+                    studentId,
+                    token);
+            }
+            return progress;
         }, ct);
     }
 
@@ -158,6 +179,17 @@ public sealed class CompletionService(ICompletionRepository repository, ILaborRe
                 PickupFrom = LaborCalendar.NextLocalDay(now)
             };
             await repository.AddCertificateAsync(certificate, token);
+            if (notifications is not null)
+            {
+                await notifications.NotifyStudentsAsync(
+                    [studentId],
+                    NotificationType.CertificateEligible,
+                    "Đã cấp giấy xác nhận hoàn thành",
+                    $"Giấy xác nhận số {certificate.Number} đã được cấp. Bạn có thể nhận từ ngày làm việc tiếp theo.",
+                    "certificate",
+                    certificate.Id,
+                    token);
+            }
             return CertificateDto.From(certificate);
         }, ct);
     }

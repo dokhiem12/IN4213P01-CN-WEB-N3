@@ -1,6 +1,7 @@
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Identity;
+using StudentLabor.Application.Features.Notifications;
 using StudentLabor.Domain;
 
 namespace StudentLabor.Application.Features.Registrations;
@@ -44,11 +45,12 @@ public sealed record HistoryItem
     public string? ActivityCancellationReason { get; init; }
     public string? RemovalReason { get; init; }
     public string? WorkArea { get; init; }
+    public bool IsLate { get; init; }
+    public bool IsAreaLeader { get; init; }
     public RegistrationStatus Status { get; init; }
     public AttendanceStatus? Attendance { get; init; }
     public DateTimeOffset? CheckedInAt { get; init; }
     public DateTimeOffset? CheckedOutAt { get; init; }
-    public bool IsLate { get; init; }
     public decimal? RecognizedHours { get; init; }
     public decimal? RecognizedSessions { get; init; }
     public string? RecognitionReason { get; init; }
@@ -159,7 +161,8 @@ public static class RegistrationRules
 
 public sealed class RegistrationService(ActivityService activities, IActivityRepository activityRepository,
     IRegistrationRepository repository, ILaborResultsReader results, IdentityService identity,
-    ITransaction transaction, TimeProvider clock, CompletionService completion)
+    ITransaction transaction, TimeProvider clock, CompletionService completion,
+    NotificationService? notifications = null)
 {
     public async Task<Page<ActivityDto>> AvailableActivitiesAsync(Guid userId, ActivityFilter filter, CancellationToken ct)
     {
@@ -219,6 +222,7 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
             var count = await activityRepository.CountRegistrationsAsync(activityId, token);
             var visitedCodes = new HashSet<string>();
             var outcomes = new List<AssignmentOutcome>(normalized.Length);
+            var assignedStudentIds = new List<Guid>();
             foreach (var code in normalized)
             {
                 if (code.Length is < 1 or > 40)
@@ -233,8 +237,20 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
                 {
                     var registration = await AddAsync(activityId, studentId, now, adminId, token);
                     count++;
+                    assignedStudentIds.Add(studentId);
                     outcomes.Add(new(code, registration.Id, null, null));
                 }
+            }
+            if (notifications is not null && assignedStudentIds.Count > 0)
+            {
+                await notifications.NotifyStudentsAsync(
+                    assignedStudentIds,
+                    NotificationType.AssignedToActivity,
+                    "Bạn được gán vào đợt lao động",
+                    $"Cán bộ đã gán bạn tham gia đợt \"{activity.Title}\".",
+                    "activity",
+                    activity.Id,
+                    token);
             }
             return outcomes;
         }, ct);
@@ -365,9 +381,11 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
         {
             Items = history.Items.Select(item =>
             {
-                if (item.Status != RegistrationStatus.Registered) return item;
+                var isLate = item.CheckedInAt > item.StartAt + LaborActivity.CheckInGracePeriod;
+                if (item.Status != RegistrationStatus.Registered)
+                    return isLate == item.IsLate ? item : item with { IsLate = isLate };
                 var deadline = RegistrationRules.CancellationDeadline(item.StartAt);
-                return item with { CancellationDeadline = deadline, CanCancel = now <= deadline };
+                return item with { CancellationDeadline = deadline, CanCancel = now <= deadline, IsLate = isLate };
             }).ToArray()
         };
     }
