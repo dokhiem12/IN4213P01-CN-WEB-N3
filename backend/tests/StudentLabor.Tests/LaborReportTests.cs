@@ -1,6 +1,12 @@
 using System.Net;
 using System.Net.Http.Headers;
+using StudentLabor.Application;
+using StudentLabor.Application.Features.Activities;
+using StudentLabor.Application.Features.Completion;
+using StudentLabor.Application.Features.Identity;
+using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Application.Features.Reports;
+using StudentLabor.Domain;
 using Xunit;
 
 namespace StudentLabor.Tests;
@@ -43,47 +49,180 @@ public sealed class LaborReportPostgresTests(
     [Fact]
     public async Task CountsStudentProgressUsingSessionLedger()
     {
-        var report = await fixture.Database
+        var database = fixture.Database;
+
+        // Use a unique faculty for this test.
+        var faculty = "REPORT-" + Guid.NewGuid().ToString("N");
+
+        var partial = await CreateStudentAsync(faculty);
+        var completed = await CreateStudentAsync(faculty);
+        var notParticipated = await CreateStudentAsync(faculty);
+
+        // Create a new activity using the test fixture.
+        var activity = await database.CreateActivity();
+
+        var partialAccount =
+            await fixture.LoginAsync(partial.Username);
+
+        var completedAccount =
+            await fixture.LoginAsync(completed.Username);
+
+        var partialRegistration = await database
+            .Use<RegistrationService, RegistrationDto>(
+                service => service.RegisterAsync(
+                    partialAccount.Account.Id,
+                    activity.Id,
+                    default)
+            );
+
+        var completedRegistration = await database
+            .Use<RegistrationService, RegistrationDto>(
+                service => service.RegisterAsync(
+                    completedAccount.Account.Id,
+                    activity.Id,
+                    default)
+            );
+
+        await database.Use<ActivityService, ActivityDto>(
+            service => service.TransitionAsync(
+                activity.Id,
+                ActivityStatus.Closed,
+                default)
+        );
+
+        database.Clock.Now = activity.EndAt;
+
+        foreach (var registration in new[]
+        {
+            partialRegistration,
+            completedRegistration
+        })
+        {
+            await database.Use<ParticipationService, AttendanceDto>(
+                service => service.RecordVisitAsync(
+                    database.AdminId,
+                    activity.Id,
+                    registration.Id,
+                    new(
+                        AttendanceVisitKind.CheckIn,
+                        activity.StartAt),
+                    default)
+            );
+        }
+
+        // Record a partial result.
+        await database.Use<ParticipationService, ResultDto>(
+            service => service.ConfirmAsync(
+                database.AdminId,
+                activity.Id,
+                partialRegistration.Id,
+                default,
+                new LaborResultInput(
+                    0.5m,
+                    "Partial recognition TEST"))
+        );
+
+        // Complete the other registration.
+        await database.Use<ParticipationService, BulkConfirmDto>(
+            service => service.ConfirmPresentAsync(
+                database.AdminId,
+                activity.Id,
+                default)
+        );
+
+        var required = int.Parse(
+            database.Configuration["Demo:RequiredSessions"]!
+        );
+
+        var activitySessions = activity.CreditSessions!.Value;
+
+        // Reduce the required sessions for the completed student.
+        await database.Use<CompletionService, LaborProgress>(
+            service => service.SetReductionAsync(
+                database.AdminId,
+                completed.Student.Id,
+                new ReductionInput(
+                    activitySessions,
+                    "Reduction evidence TEST"),
+                default)
+        );
+
+        // Derive the report year from the activity created by this test.
+        var localStart = activity.StartAt
+            .ToOffset(VietnamTime.Offset);
+
+        var report = await database
             .Use<LaborReportService, LaborReport>(
                 service => service.GetAsync(
-                    null, null, null, 2029, 1, default)
+                    faculty,
+                    null,
+                    null,
+                    localStart.Year,
+                    1,
+                    default)
             );
 
         Assert.Equal(3, report.Summary.TotalStudents);
         Assert.Equal(1, report.Summary.CompletedStudents);
         Assert.Equal(2, report.Summary.IncompleteStudents);
+        Assert.Equal(0, report.Summary.NoPolicyStudents);
 
         Assert.Equal(12, report.Monthly.Count);
+
         Assert.Equal(
-            3,
+            2,
             report.Monthly.Sum(x => x.ParticipatedCount)
         );
 
+        Assert.Equal(
+            2,
+            Assert.Single(
+                report.Monthly,
+                x => x.Month == localStart.Month
+            ).ParticipatedCount
+        );
+
+        Assert.Equal(2, report.Outcomes.Completed);
         Assert.Equal(2, report.Students.Items.Count);
 
         Assert.DoesNotContain(
             report.Students.Items,
-            x => x.StudentCode == "DEMO003"
+            x => x.StudentId == completed.Student.Id
         );
 
-        var student = Assert.Single(
+        var partialRow = Assert.Single(
             report.Students.Items,
-            x => x.StudentCode == "DEMO001"
+            x => x.StudentId == partial.Student.Id
         );
 
-        Assert.Equal(3m, student.TotalSessions);
-        Assert.Equal(18, student.RequiredSessions);
-        Assert.Equal(15m, student.MissingSessions);
+        Assert.Equal(0.5m, partialRow.TotalSessions);
+        Assert.Equal(required, partialRow.RequiredSessions);
+        Assert.Equal(required - 0.5m, partialRow.MissingSessions);
+
+        var zeroRow = Assert.Single(
+            report.Students.Items,
+            x => x.StudentId == notParticipated.Student.Id
+        );
+
+        Assert.Equal(0m, zeroRow.TotalSessions);
+        Assert.Equal((decimal)required, zeroRow.MissingSessions);
     }
 
     [Fact]
     public async Task UnknownFacultyReturnsEmptyReport()
     {
+        var unknownFaculty =
+            "UNKNOWN-" + Guid.NewGuid().ToString("N");
+
         var report = await fixture.Database
             .Use<LaborReportService, LaborReport>(
                 service => service.GetAsync(
-                    "NON-EXISTENT", null, null,
-                    2029, 1, default)
+                    unknownFaculty,
+                    null,
+                    null,
+                    null,
+                    1,
+                    default)
             );
 
         Assert.Equal(0, report.Summary.TotalStudents);
@@ -94,8 +233,12 @@ public sealed class LaborReportPostgresTests(
     [Fact]
     public async Task StudentCannotAccessAdminReport()
     {
+        var student = await CreateStudentAsync(
+            "AUTH-" + Guid.NewGuid().ToString("N")
+        );
+
         var token = (
-            await fixture.LoginAsync("sinhvien1")
+            await fixture.LoginAsync(student.Username)
         ).AccessToken;
 
         using var request = new HttpRequestMessage(
@@ -113,5 +256,29 @@ public sealed class LaborReportPostgresTests(
             HttpStatusCode.Forbidden,
             response.StatusCode
         );
+    }
+
+    private async Task<(StudentDto Student, string Username)>
+        CreateStudentAsync(string faculty)
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        var username = "report." + suffix;
+
+        var student = await fixture.Database
+            .Use<IdentityService, StudentDto>(
+                service => service.CreateAsync(
+                    new StudentInput(
+                        "R" + suffix,
+                        "Sinh vien REPORT TEST",
+                        "REPORT-CLASS",
+                        faculty,
+                        username,
+                        fixture.Database.Configuration["Demo:Password"],
+                        Cohort: "REPORT-COHORT"
+                    ),
+                    default)
+            );
+
+        return (student, username);
     }
 }

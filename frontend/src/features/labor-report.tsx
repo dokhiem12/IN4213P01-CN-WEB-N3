@@ -282,7 +282,7 @@ const [exportError, setExportError] = useState("");
           })}
 
           <div>
-            <label htmlFor="report-year">Năm thống kê</label>
+            <label htmlFor="report-year">Năm thống kê lượt tham gia</label>
 
             <select
               id="report-year"
@@ -326,8 +326,9 @@ const [exportError, setExportError] = useState("");
 
         <p>
           <small>
-            Tổng số buổi được tính tích lũy. Năm thống kê
-            áp dụng cho lượt tham gia và kết quả đăng ký.
+            Tổng số buổi tính tích lũy, không theo năm đang chọn.
+            Năm thống kê chỉ áp dụng cho biểu đồ lượt tham gia
+            và tỷ lệ kết quả đăng ký.
           </small>
         </p>
       </div>

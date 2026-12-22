@@ -131,64 +131,47 @@ export async function exportExcel(
   report: Report,
   filter: ExportFilters
 ) {
-  const ExcelJS = await import("exceljs");
-  const workbook = new ExcelJS.Workbook();
+  const { default: writeExcelFile } =
+    await import("write-excel-file/browser");
 
-  workbook.creator = "Student Labor Management";
-  workbook.created = new Date();
+  const sheets = getSections(report, filter).map(
+    (section) => ({
+      sheet: section.name,
 
-  for (const section of getSections(report, filter)) {
-    const sheet = workbook.addWorksheet(section.name);
+      data: [
+        section.headers.map((label) => ({
+          value: label,
+          fontWeight: "bold" as const,
+          textColor: "#FFFFFF",
+          backgroundColor: "#077659",
+        })),
 
-    sheet.addRow(section.headers);
-    sheet.addRows(section.rows);
+        ...section.rows,
+      ],
 
-    sheet.getRow(1).font = {
-      bold: true,
-      color: { argb: "FFFFFFFF" },
-    };
+      columns: section.headers.map((header, index) => {
+        const width = section.rows.reduce(
+          (max, row) =>
+            Math.max(
+              max,
+              String(row[index] ?? "").length
+            ),
+          header.length
+        );
 
-    sheet.getRow(1).fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: { argb: "FF077659" },
-    };
+        return {
+          width: Math.min(45, Math.max(16, width + 4)),
+        };
+      }),
 
-    sheet.getRow(1).height = 25;
+      stickyRowsCount: 1,
+    })
+  );
 
-    sheet.columns.forEach((column, index) => {
-      const width = section.rows.reduce(
-        (max, row) =>
-          Math.max(max, String(row[index] ?? "").length),
-        section.headers[index].length
-      );
-
-      column.width = Math.min(45, Math.max(16, width + 4));
-    });
-
-    sheet.views = [{ state: "frozen", ySplit: 1 }];
-  }
-
-  const buffer = await workbook.xlsx.writeBuffer();
-  const bytes = new Uint8Array(buffer);
-
-  const blob = new Blob([bytes.buffer], {
-    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  });
-
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-
-  link.href = url;
-  link.download = `bao-cao-lao-dong-${report.year}.xlsx`;
-
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await writeExcelFile(sheets).toFile(
+    `bao-cao-lao-dong-${report.year}.xlsx`
+  );
 }
-
 export function exportPdf(
   report: Report,
   filter: ExportFilters,
