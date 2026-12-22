@@ -104,6 +104,10 @@ export type History = {
   fullName?: string;
   className?: string;
 };
+export type AdminStudentHistory = Page<History> & {
+  reviewCount: number;
+  averageRating: number | null;
+};
 export const completionStatuses = {
   NoPolicy: "Chưa cấu hình số buổi phải đạt",
   InProgress: "Chưa đủ buổi",

@@ -49,6 +49,7 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     public List<LaborActivity> ExtraActivities { get; } = [];
     public List<Attendance> Attendances { get; } = [];
     public List<LaborResult> Results { get; } = [];
+    public List<ParticipationReview> Reviews { get; } = [];
     public List<PendingAction> Actions { get; } = [];
     public List<Conversation> Conversations { get; } = [];
     public List<ChatTurn> Turns { get; } = [];
@@ -106,7 +107,34 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     public Task<bool> HasCancellationNoticeAsync(Guid activityId, Guid studentId, CancellationToken ct) => throw Unused();
     public Task<bool> ScheduleConflictAsync(Guid studentId, DateTimeOffset start, DateTimeOffset end, DateTimeOffset now, CancellationToken ct) => Task.FromResult(Conflict);
     public Task AddRegistrationAsync(LaborRegistration item, CancellationToken ct) { Registrations.Add(item); return Task.CompletedTask; }
-    public Task<Page<HistoryItem>> HistoryAsync(Guid studentId, RegistrationStatus? status, int page, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct) => throw Unused();
+    public Task<bool> StudentExistsAsync(Guid studentId, CancellationToken ct) => Task.FromResult(studentId == Student.Id);
+    public Task<Page<HistoryItem>> HistoryAsync(Guid studentId, RegistrationStatus? status, int page,
+        DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct) =>
+        Task.FromResult(PageOf(History(studentId).Where(x => (status == null || x.Status == status) &&
+            (from == null || x.EndAt > from) && (to == null || x.StartAt < to)), page));
+    public Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, int page, CancellationToken ct) =>
+        Task.FromResult(PageOf(History(studentId).Where(x => x.Review != null), page));
+    public Task<ReviewSummary> ReviewSummaryAsync(Guid studentId, CancellationToken ct)
+    {
+        var ratings = History(studentId).Where(x => x.Review != null).Select(x => (decimal)x.Review!.Rating).ToArray();
+        return Task.FromResult(new ReviewSummary(ratings.Length, ratings.Length == 0 ? null : ratings.Average()));
+    }
+    private static Page<HistoryItem> PageOf(IEnumerable<HistoryItem> rows, int page) =>
+        Page<HistoryItem>.From(rows.OrderByDescending(x => x.StartAt).ThenBy(x => x.Id)
+            .Skip(Page<HistoryItem>.Offset(page)).Take(Page<HistoryItem>.Size + 1).ToList(), page);
+    private IEnumerable<HistoryItem> History(Guid studentId) =>
+        from registration in Registrations
+        where registration.StudentId == studentId
+        let activity = ExtraActivities.Prepend(Activity).Single(x => x.Id == registration.ActivityId)
+        let attendance = Attendances.SingleOrDefault(x => x.RegistrationId == registration.Id)
+        let review = Reviews.SingleOrDefault(x => x.RegistrationId == registration.Id)
+        select new HistoryItem
+        {
+            Id = registration.Id, ActivityId = activity.Id, Title = activity.Title, Location = activity.Location,
+            StartAt = activity.StartAt, EndAt = activity.EndAt, Status = registration.Status,
+            CheckedInAt = attendance?.CheckedInAt,
+            Review = review == null ? null : new ParticipationReviewDto(review.Rating, review.Comment, review.ReviewedAt)
+        };
     public Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page, DateTimeOffset? checkedInAfter, CancellationToken ct) => throw Unused();
     public Task<LaborRegistration?> FindRegistrationAsync(Guid activityId, Guid id, CancellationToken ct) =>
         Task.FromResult(Registrations.SingleOrDefault(x => x.ActivityId == activityId && x.Id == id));

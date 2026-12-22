@@ -124,7 +124,10 @@ public sealed class LaborActivity
 
     public bool HasEndedAt(DateTimeOffset now) => now >= EffectiveEndAt;
 
-    public bool IsLateCheckIn(DateTimeOffset? checkedInAt) => checkedInAt > StartAt + CheckInGracePeriod;
+    public bool IsLateCheckIn(DateTimeOffset? checkedInAt) => IsLateCheckIn(StartAt, checkedInAt);
+
+    public static bool IsLateCheckIn(DateTimeOffset startAt, DateTimeOffset? checkedInAt) =>
+        checkedInAt > startAt + CheckInGracePeriod;
 
     /// <summary>Students may cancel themselves while at least 24 hours remain before the start.</summary>
     public DateTimeOffset SelfCancellationDeadline => SelfCancellationDeadlineFor(StartAt);

@@ -53,8 +53,9 @@ import { AiUsagePanel } from "@/features/ai-usage";
 import { ParticipationActions, type ParticipationAction } from "@/features/participation-actions";
 import { RosterAssignment } from "@/features/roster-assignment";
 import { ActivityCancellation } from "@/features/activity-cancellation";
-import { CertificatePrintView, CertificatesPanel, StudentCompletionCard, StudentCompletionPanel } from "@/features/completion";
+import { CertificatePrintView, CertificatesPanel, StudentCompletionCard } from "@/features/completion";
 import { NotificationBell } from "@/features/notifications";
+import { StudentDetail } from "@/features/student-detail";
 import { WeatherAction, WeatherUndo, WorkAreaPanel } from "@/features/field-operations";
 import { streamChat } from "@/lib/chat-stream";
 import { useData } from "@/lib/use-data";
@@ -213,12 +214,13 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     return <Registrations session={session} activityId={id} />;
   if (admin && section === "students" && id === "password-resets") return <PasswordResets session={session} />;
   if (admin && section === "students" && id === "signups") return <Students session={session} />;
-  if (section === "students")
-    return id ? (
-      <Editor session={session} kind="students" id={id} />
-    ) : (
-      <Students session={session} />
-    );
+  if (section === "students") {
+    if (!id) return <Students session={session} />;
+    if (id === "new" || parts[3] === "edit")
+      return <Editor session={session} kind="students" id={id} />;
+    if (admin) return <StudentDetail session={session} studentId={id} />;
+    return <p>Chọn một mục trong thanh điều hướng.</p>;
+  }
   if (section === "activities" && (id === "new" || parts[3] === "edit"))
     return <Editor session={session} kind="activities" id={id} />;
   if (section === "activities")
@@ -1167,7 +1169,7 @@ function Students({ session }: { session: Session }) {
                       <span className="avatar sm" aria-hidden="true">
                         {x.fullName.slice(0, 1).toUpperCase()}
                       </span>
-                      <Link className="cell-title" href={"/admin/students/" + x.id + "/edit"}>{studentName(x.fullName)}</Link>
+                      <Link className="cell-title" href={"/admin/students/" + x.id}>{studentName(x.fullName)}</Link>
                     </span>
                   </td>
                   <td role="cell" data-label="Lớp / khoa">
@@ -1843,7 +1845,6 @@ function Editor({
           </div>
         </form>
       )}
-      {kind === "students" && !creating && <StudentCompletionPanel session={session} studentId={id} />}
     </>
   );
 }

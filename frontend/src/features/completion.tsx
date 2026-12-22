@@ -83,14 +83,10 @@ export function StudentCompletionCard({ session }: { session: Session }) {
   );
 }
 
-/** Admin view on a student's record: reduced requirement (with evidence reference) and certificate issuing. */
-export function StudentCompletionPanel({ session, studentId }: { session: Session; studentId: string }) {
-  const { data, error, reload } = useData<LaborProgress>(`admin/students/${studentId}/completion`, session);
-  const history = useData<ReductionDecision[]>(`admin/students/${studentId}/labor-reduction/history`, session);
+function useCompletionActions(session: Session, reload: () => void, reloadHistory?: () => void) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [message, setMessage] = useState("");
-  const locked = Boolean(data?.certificate);
 
   async function run<T>(method: string, path: string, body: unknown, done: (result: T) => string, field?: string) {
     setBusy(true);
@@ -100,13 +96,24 @@ export function StudentCompletionPanel({ session, studentId }: { session: Sessio
       const result = await api<T>(path, session, method, body);
       setMessage(done(result));
       reload();
-      history.reload();
+      reloadHistory?.();
     } catch (failed) {
       setFailure(errorText(failed, field));
     } finally {
       setBusy(false);
     }
   }
+
+  return { busy, failure, message, run };
+}
+
+/** Admin controls for a student's reduced labor requirement and decision history. */
+export function StudentLaborReductionPanel({
+  session, studentId, progress, reload,
+}: { session: Session; studentId: string; progress: LaborProgress; reload: () => void }) {
+  const history = useData<ReductionDecision[]>(`admin/students/${studentId}/labor-reduction/history`, session);
+  const { busy, failure, message, run } = useCompletionActions(session, reload, history.reload);
+  const locked = Boolean(progress.certificate);
 
   function saveReduction(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -119,52 +126,16 @@ export function StudentCompletionPanel({ session, studentId }: { session: Sessio
   }
 
   return (
-    <section className="card form-card" aria-labelledby="student-completion-heading">
+    <section className="card form-card" aria-labelledby="student-reduction-heading">
       <div className="form-section">
         <div className="form-section-head">
-          <h2 id="student-completion-heading">Hoàn thành lao động</h2>
-          <p>Tổng buổi đọc từ sổ ghi nhận buổi. Giấy xác nhận được cấp khi đạt số buổi phải đạt.</p>
+          <h2 id="student-reduction-heading">Giảm lao động</h2>
+          <p>Thay đổi số buổi phải đạt và xem lại các quyết định đã lưu.</p>
         </div>
-        {error && <p className="error" role="alert">{error}</p>}
-        {data && (
-          <>
-            <p>
-              <strong><Requirement progress={data} /></strong> · {completionStatuses[data.status]}
-            </p>
-            {data.certificate && (
-              <p className="cell-sub">
-                Giấy số {data.certificate.number}, cấp {time(data.certificate.issuedAt)}, nhận từ {time(data.certificate.pickupFrom)}
-                {data.certificate.collectedAt ? `, đã nhận ${time(data.certificate.collectedAt)}` : ""}.{" "}
-                <Link href={"/admin/certificates/" + data.certificate.id}>Xem và in giấy</Link>
-              </p>
-            )}
-            {data.certificate && !data.certificate.collectedAt && (
-              <Button variant="outline" disabled={busy} onClick={() => {
-                const certificate = data.certificate!;
-                const reason = askRevokeReason(certificate);
-                if (reason !== null)
-                  void run("POST", `admin/certificates/${certificate.id}/revoke`, { reason },
-                    () => `Đã thu hồi giấy số ${certificate.number}. Có thể cấp lại giấy mới.`, "reason");
-              }}>
-                Thu hồi giấy
-              </Button>
-            )}
-            {data.status === "AwaitingCertificate" && (
-              <Button disabled={busy} onClick={() => {
-                if (window.confirm("Lập giấy xác nhận hoàn thành cho sinh viên này?"))
-                  void run<{ number: string }>("POST", `admin/students/${studentId}/certificate`, undefined,
-                    (result) => `Đã cấp giấy số ${result.number}.`);
-              }}>
-                Cấp giấy xác nhận
-              </Button>
-            )}
-          </>
-        )}
       </div>
-      {data && data.standardRequiredSessions != null && (
+      {progress.standardRequiredSessions != null ? (
         <form className="form-section" onSubmit={saveReduction}>
           <div className="form-section-head">
-            <h3>Giảm lao động</h3>
             <p>
               Áp dụng khi sinh viên đã nộp giấy tờ minh chứng (ví dụ khó khăn đi lại, hen suyễn, dễ ngất). Chỉ ghi số hiệu
               hoặc mô tả giấy tờ, không ghi chẩn đoán.
@@ -174,20 +145,20 @@ export function StudentCompletionPanel({ session, studentId }: { session: Sessio
             <div className="field">
               <label htmlFor="reduction-sessions">Số buổi phải đạt sau giảm</label>
               <input id="reduction-sessions" name="requiredSessions" type="number" min={1}
-                max={data.standardRequiredSessions - 1} step="1" required disabled={locked}
-                defaultValue={data.reduction?.requiredSessions ?? ""} />
+                max={progress.standardRequiredSessions - 1} step="1" required disabled={locked}
+                defaultValue={progress.reduction?.requiredSessions ?? ""} />
             </div>
             <div className="field">
               <label htmlFor="reduction-evidence">Căn cứ minh chứng</label>
               <input id="reduction-evidence" name="evidenceReference" maxLength={300} required disabled={locked}
                 placeholder="Nhập số giấy xác nhận và ngày nộp"
-                defaultValue={data.reduction?.evidenceReference ?? ""} />
+                defaultValue={progress.reduction?.evidenceReference ?? ""} />
             </div>
           </div>
           {locked && <small>Sinh viên đã được cấp giấy xác nhận nên mức giảm được giữ nguyên.</small>}
           {!locked && (
             <div className="form-footer">
-              {data.reduction && (
+              {progress.reduction && (
                 <Button type="button" variant="outline" disabled={busy} onClick={() => {
                   if (window.confirm("Bỏ mức giảm và áp dụng lại số buổi chuẩn?"))
                     void run("DELETE", `admin/students/${studentId}/labor-reduction`, undefined, () => "Đã bỏ mức giảm lao động.");
@@ -199,7 +170,9 @@ export function StudentCompletionPanel({ session, studentId }: { session: Sessio
             </div>
           )}
         </form>
-      )}
+      ) : <p className="cell-sub">Chưa cấu hình số buổi phải đạt.</p>}
+      {history.error && <p className="error" role="alert">{history.error}</p>}
+      {!history.data && !history.error && <p role="status">Đang tải dữ liệu…</p>}
       {history.data && history.data.length > 0 && (
         <div className="form-section">
           <div className="form-section-head">
@@ -217,8 +190,61 @@ export function StudentCompletionPanel({ session, studentId }: { session: Sessio
           </ul>
         </div>
       )}
+      {history.data && history.data.length === 0 && <p className="cell-sub">Chưa có dữ liệu.</p>}
       {failure && <p className="error" role="alert">{failure}</p>}
       {message && <p className="success" role="status">{message}</p>}
+    </section>
+  );
+}
+
+/** Admin controls for issuing, printing, and revoking a student's completion certificate. */
+export function StudentCertificatePanel({
+  session, studentId, progress, reload,
+}: { session: Session; studentId: string; progress: LaborProgress; reload: () => void }) {
+  const { busy, failure, message, run } = useCompletionActions(session, reload);
+  const certificate = progress.certificate;
+
+  return (
+    <section className="card form-card" aria-labelledby="student-certificate-heading">
+      <div className="form-section">
+        <div className="form-section-head">
+          <h2 id="student-certificate-heading">Giấy xác nhận</h2>
+          <p><strong><Requirement progress={progress} /></strong> · {completionStatuses[progress.status]}</p>
+        </div>
+        {certificate && (
+          <>
+            <p className="cell-sub">
+              Giấy số {certificate.number}, cấp {time(certificate.issuedAt)}, nhận từ {time(certificate.pickupFrom)}
+              {certificate.collectedAt ? `, đã nhận ${time(certificate.collectedAt)}` : ""}.{" "}
+              <Link href={"/admin/certificates/" + certificate.id}>Xem và in giấy</Link>
+            </p>
+            {!certificate.collectedAt && (
+              <Button variant="outline" disabled={busy} onClick={() => {
+                const reason = askRevokeReason(certificate);
+                if (reason !== null)
+                  void run("POST", `admin/certificates/${certificate.id}/revoke`, { reason },
+                    () => `Đã thu hồi giấy số ${certificate.number}. Có thể cấp lại giấy mới.`, "reason");
+              }}>
+                Thu hồi giấy
+              </Button>
+            )}
+          </>
+        )}
+        {progress.status === "AwaitingCertificate" && (
+          <Button disabled={busy} onClick={() => {
+            if (window.confirm("Lập giấy xác nhận hoàn thành cho sinh viên này?"))
+              void run<{ number: string }>("POST", `admin/students/${studentId}/certificate`, undefined,
+                (result) => `Đã cấp giấy số ${result.number}.`);
+          }}>
+            Cấp giấy xác nhận
+          </Button>
+        )}
+        {!certificate && progress.status !== "AwaitingCertificate" && (
+          <p className="cell-sub">Chưa có giấy xác nhận còn hiệu lực.</p>
+        )}
+        {failure && <p className="error" role="alert">{failure}</p>}
+        {message && <p className="success" role="status">{message}</p>}
+      </div>
     </section>
   );
 }
