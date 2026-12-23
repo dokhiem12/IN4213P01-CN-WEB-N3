@@ -56,6 +56,19 @@ function resolveNotificationHref(item: NotificationItem, role: "Admin" | "Studen
       return item.referenceId
         ? `/admin/students/${item.referenceId}/edit`
         : "/admin/certificates";
+    case "ClassRequestSubmitted":
+    case "ClassRequestRevisionRequested":
+    case "ClassRequestRejected":
+    case "ClassRequestApproved":
+      return item.referenceId
+        ? `${isAdmin ? "/admin" : "/student"}/class-requests/${item.referenceId}`
+        : `${isAdmin ? "/admin" : "/student"}/class-requests`;
+    case "ClassMemberCancelled":
+      if (isAdmin)
+        return item.referenceId ? `/admin/activities/${item.referenceId}/registrations` : "/admin/activities";
+      return item.referenceId ? `/student/class-requests/${item.referenceId}` : "/student/class-requests";
+    case "ClassRepresentativeChanged":
+      return "/student/class-requests";
     default:
       return isAdmin ? "/admin/dashboard" : "/student/dashboard";
   }

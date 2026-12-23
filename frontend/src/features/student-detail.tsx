@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { StudentCertificatePanel, StudentLaborReductionPanel } from "@/features/completion";
+import { RepresentativeToggle } from "@/features/class-requests";
 import { useData } from "@/lib/use-data";
 import { facultyName, studentName } from "@/lib/display-labels";
 import {
@@ -211,7 +212,11 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
             <section className="card profile-card">
               <div className="panel-head">
                 <h2>Thông tin cá nhân</h2>
-                <Link className="btn sm" href={`/admin/students/${studentId}/edit`}>Sửa</Link>
+                <div className="row">
+                  <RepresentativeToggle session={session} studentId={studentId}
+                    active={!!student.data.isClassRepresentative} className={student.data.className} onDone={student.reload} />
+                  <Link className="btn sm" href={`/admin/students/${studentId}/edit`}>Sửa</Link>
+                </div>
               </div>
               <dl className="profile-details">
                 <div><dt>Mã sinh viên</dt><dd>{student.data.studentCode}</dd></div>

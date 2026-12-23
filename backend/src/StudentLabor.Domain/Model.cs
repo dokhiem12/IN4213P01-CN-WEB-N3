@@ -79,6 +79,8 @@ public sealed class Student
     public string? Cohort { get; set; }
     public string? SchoolEmail { get; set; }
     public string? Phone { get; set; }
+    /// <summary>Class representative granted by an organizer (DEMO: at most one per class). Lost when the class changes.</summary>
+    public bool IsClassRepresentative { get; set; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
@@ -95,6 +97,13 @@ public sealed class LaborActivity
     public EnrollmentMode EnrollmentMode { get; set; }
     public string? EligibleFaculty { get; set; }
     public string? EligibleClassName { get; set; }
+    /// <summary>During the class priority window only this class may self-register; afterwards the usual eligibility applies.</summary>
+    public string? PriorityClassName { get; set; }
+    public DateTimeOffset? PriorityUntil { get; set; }
+
+    public bool ReservedForOtherClass(string className, DateTimeOffset now) =>
+        PriorityUntil > now && PriorityClassName is not null &&
+        !string.Equals(PriorityClassName, className.Trim(), StringComparison.OrdinalIgnoreCase);
     public string? CompletionCriteria { get; set; }
     public int? CreditSessions { get; set; }
     public decimal? CreditHours { get; init; }

@@ -1,3 +1,4 @@
+using StudentLabor.Application.Features.ClassRequests;
 using StudentLabor.Application.Features.Notifications;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Domain;
@@ -21,7 +22,9 @@ public sealed record ActivityDto(Guid Id, string Title, string Description, stri
     bool CanAssign = false, bool CanCancel = false, DateTimeOffset? CancelledAt = null, string? CancellationReason = null,
     ActivityPhase Phase = ActivityPhase.Draft, DateTimeOffset? SelfCancellationDeadline = null,
     WorkCategory WorkCategory = WorkCategory.CampusCleaning, WeatherCondition? Weather = null, string? WeatherNote = null,
-    DateTimeOffset? EndedEarlyAt = null);
+    DateTimeOffset? EndedEarlyAt = null, string? PriorityClassName = null, DateTimeOffset? PriorityUntil = null);
+/// <summary>Class that alone may self-register until the given time (activities created from a class request).</summary>
+public sealed record ClassPriorityWindow(string ClassName, DateTimeOffset Until);
 
 public interface IActivityRepository
 {
@@ -67,7 +70,8 @@ public interface ITransaction
 }
 
 public sealed class ActivityService(IActivityRepository repository, ITransaction transaction, TimeProvider clock,
-    LaborSchedulePolicy? schedulePolicy = null, NotificationService? notifications = null)
+    LaborSchedulePolicy? schedulePolicy = null, NotificationService? notifications = null,
+    IClassRequestActivityReader? classRequests = null)
 {
     private readonly LaborSchedulePolicy schedule = schedulePolicy ?? LaborSchedulePolicy.Default;
 
@@ -100,7 +104,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         return activity;
     }
 
-    public Task<ActivityDto> CreateAsync(Guid adminId, ActivityInput input, CancellationToken ct) =>
+    public Task<ActivityDto> CreateAsync(Guid adminId, ActivityInput input, CancellationToken ct,
+        ClassPriorityWindow? priority = null) =>
         transaction.RunAsync(async token =>
         {
             var now = clock.GetUtcNow();
@@ -116,6 +121,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
                 EnrollmentMode = data.EnrollmentMode ?? EnrollmentMode.SelfRegistration,
                 EligibleFaculty = data.EligibleFaculty,
                 EligibleClassName = data.EligibleClassName,
+                PriorityClassName = priority?.ClassName,
+                PriorityUntil = priority?.Until,
                 CompletionCriteria = data.CompletionCriteria,
                 WorkCategory = data.WorkCategory ?? WorkCategory.CampusCleaning,
                 Capacity = data.Capacity,
@@ -256,6 +263,10 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             var participantUserIds = notifications is null
                 ? []
                 : await notifications.ListActivityParticipantUserIdsAsync(activity.Id, token);
+            // The class representative hears about the cancellation even when not taking part.
+            if (notifications is not null && classRequests is not null &&
+                await classRequests.FindByActivityAsync(activity.Id, token) is { } owner)
+                participantUserIds = [.. participantUserIds, owner.RepresentativeUserId];
 
             activity.Status = ActivityStatus.Cancelled;
             activity.CancelledAt = now;
@@ -289,7 +300,9 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             RegistrationRules.AssignmentBlock(activity, now) is null,
             (activity.Status is ActivityStatus.Open or ActivityStatus.Closed) && now < activity.StartAt,
             activity.CancelledAt, activity.CancellationReason, activity.PhaseAt(now), activity.SelfCancellationDeadline,
-            activity.WorkCategory, activity.Weather, activity.WeatherNote, activity.EndedEarlyAt);
+            activity.WorkCategory, activity.Weather, activity.WeatherNote, activity.EndedEarlyAt,
+            activity.PriorityUntil > now ? activity.PriorityClassName : null,
+            activity.PriorityUntil > now ? activity.PriorityUntil : null);
     }
 
     private static ActivityInput Validate(ActivityInput input, DateTimeOffset now, LaborSchedulePolicy schedule,

@@ -15,7 +15,8 @@ public sealed record StudentUpdate(string? FullName, string? ClassName, string? 
 public sealed record StudentDto(Guid Id, string StudentCode, string FullName, string ClassName,
     string Faculty, decimal TotalRecognizedHours, decimal TotalRecognizedSessions, string? Major = null,
     string? Cohort = null, string? SchoolEmail = null, string? Phone = null, string? Username = null,
-    DateTimeOffset? CreatedAt = null, DateTimeOffset? UpdatedAt = null, int? CompletedCount = null);
+    DateTimeOffset? CreatedAt = null, DateTimeOffset? UpdatedAt = null, int? CompletedCount = null,
+    bool IsClassRepresentative = false);
 
 public interface IIdentityRepository
 {
@@ -143,6 +144,8 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
 
         var student = await RequireByIdAsync(id, ct);
         ApplyDetails(student, input.Major, input.Cohort, input.SchoolEmail, input.Phone);
+        // The representative role belongs to one class; moving to another class ends it.
+        if (student.ClassName != className) student.IsClassRepresentative = false;
         student.FullName = name;
         student.ClassName = className;
         student.Faculty = faculty;
@@ -165,7 +168,8 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
     private static StudentDto Describe(Student student, string? username, LaborTotals totals) =>
         new(student.Id, student.StudentCode, student.FullName, student.ClassName,
             student.Faculty, totals.TotalRecognizedHours, totals.TotalRecognizedSessions, student.Major, student.Cohort,
-            student.SchoolEmail, student.Phone, username, student.CreatedAt, student.UpdatedAt, totals.CompletedCount);
+            student.SchoolEmail, student.Phone, username, student.CreatedAt, student.UpdatedAt, totals.CompletedCount,
+            student.IsClassRepresentative);
 
     private static void ApplyDetails(Student student, string? major, string? cohort, string? email, string? phone)
     {

@@ -62,6 +62,8 @@ export type Activity = {
   weatherNote?: string | null;
   endedEarlyAt?: string | null;
   registrationBlockCode: string | null;
+  priorityClassName?: string | null;
+  priorityUntil?: string | null;
 };
 export type Student = {
   id: string;
@@ -74,6 +76,7 @@ export type Student = {
   schoolEmail?: string | null;
   phone?: string | null;
   totalRecognizedSessions: number;
+  isClassRepresentative?: boolean;
 };
 export type History = {
   id: string;
@@ -188,7 +191,13 @@ export type NotificationType =
   | "PasswordResetRequested"
   | "NewFeedbackReceived"
   | "ActivityAwaitingResults"
-  | "StudentCertificateEligible";
+  | "StudentCertificateEligible"
+  | "ClassRequestSubmitted"
+  | "ClassRequestRevisionRequested"
+  | "ClassRequestRejected"
+  | "ClassRequestApproved"
+  | "ClassMemberCancelled"
+  | "ClassRepresentativeChanged";
 export type NotificationItem = {
   id: string;
   type: NotificationType;
@@ -251,6 +260,7 @@ export const labels: Record<string, string> = {
   ASSIGNMENT_ONLY: "Nhận theo danh sách",
   REMOVED_BY_ORGANIZER: "Đã bị loại khỏi đợt",
   PARTICIPANT_NOT_ELIGIBLE: "Không thuộc đối tượng tham gia",
+  CLASS_PRIORITY_WINDOW: "Đang ưu tiên lớp tổ chức",
 };
 export function time(value: string) {
   return new Intl.DateTimeFormat("vi-VN", {
