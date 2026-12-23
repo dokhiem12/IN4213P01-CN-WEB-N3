@@ -34,6 +34,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { CampusFooter } from "@/components/campus-footer";
+import {
+  AdminClassRequests,
+  AdminClassRequestView,
+  ClassRequestEditor,
+  StudentClassRequests,
+  StudentClassRequestView,
+} from "@/features/class-requests";
 import { DashboardArt } from "@/components/dashboard-art";
 import { CampusBrand } from "@/components/campus-brand";
 import { ProgressRing, progressPercent } from "@/components/progress-ring";
@@ -92,6 +99,7 @@ const navIcons: Record<string, LucideIcon> = {
   profile: UserRound,
   chat: MessageSquare,
   feedback: MessagesSquare,
+  "class-requests": Users,
 };
 export function Portal() {
   const { session, setSession } = useSession();
@@ -114,6 +122,7 @@ export function Portal() {
         ["students", "Sinh viên"],
         ["activities", "Đợt lao động"],
         ["certificates", "Giấy xác nhận"],
+        ["class-requests", "Yêu cầu theo lớp"],
         ["feedback", "Góp ý & phản hồi"],
         ["ai-usage", "Thống kê AI"],
       ]
@@ -134,22 +143,10 @@ export function Portal() {
         <CampusBrand />
         <div className="nav-section">{role === "admin" ? "Quản lý" : "Không gian sinh viên"}</div>
         <nav aria-label="Điều hướng chính" className={role === "admin" ? "portal-nav-admin" : undefined}>
-          {links.map(([url, label]) => {
-            const Icon = navIcons[url] ?? LayoutDashboard;
-            const href = "/" + role + "/" + url;
-            const selected = path === href || path.startsWith(href + "/");
-            return (
-              <Link
-                className={selected ? "active" : undefined}
-                aria-current={selected ? "page" : undefined}
-                key={url}
-                href={href}
-              >
-                <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
-                {label}
-              </Link>
-            );
-          })}
+          {links.map(([url, label]) => (
+            <NavLink key={url} role={role} url={url} label={label} path={path} />
+          ))}
+          {role === "student" && <RepresentativeNavLink session={session} path={path} />}
         </nav>
         <p className="side-note"><Link href="/#hoi-dap"><BookOpen size={17}/> Hướng dẫn & hỏi đáp</Link></p>
       </aside>
@@ -197,6 +194,23 @@ export function Portal() {
     </div>
   );
 }
+function NavLink({ role, url, label, path }: { role: string; url: string; label: string; path: string }) {
+  const Icon = navIcons[url] ?? LayoutDashboard;
+  const href = "/" + role + "/" + url;
+  const selected = path === href || path.startsWith(href + "/");
+  return (
+    <Link className={selected ? "active" : undefined} aria-current={selected ? "page" : undefined} href={href}>
+      <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+      {label}
+    </Link>
+  );
+}
+/** Class registration is a representative permission on a student account, so the entry follows that grant. */
+function RepresentativeNavLink({ session, path }: { session: Session; path: string }) {
+  const { data } = useData<{ isClassRepresentative: boolean }>("class-requests/status", session);
+  if (!data?.isClassRepresentative && !path.startsWith("/student/class-requests")) return null;
+  return <NavLink role="student" url="class-requests" label="Đăng ký theo lớp" path={path} />;
+}
 function Workspace({ path, session }: { path: string; session: Session }) {
   const parts = path.split("/").filter(Boolean);
   const admin = session.account.role === "Admin";
@@ -207,6 +221,14 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     return id ? <CertificatePrintView session={session} id={id} /> : <CertificatesPanel session={session} />;
   if (section === "recommendations" && !admin) return <Recommendations key={session.account.id} session={session} />;
   if (section === "chat") return <ChatPanel session={session} />;
+  if (section === "class-requests" && admin)
+    return id ? <AdminClassRequestView session={session} id={id} /> : <AdminClassRequests session={session} />;
+  if (section === "class-requests") {
+    if (!id) return <StudentClassRequests session={session} />;
+    if (id === "new") return <ClassRequestEditor session={session} />;
+    if (parts[3] === "edit") return <ClassRequestEditor session={session} id={id} />;
+    return <StudentClassRequestView session={session} id={id} />;
+  }
   if (section === "feedback") return <FeedbackPanel key={session.account.id} session={session} />;
   if (section === "dashboard") return <Dashboard session={session} />;
   if (section === "profile") return <Profile session={session} />;
@@ -555,6 +577,11 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
               )}
               {data.eligibleFaculty && <p className="detail-registration-count">Khoa {data.eligibleFaculty}</p>}
               {data.eligibleClassName && <p className="detail-registration-count">Lớp {data.eligibleClassName}</p>}
+              {data.priorityClassName && data.priorityUntil && (
+                <p className="detail-registration-count">
+                  Ưu tiên lớp {data.priorityClassName} đến {time(data.priorityUntil)}, sau đó mở cho toàn trường
+                </p>
+              )}
               {data.registrationDeadline && (
                 <p className="detail-registration-count">Hạn đăng ký {time(data.registrationDeadline)}</p>
               )}

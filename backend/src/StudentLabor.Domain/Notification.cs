@@ -14,6 +14,14 @@ public enum NotificationType
     NewFeedbackReceived,
     ActivityAwaitingResults,
     StudentCertificateEligible,
+
+    // Class registration requests
+    ClassRequestSubmitted,
+    ClassRequestRevisionRequested,
+    ClassRequestRejected,
+    ClassRequestApproved,
+    ClassMemberCancelled,
+    ClassRepresentativeChanged,
 }
 
 public sealed class Notification

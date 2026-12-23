@@ -30,6 +30,16 @@ Với DB đã có dữ liệu, nạp `. ./scripts/local-env.ps1` rồi chạy `d
 - Cán bộ xem lịch sử của một sinh viên qua `GET /api/admin/students/{id}/registrations?page=1&status=Completed` (bỏ `status` để xem mọi trạng thái). Kết quả phân trang gồm `items`, `pageNumber`, `hasMore` cùng số lượt đánh giá và điểm trung bình tổng thể.
 - API sinh viên dùng `GET` và `POST /api/students/me/feedback` để xem và gửi góp ý với trường `message`. Cán bộ dùng `GET /api/admin/feedback` và `POST /api/admin/feedback/{id}/reply` với trường `reply`. Hai danh sách nhận `page` và tùy chọn `replied=true|false`.
 
+### Đăng ký theo lớp do lớp phó lập
+
+Với DB đã có dữ liệu, nạp `. ./scripts/local-env.ps1` rồi chạy `dotnet run --project backend/src/StudentLabor.WebAPI -- --migrate` và khởi động lại API. Migration `AddClassRegistrationRequests` thêm cột quyền lớp phó cho sinh viên và các bảng yêu cầu, thành viên, lịch sử xử lý. Migration `AddClassSupplementScope` thêm cách bổ sung suất trống và khoảng ưu tiên lớp. Hai migration chỉ thêm bảng và cột mới, không cần seed lại.
+
+- Cán bộ mở **Sinh viên → chi tiết sinh viên** và chọn **Cấp quyền lớp phó**. Mỗi lớp chỉ có một lớp phó; đổi lớp thì quyền tự mất.
+- Lớp phó đăng nhập, mở **Đăng ký theo lớp**, chọn bạn cùng lớp đã đồng ý, đề xuất ngày và buổi rồi **Lưu và gửi cán bộ**. Gửi yêu cầu chưa giữ suất.
+- Cán bộ mở **Yêu cầu theo lớp**, xem yêu cầu **Chờ duyệt** rồi **Duyệt và tạo đợt**, **Yêu cầu chỉnh sửa** hoặc **Từ chối** (hai thao tác sau cần lý do). Khi duyệt, hệ thống tạo và mở đợt rồi gán danh sách bằng cùng quy tắc với gán danh sách thông thường. Cán bộ chọn cách bổ sung suất trống: tắt, cùng lớp, cùng khoa, toàn trường, hoặc ưu tiên cùng lớp rồi mở toàn trường.
+- Mốc DEMO nằm trong `ClassRequests` của `appsettings.json`: `SubmitLeadHours` (mặc định 72 giờ trước buổi mong muốn), `ApproveLeadHours` (đợt bắt đầu sau lúc duyệt ít nhất 48 giờ) và `PriorityHours` (ưu tiên lớp 12 giờ kể từ lúc duyệt), giá trị 0–720. Đổi qua biến môi trường `ClassRequests__SubmitLeadHours`, `ClassRequests__ApproveLeadHours` và `ClassRequests__PriorityHours`.
+- API sinh viên: `GET /api/class-requests/status`, `GET /api/class-requests/classmates?search=&page=`, `GET|POST /api/class-requests`, `GET|PUT /api/class-requests/{id}`, `POST /api/class-requests/{id}/submit`. API cán bộ: `GET /api/admin/class-requests?status=&page=`, `GET /api/admin/class-requests/{id}`, `POST .../{id}/approve` với `activity` (thân giống tạo đợt) và `supplement` (`None`, `SameClass`, `SameFaculty`, `WholeSchool`, `ClassPriorityThenSchool`), `POST .../{id}/request-revision` và `POST .../{id}/reject` với `reason`, `PUT /api/admin/students/{id}/class-representative` với `isClassRepresentative`.
+
 ## Khởi động local trên Windows
 
 Yêu cầu SDK .NET 10, Node.js 22 trở lên, npm và Docker Desktop. Môi trường đã kiểm tra dùng SDK 10.0.404 được cài riêng trong `.local/dotnet`, Node 24.19.0, npm 11.17.0. Script ưu tiên SDK local khi có. Các máy khác cài SDK .NET 10 trước khi chạy.
