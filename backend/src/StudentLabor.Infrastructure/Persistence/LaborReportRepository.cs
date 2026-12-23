@@ -9,17 +9,17 @@ public sealed class LaborReportRepository(
     LaborDbContext db
 ) : ILaborReportRepository
 {
-    private sealed record ProgressRow(
-        Guid Id,
-        string StudentCode,
-        string FullName,
-        string Faculty,
-        string ClassName,
-        string? Cohort,
-        decimal TotalSessions,
-        int? RequiredSessions
-    );
-
+    private sealed class ProgressRow
+    {
+        public Guid Id { get; init; }
+        public string StudentCode { get; init; } = "";
+        public string FullName { get; init; } = "";
+        public string Faculty { get; init; } = "";
+        public string ClassName { get; init; } = "";
+        public string? Cohort { get; init; }
+        public decimal TotalSessions { get; init; }
+        public int? RequiredSessions { get; init; }
+    }
     public async Task<LaborReport> ReadAsync(
         LaborReportFilter filter,
         int? defaultRequiredSessions,
@@ -46,40 +46,65 @@ public sealed class LaborReportRepository(
                 x => x.Cohort == filter.Cohort
             );
 
-        // Tong so buoi lay tu so ghi nhan buoi.
-        var rows = await (
-            from student in students
-            join reduction in db.Reductions.AsNoTracking()
-                on student.Id equals reduction.StudentId
-                into reductions
-            from reduction in reductions.DefaultIfEmpty()
-            select new ProgressRow(
-                student.Id,
-                student.StudentCode,
-                student.FullName,
-                student.Faculty,
-                student.ClassName,
-                student.Cohort,
-                db.SessionCredits
-                    .Where(x => x.StudentId == student.Id)
-                    .Sum(x => (decimal?)x.Sessions) ?? 0m,
-                defaultRequiredSessions == null
-                    ? null
-                    : reduction == null
-                        ? defaultRequiredSessions
-                        : (int?)reduction.RequiredSessions
-            )
-        ).ToListAsync(ct);
+        // Tinh tong so buoi truc tiep tren database.
+var credits =
+    from credit in db.SessionCredits.AsNoTracking()
+    join student in students
+        on credit.StudentId equals student.Id
+    group credit by credit.StudentId into g
+    select new
+    {
+        StudentId = g.Key,
+        TotalSessions = g.Sum(x => x.Sessions)
+    };
 
-        var summary = Summarize(rows);
+// Giu truy van o dang IQueryable, chua tai du lieu len RAM.
+var rows =
+    from student in students
+    join reduction in db.Reductions.AsNoTracking()
+        on student.Id equals reduction.StudentId
+        into reductions
+    from reduction in reductions.DefaultIfEmpty()
+    join credit in credits
+        on student.Id equals credit.StudentId
+        into studentCredits
+    from credit in studentCredits.DefaultIfEmpty()
+    select new ProgressRow
+    {
+        Id = student.Id,
+        StudentCode = student.StudentCode,
+        FullName = student.FullName,
+        Faculty = student.Faculty,
+        ClassName = student.ClassName,
+        Cohort = student.Cohort,
+        TotalSessions = (decimal?)credit.TotalSessions ?? 0m,
+        RequiredSessions = defaultRequiredSessions == null
+            ? null
+            : reduction == null
+                ? defaultRequiredSessions
+                : (int?)reduction.RequiredSessions
+    };
 
-        // Thong ke theo khoa, lop va khoa hoc.
-        var byFaculty = Group(rows, x => x.Faculty);
-        var byClass = Group(rows, x => x.ClassName);
-        var byCohort = Group(rows, x => x.Cohort);
+// Thong ke tung don vi truc tiep tren database.
+var byFaculty = await GroupAsync(
+    rows.GroupBy(x => x.Faculty), ct);
 
-        // Danh sach sinh vien con thieu buoi.
-        var orderedShortfalls = rows
+var byClass = await GroupAsync(
+    rows.GroupBy(x => x.ClassName), ct);
+
+var byCohort = await GroupAsync(
+    rows.GroupBy(x => x.Cohort), ct);
+
+// Tong hop tu ket qua da thong ke theo khoa.
+var summary = new LaborReportSummary(
+    byFaculty.Sum(x => x.Summary.TotalStudents),
+    byFaculty.Sum(x => x.Summary.CompletedStudents),
+    byFaculty.Sum(x => x.Summary.IncompleteStudents),
+    byFaculty.Sum(x => x.Summary.NoPolicyStudents)
+);
+
+// Loc va sap xep sinh vien thieu buoi tren database.
+IQueryable<ProgressRow> selectedRows = rows
     .Where(x =>
         x.RequiredSessions.HasValue &&
         x.TotalSessions < x.RequiredSessions.Value)
@@ -88,13 +113,17 @@ public sealed class LaborReportRepository(
     .ThenBy(x => x.StudentCode)
     .ThenBy(x => x.Id);
 
-IEnumerable<ProgressRow> selectedRows = filter.ExportAll
-    ? orderedShortfalls
-    : orderedShortfalls
+// Chi phan trang khi xem bao cao.
+// Xuat Excel/PDF se lay day du du lieu theo bo loc.
+if (!filter.ExportAll)
+{
+    selectedRows = selectedRows
         .Skip(Page<StudentShortfall>.Offset(filter.Page))
         .Take(Page<StudentShortfall>.Size + 1);
+}
 
-var shortfalls = selectedRows
+// Chi tai du lieu sau khi da loc, sap xep va phan trang.
+var shortfalls = await selectedRows
     .Select(x => new StudentShortfall(
         x.Id,
         x.StudentCode,
@@ -106,13 +135,11 @@ var shortfalls = selectedRows
         x.RequiredSessions!.Value,
         x.RequiredSessions.Value - x.TotalSessions
     ))
-    .ToList();
+    .ToListAsync(ct);
 
 var studentPage = filter.ExportAll
     ? new Page<StudentShortfall>(shortfalls, 1, false)
     : Page<StudentShortfall>.From(shortfalls, filter.Page);
-
-        // Dang ky thuoc cac dot trong nam duoc chon.
         var registrations =
             from registration in db.Registrations.AsNoTracking()
             join student in students
@@ -224,37 +251,38 @@ var studentPage = filter.ExportAll
         );
     }
 
-    private static LaborReportSummary Summarize(
-        IEnumerable<ProgressRow> source
-    )
-    {
-        var rows = source.ToArray();
-
-        return new LaborReportSummary(
-            rows.Length,
-            rows.Count(x =>
-                x.RequiredSessions is int required &&
-                x.TotalSessions >= required),
-            rows.Count(x =>
-                x.RequiredSessions is int required &&
-                x.TotalSessions < required),
-            rows.Count(x =>
+    private static async Task<IReadOnlyList<LaborReportGroup>> GroupAsync(
+    IQueryable<IGrouping<string?, ProgressRow>> groups,
+    CancellationToken ct)
+{
+    var results = await groups
+        .Select(g => new
+        {
+            Name = g.Key,
+            Total = g.Count(),
+            Completed = g.Count(x =>
+                x.RequiredSessions.HasValue &&
+                x.TotalSessions >= x.RequiredSessions.Value),
+            Incomplete = g.Count(x =>
+                x.RequiredSessions.HasValue &&
+                x.TotalSessions < x.RequiredSessions.Value),
+            NoPolicy = g.Count(x =>
                 !x.RequiredSessions.HasValue)
-        );
-    }
+        })
+        .OrderBy(x => x.Name != null)
+        .ThenBy(x => x.Name)
+        .ToListAsync(ct);
 
-    private static IReadOnlyList<LaborReportGroup> Group(
-        IEnumerable<ProgressRow> rows,
-        Func<ProgressRow, string?> keySelector
-    )
-    {
-        return rows
-            .GroupBy(keySelector)
-            .OrderBy(g => g.Key)
-            .Select(g => new LaborReportGroup(
-                g.Key,
-                Summarize(g)
-            ))
-            .ToArray();
-    }
+    return results
+        .Select(x => new LaborReportGroup(
+            x.Name,
+            new LaborReportSummary(
+                x.Total,
+                x.Completed,
+                x.Incomplete,
+                x.NoPolicy
+            )
+        ))
+        .ToArray();
+}
 }

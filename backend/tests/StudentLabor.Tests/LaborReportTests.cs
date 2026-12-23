@@ -258,8 +258,161 @@ public sealed class LaborReportPostgresTests(
         );
     }
 
+        [Fact]
+    public async Task PaginationAndExportRespectFiltersAndSorting()
+    {
+        var database = fixture.Database;
+        var faculty = "PAGE-" + Guid.NewGuid().ToString("N");
+        const string className = "REPORT-CLASS";
+        const string cohort = "REPORT-COHORT";
+
+        // Create 23 students matching all filters.
+        var students = new List<StudentDto>();
+
+        for (var i = 0; i < 23; i++)
+        {
+            var created = await CreateStudentAsync(
+                faculty, className, cohort);
+
+            students.Add(created.Student);
+        }
+
+        // Create students outside each filter.
+        await CreateStudentAsync(
+            faculty + "-OTHER", className, cohort);
+
+        await CreateStudentAsync(
+            faculty, "OTHER-CLASS", cohort);
+
+        await CreateStudentAsync(
+            faculty, className, "OTHER-COHORT");
+
+        // Reduce one student's required sessions.
+        // That student must appear last when sorting.
+        var reduced = students
+            .OrderBy(x => x.StudentCode, StringComparer.Ordinal)
+            .First();
+
+        await database.Use<CompletionService, LaborProgress>(
+            service => service.SetReductionAsync(
+                database.AdminId,
+                reduced.Id,
+                new ReductionInput(
+                    1,
+                    "Pagination sorting TEST"),
+                default)
+        );
+
+        var expectedIds = students
+            .OrderBy(x => x.Id == reduced.Id ? 1 : 0)
+            .ThenBy(x => x.StudentCode, StringComparer.Ordinal)
+            .Select(x => x.Id)
+            .ToArray();
+
+        Task<LaborReport> GetReport(
+            int page, bool exportAll = false)
+        {
+            return database.Use<LaborReportService, LaborReport>(
+                service => service.GetAsync(
+                    faculty,
+                    className,
+                    cohort,
+                    null,
+                    page,
+                    default,
+                    exportAll)
+            );
+        }
+
+        // Page 1: 20 students.
+        var firstPage = await GetReport(1);
+
+        Assert.Equal(23, firstPage.Summary.TotalStudents);
+        Assert.Equal(23, firstPage.Summary.IncompleteStudents);
+        Assert.Equal(20, firstPage.Students.Items.Count);
+        Assert.Equal(1, firstPage.Students.PageNumber);
+        Assert.True(firstPage.Students.HasMore);
+
+        Assert.Equal(
+            expectedIds.Take(20).ToArray(),
+            firstPage.Students.Items
+                .Select(x => x.StudentId).ToArray()
+        );
+
+        // Page 2: remaining 3 students.
+        var secondPage = await GetReport(2);
+
+        Assert.Equal(23, secondPage.Summary.TotalStudents);
+        Assert.Equal(3, secondPage.Students.Items.Count);
+        Assert.Equal(2, secondPage.Students.PageNumber);
+        Assert.False(secondPage.Students.HasMore);
+
+        Assert.Equal(
+            expectedIds.Skip(20).ToArray(),
+            secondPage.Students.Items
+                .Select(x => x.StudentId).ToArray()
+        );
+
+        // Page 3: empty.
+        var thirdPage = await GetReport(3);
+
+        Assert.Empty(thirdPage.Students.Items);
+        Assert.False(thirdPage.Students.HasMore);
+
+        // Export ignores pagination but respects filters.
+        var exported = await GetReport(2, exportAll: true);
+
+        Assert.Equal(23, exported.Summary.TotalStudents);
+        Assert.Equal(23, exported.Students.Items.Count);
+        Assert.False(exported.Students.HasMore);
+
+        Assert.Equal(
+            expectedIds,
+            exported.Students.Items
+                .Select(x => x.StudentId).ToArray()
+        );
+
+        Assert.All(exported.Students.Items, row =>
+        {
+            Assert.Equal(faculty, row.Faculty);
+            Assert.Equal(className, row.ClassName);
+            Assert.Equal(cohort, row.Cohort);
+        });
+
+        Assert.Equal(
+            reduced.Id,
+            exported.Students.Items.Last().StudentId
+        );
+
+        Assert.Equal(
+            1m,
+            exported.Students.Items.Last().MissingSessions
+        );
+
+        Assert.Equal(
+            23,
+            Assert.Single(exported.ByFaculty)
+                .Summary.TotalStudents
+        );
+
+        Assert.Equal(
+            23,
+            Assert.Single(exported.ByClass)
+                .Summary.TotalStudents
+        );
+
+        Assert.Equal(
+            23,
+            Assert.Single(exported.ByCohort)
+                .Summary.TotalStudents
+        );
+    }
+
     private async Task<(StudentDto Student, string Username)>
-        CreateStudentAsync(string faculty)
+        CreateStudentAsync(
+            string faculty,
+            string className = "REPORT-CLASS",
+            string cohort = "REPORT-COHORT")
     {
         var suffix = Guid.NewGuid().ToString("N");
         var username = "report." + suffix;
@@ -270,11 +423,11 @@ public sealed class LaborReportPostgresTests(
                     new StudentInput(
                         "R" + suffix,
                         "Sinh vien REPORT TEST",
-                        "REPORT-CLASS",
+                        className,
                         faculty,
                         username,
                         fixture.Database.Configuration["Demo:Password"],
-                        Cohort: "REPORT-COHORT"
+                        Cohort: cohort
                     ),
                     default)
             );
