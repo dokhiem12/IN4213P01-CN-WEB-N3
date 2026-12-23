@@ -1311,8 +1311,15 @@ form.form-card {
   padding-left: 38px;
 }
 
-.input-icon.has-action input {
+.input-icon.has-action input,
+.input-action input {
   padding-right: 40px;
+}
+
+.input-action {
+  position: relative;
+  display: flex;
+  align-items: center;
 }
 
 .pwd-toggle {
