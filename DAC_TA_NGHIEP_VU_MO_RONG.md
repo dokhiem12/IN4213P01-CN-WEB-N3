@@ -49,6 +49,10 @@ Quy định về số buổi và chính sách miễn, giảm được công khai
 | Đến muộn | Check-in sau giờ bắt đầu quá 15 phút | Suy ra từ việc tập trung 7:00 và ghi danh sách lúc 7:15 |
 | Hạn sinh viên tự hủy | Ít nhất 24 giờ trước giờ bắt đầu | Nhóm tự đặt |
 | Mức công nhận khi trời mưa | Đủ mức buổi của đợt, cả mưa nhỏ lẫn mưa lớn | Quy trình nêu được ghi nhận buổi; nhóm áp dụng đủ mức |
+| Hạn lớp phó gửi yêu cầu theo lớp | Ít nhất 72 giờ trước giờ bắt đầu của buổi mong muốn | Nhóm tự đặt; cấu hình được (`ClassRequests:SubmitLeadHours`) |
+| Hạn cán bộ duyệt yêu cầu theo lớp | Đợt được tạo phải bắt đầu sau thời điểm duyệt ít nhất 48 giờ | Nhóm tự đặt; cấu hình được (`ClassRequests:ApproveLeadHours`) |
+| Ưu tiên lớp khi mở suất trống | 12 giờ kể từ lúc cán bộ duyệt, sau đó mở toàn trường | Nhóm tự đặt; cấu hình được (`ClassRequests:PriorityHours`) |
+| Số lớp phó lao động mỗi lớp | Một người | Nhóm tự đặt |
 
 ## 2. Vai trò và tài khoản
 
@@ -61,7 +65,7 @@ Công tác lao động sinh viên do **Phòng Thiết bị và Xây dựng cơ b
 | **Khách** | Tìm hiểu cách tham gia | Xem trang chủ, hướng dẫn, hỏi đáp, đăng nhập và khôi phục mật khẩu |
 | **Sinh viên** | Đăng ký, tham gia lao động, nhận giấy và nộp về khoa | Tài khoản `Student`; chỉ xem và thao tác trên dữ liệu của mình |
 | **Cán bộ phụ trách** | Tổ chức đợt, điểm danh, công nhận, xét giảm, cấp giấy | Tài khoản `Admin`; mọi cán bộ có quyền như nhau |
-| **Lớp phó hoạt động** | Kiểm tra đủ các nhóm khi lớp đi chung; ở lại làm tiếp nếu khu vực còn bẩn | Không có tài khoản riêng; cán bộ có thể đánh dấu là người phụ trách khu vực (mục 5.2) |
+| **Lớp phó hoạt động** | Gom danh sách các bạn đi chung, kiểm tra đủ các nhóm khi lớp đi chung; ở lại làm tiếp nếu khu vực còn bẩn | Vẫn là tài khoản `Student`. Cán bộ cấp thêm **quyền lớp phó** để lập yêu cầu theo lớp (mục 4.2); mỗi lớp một người (DEMO). Đổi lớp hoặc bị thu hồi thì mất quyền. Cán bộ cũng có thể đánh dấu là người phụ trách khu vực (mục 5.2) |
 | **Khoa** | Nhận giấy xác nhận do sinh viên nộp | Ngoài hệ thống |
 
 ### 2.2. Tài khoản do trường cấp và hồ sơ sinh viên
@@ -164,14 +168,55 @@ Quy tắc được kiểm tra khi tạo đợt hoặc đổi lịch. Khung giờ
 
 Khi không đăng ký được, hệ thống báo đúng lý do. Hai sinh viên cùng đăng ký suất cuối thì chỉ một người được nhận. Đăng ký trên web và đăng ký qua trợ lý AI dùng chung các điều kiện này.
 
-### 4.2. Cán bộ gán danh sách (đi theo lớp)
+### 4.2. Đi theo lớp
 
-1. Lớp gom danh sách các bạn đi chung và gửi cho cán bộ. Lớp có thể chia thành nhiều nhóm.
-2. Trước giờ bắt đầu, khi đợt đang mở và cho phép gán, cán bộ nhập tối đa 200 mã sinh viên mỗi lần.
-3. Hệ thống kiểm tra từng người về khoa, lớp, đăng ký trùng, trùng lịch và số suất còn lại.
-4. Người hợp lệ được ghi nhận ngay. Người không hợp lệ được liệt kê kèm lý do.
+Lớp có hai cách gửi danh sách cho cán bộ: lớp phó lập **yêu cầu theo lớp** trên hệ thống, hoặc gửi ngoài hệ thống để cán bộ tự gán. Cả hai cách đều ghi danh qua cùng một bước gán danh sách.
+
+**Cán bộ gán danh sách**
+
+1. Trước giờ bắt đầu, khi đợt đang mở và cho phép gán, cán bộ nhập tối đa 200 mã sinh viên mỗi lần.
+2. Hệ thống kiểm tra từng người về khoa, lớp, đăng ký trùng, trùng lịch và số suất còn lại.
+3. Người hợp lệ được ghi nhận ngay. Người không hợp lệ được liệt kê kèm lý do.
 
 Suất gán và suất tự đăng ký tính chung vào sức chứa. Hạn đăng ký chỉ áp dụng cho sinh viên tự đăng ký; cán bộ vẫn gán được đến giờ bắt đầu.
+
+**Yêu cầu theo lớp**
+
+1. Lớp phó chọn những bạn cùng lớp đã đồng ý (có thể chọn chính mình), đề xuất ngày, buổi sáng (từ 7:00) hoặc chiều (từ 13:00), công việc đã trao đổi hoặc để linh hoạt, khoảng thời gian lớp có thể tham gia và ghi chú. Lớp phó chỉ thấy mã, họ tên và lớp của bạn cùng lớp.
+2. Yêu cầu được lưu nháp và sửa tùy ý. Bản nháp không hiện với cán bộ.
+3. Lớp phó gửi yêu cầu khi còn ít nhất 72 giờ trước buổi mong muốn (DEMO, mục 1.4). **Gửi yêu cầu chưa giữ suất** và chưa tạo đăng ký nào. Cán bộ và lớp phó nhận thông báo.
+4. Cán bộ xét yêu cầu đang chờ duyệt và chọn một trong ba cách:
+   - **Duyệt và tạo đợt**: cán bộ chốt địa điểm, giờ, công việc, sức chứa và mức công nhận. Đợt phải bắt đầu sau thời điểm duyệt ít nhất 48 giờ (DEMO) và sức chứa không nhỏ hơn số thành viên. Cán bộ chọn cách bổ sung suất trống (xem bên dưới). Hệ thống tạo đợt, mở đợt rồi gán danh sách theo đúng các bước ở trên; người không hợp lệ được ghi kèm lý do và những người còn lại vẫn được ghi nhận. Mỗi yêu cầu tạo đúng một đợt, kể cả khi hai cán bộ duyệt cùng lúc.
+   - **Yêu cầu chỉnh sửa** kèm lý do, khi lịch vượt khoảng lớp đồng ý, công việc thay đổi đáng kể hoặc sức chứa thấp hơn danh sách. Lớp phó sửa rồi gửi lại.
+   - **Từ chối** kèm lý do. Yêu cầu đã từ chối không sửa được; lớp phó có thể dùng lại danh sách cho yêu cầu mới.
+5. Sau khi được ghi danh, từng sinh viên tự hủy theo quy tắc ở mục 4.4. Lớp phó không hủy hộ người khác; khi một thành viên tự hủy, lớp phó và cán bộ được thông báo.
+
+| Trạng thái yêu cầu | Ý nghĩa |
+|---|---|
+| **Bản nháp** | Lớp phó đang soạn; chỉ lớp phó thấy |
+| **Chờ duyệt** | Đã gửi, chờ cán bộ xét; lớp phó không sửa được |
+| **Cần chỉnh sửa** | Cán bộ trả lại kèm lý do; lớp phó sửa và gửi lại |
+| **Từ chối** | Kết thúc, có lý do |
+| **Đã tạo đợt** | Kết thúc; yêu cầu gắn với đợt đã tạo và kết quả ghi danh từng người |
+
+Mọi lần lập, sửa, gửi, trả lại, từ chối và duyệt đều được lưu vào lịch sử của yêu cầu kèm người thực hiện, thời điểm, số thành viên và lý do. Lớp phó bị thu hồi quyền vẫn xem được các yêu cầu cũ nhưng không lập hay gửi yêu cầu mới.
+
+**Bổ sung suất trống**
+
+Khi duyệt, cán bộ chọn ai được tự đăng ký vào suất lớp không dùng và suất được trả lại khi thành viên tự hủy. Các suất này tính chung vào sức chứa của đợt.
+
+| Lựa chọn | Ai được tự đăng ký thêm |
+|---|---|
+| **Tắt bổ sung** | Không ai; đợt chỉ nhận theo danh sách do cán bộ gán |
+| **Cùng lớp** | Sinh viên thuộc lớp gửi yêu cầu |
+| **Cùng khoa** | Sinh viên thuộc khoa của lớp gửi yêu cầu |
+| **Toàn trường** | Mọi sinh viên |
+| **Ưu tiên cùng lớp rồi mở toàn trường** | Trong 12 giờ đầu kể từ lúc duyệt (DEMO) chỉ sinh viên cùng lớp; sau đó mọi sinh viên |
+
+- Người đăng ký bổ sung vẫn qua đủ điều kiện ở mục 4.1: đợt đang mở, còn hạn đăng ký, còn chỗ, không đăng ký trùng và không trùng lịch. Đăng ký trên web và qua trợ lý AI dùng chung các điều kiện này.
+- Trong thời gian ưu tiên, sinh viên lớp khác không thấy đợt trong danh sách có thể đăng ký và bị từ chối nếu đăng ký trực tiếp; trang chi tiết đợt hiện lớp được ưu tiên và thời điểm hết ưu tiên. Hạn tự đăng ký và giờ bắt đầu phải sau khi hết ưu tiên. Cán bộ vẫn gán danh sách bình thường.
+- Lớp phó thấy trạng thái của từng bạn trong lớp và chỉ thấy tổng số người ngoài lớp, không thấy họ là ai.
+- Đăng ký khi đợt đã qua hạn tự hủy vẫn có cảnh báo trước như mục 4.4.
 
 ### 4.3. Trùng lịch
 
@@ -338,9 +383,11 @@ Cán bộ xem số lượt gọi AI, số lượt lỗi và lượng token theo 
 | | Gợi ý phù hợp | Chọn thời gian rảnh và xem đợt được gợi ý |
 | | Hồ sơ | Thông tin cá nhân và tổng số buổi |
 | | Trợ lý AI | Hội thoại và thẻ xác nhận đăng ký |
+| | Đăng ký theo lớp | Chỉ hiện với lớp phó: lập, sửa, gửi yêu cầu theo lớp; xem kết quả ghi danh và lịch sử xử lý |
 | **Cán bộ** | Tổng quan | Số liệu chung, số đợt chờ xử lý kết quả, số sinh viên chờ cấp giấy |
 | | Sinh viên | Cấp tài khoản, khôi phục mật khẩu, quản lý hồ sơ, giảm lao động, cấp giấy |
 | | Đợt lao động | Tạo, sửa, mở, đóng, hoàn tất, hủy đợt và gán danh sách |
+| | Yêu cầu theo lớp | Xét yêu cầu do lớp phó gửi: duyệt và tạo đợt, trả lại để chỉnh sửa hoặc từ chối; cấp và thu hồi quyền lớp phó ở trang chi tiết sinh viên |
 | | Điểm danh & kết quả | Điểm danh, phân khu vực, nghiệm thu, xử lý mưa, công nhận, loại và khôi phục sinh viên, đánh giá từng sinh viên |
 | | Giấy xác nhận | Danh sách chờ cấp, chờ nhận, đã nhận; cấp, in, thu hồi, ghi nhận nhận giấy |
 | | Thống kê AI | Lượt gọi và token |
@@ -412,3 +459,12 @@ Vì chưa có phiếu điều chỉnh, sai sót phát hiện sau khi đợt hoà
 | N30 | Cán bộ gửi hai đánh giá đồng thời cho cùng lượt tham gia | Chỉ lưu một đánh giá, đúng sinh viên đọc được, số buổi giữ nguyên |
 | N31 | Sinh viên gửi góp ý chung và cán bộ trả lời | Người gửi đọc được phản hồi, sinh viên khác không thấy ý kiến hay câu trả lời |
 | N32 | Hai cán bộ cùng trả lời một ý kiến | Chỉ một phản hồi được lưu, nội dung không bị ghi đè |
+| **Đăng ký theo lớp** | | |
+| N33 | Sinh viên chưa có quyền lớp phó lập yêu cầu, hoặc lớp phó chọn sinh viên lớp khác | Bị từ chối |
+| N34 | Cấp quyền lớp phó cho người thứ hai của cùng lớp | Bị từ chối; lớp đó vẫn chỉ có một lớp phó |
+| N35 | Gửi yêu cầu khi còn dưới 72 giờ trước buổi mong muốn | Bị từ chối; gửi đúng hạn thì cán bộ thấy yêu cầu và chưa có suất nào bị giữ |
+| N36 | Duyệt yêu cầu có một thành viên trùng lịch | Tạo một đợt; người trùng lịch được báo kèm lý do, những người còn lại được ghi nhận |
+| N37 | Hai cán bộ cùng duyệt một yêu cầu | Chỉ một đợt được tạo |
+| N38 | Cán bộ trả lại không ghi lý do / có lý do | Bị từ chối / lớp phó thấy lý do, sửa và gửi lại được |
+| N39 | Đợt chọn ưu tiên cùng lớp: sinh viên lớp khác đăng ký trong 12 giờ đầu / sau 12 giờ | Bị từ chối, đợt không hiện trong danh sách có thể đăng ký / được nhận nếu còn chỗ; lớp phó thấy tổng số người ngoài lớp tăng |
+| N40 | Đợt chọn cùng lớp / cùng khoa / tắt bổ sung, sinh viên ngoài phạm vi tự đăng ký | Bị từ chối vì không thuộc đối tượng / không thuộc đối tượng / đợt chỉ nhận theo danh sách |

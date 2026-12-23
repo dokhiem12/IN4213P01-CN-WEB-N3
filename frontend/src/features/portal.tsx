@@ -1,7 +1,7 @@
 "use client";
 import { activityTitle, activityLocation, activityDescription, studentName, facultyName } from "@/lib/display-labels";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
@@ -34,6 +34,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { CampusFooter } from "@/components/campus-footer";
+import {
+  AdminClassRequests,
+  AdminClassRequestView,
+  ClassRequestEditor,
+  StudentClassRequests,
+  StudentClassRequestView,
+} from "@/features/class-requests";
 import { DashboardArt } from "@/components/dashboard-art";
 import { CampusBrand } from "@/components/campus-brand";
 import { ProgressRing, progressPercent } from "@/components/progress-ring";
@@ -53,7 +60,9 @@ import { AiUsagePanel } from "@/features/ai-usage";
 import { ParticipationActions, type ParticipationAction } from "@/features/participation-actions";
 import { RosterAssignment } from "@/features/roster-assignment";
 import { ActivityCancellation } from "@/features/activity-cancellation";
-import { CertificatePrintView, CertificatesPanel, StudentCompletionCard, StudentCompletionPanel } from "@/features/completion";
+import { CertificatePrintView, CertificatesPanel, StudentCompletionCard } from "@/features/completion";
+import { NotificationBell } from "@/features/notifications";
+import { StudentDetail } from "@/features/student-detail";
 import { WeatherAction, WeatherUndo, WorkAreaPanel } from "@/features/field-operations";
 import { streamChat } from "@/lib/chat-stream";
 import { useData } from "@/lib/use-data";
@@ -90,6 +99,7 @@ const navIcons: Record<string, LucideIcon> = {
   profile: UserRound,
   chat: MessageSquare,
   feedback: MessagesSquare,
+  "class-requests": Users,
 };
 export function Portal() {
   const { session, setSession } = useSession();
@@ -112,6 +122,7 @@ export function Portal() {
         ["students", "Sinh viên"],
         ["activities", "Đợt lao động"],
         ["certificates", "Giấy xác nhận"],
+        ["class-requests", "Yêu cầu theo lớp"],
         ["feedback", "Góp ý & phản hồi"],
         ["ai-usage", "Thống kê AI"],
       ]
@@ -132,22 +143,10 @@ export function Portal() {
         <CampusBrand />
         <div className="nav-section">{role === "admin" ? "Quản lý" : "Không gian sinh viên"}</div>
         <nav aria-label="Điều hướng chính" className={role === "admin" ? "portal-nav-admin" : undefined}>
-          {links.map(([url, label]) => {
-            const Icon = navIcons[url] ?? LayoutDashboard;
-            const href = "/" + role + "/" + url;
-            const selected = path === href || path.startsWith(href + "/");
-            return (
-              <Link
-                className={selected ? "active" : undefined}
-                aria-current={selected ? "page" : undefined}
-                key={url}
-                href={href}
-              >
-                <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
-                {label}
-              </Link>
-            );
-          })}
+          {links.map(([url, label]) => (
+            <NavLink key={url} role={role} url={url} label={label} path={path} />
+          ))}
+          {role === "student" && <RepresentativeNavLink session={session} path={path} />}
         </nav>
         <p className="side-note"><Link href="/#hoi-dap"><BookOpen size={17}/> Hướng dẫn & hỏi đáp</Link></p>
       </aside>
@@ -157,6 +156,7 @@ export function Portal() {
               {new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date())}
             </span>
             <div className="topbar-right">
+            <NotificationBell session={session} />
             <span className="user">
               <span className="avatar" aria-hidden="true">
                 {session.account.username.slice(0, 1).toUpperCase()}
@@ -194,6 +194,23 @@ export function Portal() {
     </div>
   );
 }
+function NavLink({ role, url, label, path }: { role: string; url: string; label: string; path: string }) {
+  const Icon = navIcons[url] ?? LayoutDashboard;
+  const href = "/" + role + "/" + url;
+  const selected = path === href || path.startsWith(href + "/");
+  return (
+    <Link className={selected ? "active" : undefined} aria-current={selected ? "page" : undefined} href={href}>
+      <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+      {label}
+    </Link>
+  );
+}
+/** Class registration is a representative permission on a student account, so the entry follows that grant. */
+function RepresentativeNavLink({ session, path }: { session: Session; path: string }) {
+  const { data } = useData<{ isClassRepresentative: boolean }>("class-requests/status", session);
+  if (!data?.isClassRepresentative && !path.startsWith("/student/class-requests")) return null;
+  return <NavLink role="student" url="class-requests" label="Đăng ký theo lớp" path={path} />;
+}
 function Workspace({ path, session }: { path: string; session: Session }) {
   const parts = path.split("/").filter(Boolean);
   const admin = session.account.role === "Admin";
@@ -204,6 +221,14 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     return id ? <CertificatePrintView session={session} id={id} /> : <CertificatesPanel session={session} />;
   if (section === "recommendations" && !admin) return <Recommendations key={session.account.id} session={session} />;
   if (section === "chat") return <ChatPanel session={session} />;
+  if (section === "class-requests" && admin)
+    return id ? <AdminClassRequestView session={session} id={id} /> : <AdminClassRequests session={session} />;
+  if (section === "class-requests") {
+    if (!id) return <StudentClassRequests session={session} />;
+    if (id === "new") return <ClassRequestEditor session={session} />;
+    if (parts[3] === "edit") return <ClassRequestEditor session={session} id={id} />;
+    return <StudentClassRequestView session={session} id={id} />;
+  }
   if (section === "feedback") return <FeedbackPanel key={session.account.id} session={session} />;
   if (section === "dashboard") return <Dashboard session={session} />;
   if (section === "profile") return <Profile session={session} />;
@@ -211,12 +236,13 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     return <Registrations session={session} activityId={id} />;
   if (admin && section === "students" && id === "password-resets") return <PasswordResets session={session} />;
   if (admin && section === "students" && id === "signups") return <Students session={session} />;
-  if (section === "students")
-    return id ? (
-      <Editor session={session} kind="students" id={id} />
-    ) : (
-      <Students session={session} />
-    );
+  if (section === "students") {
+    if (!id) return <Students session={session} />;
+    if (id === "new" || parts[3] === "edit")
+      return <Editor session={session} kind="students" id={id} />;
+    if (admin) return <StudentDetail session={session} studentId={id} />;
+    return <p>Chọn một mục trong thanh điều hướng.</p>;
+  }
   if (section === "activities" && (id === "new" || parts[3] === "edit"))
     return <Editor session={session} kind="activities" id={id} />;
   if (section === "activities")
@@ -353,18 +379,25 @@ function ActivityCard({
   );
 }
 function Activities({ session, admin }: { session: Session; admin: boolean }) {
+  const searchParams = useSearchParams();
+  const initialStatus = admin && searchParams.get("phase") === "AwaitingResults"
+    ? "AwaitingResults"
+    : (searchParams.get("status") ?? "");
   const [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
-    [status, setStatus] = useState(""),
+    [status, setStatus] = useState(initialStatus),
     [page, setPage] = useState(1);
   const base = admin ? "admin/activities" : "activities";
+  const statusQuery = status === "AwaitingResults"
+    ? "&phase=AwaitingResults"
+    : (status ? "&status=" + encodeURIComponent(status) : "");
   const { data, error } = useData<Page<Activity>>(
     base +
     "?search=" +
     encodeURIComponent(query) +
     "&page=" +
     page +
-    (status ? "&status=" + status : ""),
+    statusQuery,
     session,
   );
   return (
@@ -412,7 +445,7 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
             >
               <option value="" data-activity-status="">Mọi trạng thái</option>
               {(admin
-                ? ["Draft", "Open", "Closed", "Completed", "Cancelled"]
+                ? ["Draft", "Open", "Closed", "AwaitingResults", "Completed", "Cancelled"]
                 : ["Open", "Closed", "Completed", "Cancelled"]
               ).map((value) => (
                 <option key={value} value={value} data-activity-status={value}>{labels[value]}</option>
@@ -544,6 +577,11 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
               )}
               {data.eligibleFaculty && <p className="detail-registration-count">Khoa {data.eligibleFaculty}</p>}
               {data.eligibleClassName && <p className="detail-registration-count">Lớp {data.eligibleClassName}</p>}
+              {data.priorityClassName && data.priorityUntil && (
+                <p className="detail-registration-count">
+                  Ưu tiên lớp {data.priorityClassName} đến {time(data.priorityUntil)}, sau đó mở cho toàn trường
+                </p>
+              )}
               {data.registrationDeadline && (
                 <p className="detail-registration-count">Hạn đăng ký {time(data.registrationDeadline)}</p>
               )}
@@ -579,7 +617,7 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
                     >
                       Điểm danh & kết quả
                     </Link>
-                    {data.status !== "Cancelled" && (
+                    {data.status !== "Cancelled" && data.status !== "Completed" && (
                       <Link className="btn" href={"/admin/activities/" + id + "/edit"}>
                         Sửa thông tin
                       </Link>
@@ -719,7 +757,7 @@ function Dashboard({ session }: { session: Session }) {
             <strong>{adminData.awaitingResultsCount} đợt đã kết thúc đang chờ xử lý kết quả.</strong>{" "}
             Hoàn tất điểm danh và công nhận để chốt đợt.{" "}
           </p>
-          <Link href="/admin/activities">Xem danh sách đợt <ArrowRight size={16} /></Link>
+          <Link href="/admin/activities?phase=AwaitingResults">Xem danh sách đợt <ArrowRight size={16} /></Link>
         </div>
       )}
       {admin && !!adminData?.awaitingCertificateCount && (
@@ -1076,9 +1114,20 @@ function Profile({ session }: { session: Session }) {
   );
 }
 function Students({ session }: { session: Session }) {
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery((prev) => {
+        if (prev !== search) setPage(1);
+        return search;
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   const { data, error } = useData<Page<Student>>(
-    "admin/students?page=" + page,
+    "admin/students?page=" + page + (query.trim() ? "&search=" + encodeURIComponent(query.trim()) : ""),
     session,
   );
   return (
@@ -1095,8 +1144,34 @@ function Students({ session }: { session: Session }) {
           </>
         }
       />
+      <div className="filter-card">
+        <form
+          className="filter"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setQuery(search);
+            setPage(1);
+          }}
+        >
+          <div className="input-icon">
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Tìm sinh viên"
+              placeholder="Tìm theo mã sinh viên, họ tên hoặc lớp"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <Button>Tìm kiếm</Button>
+        </form>
+      </div>
       <Feedback error={error} loading={!data} />
-      {data && data.items.length === 0 && <EmptyState icon={Users}>Chưa có sinh viên.</EmptyState>}
+      {data && data.items.length === 0 && (
+        <EmptyState icon={Users}>
+          {query.trim() ? "Không tìm thấy sinh viên phù hợp." : "Chưa có sinh viên."}
+        </EmptyState>
+      )}
       {data && data.items.length > 0 && (
         <div className="card scroll record-list">
           <table aria-label="Danh sách sinh viên" role="table">
@@ -1121,7 +1196,7 @@ function Students({ session }: { session: Session }) {
                       <span className="avatar sm" aria-hidden="true">
                         {x.fullName.slice(0, 1).toUpperCase()}
                       </span>
-                      <Link className="cell-title" href={"/admin/students/" + x.id + "/edit"}>{studentName(x.fullName)}</Link>
+                      <Link className="cell-title" href={"/admin/students/" + x.id}>{studentName(x.fullName)}</Link>
                     </span>
                   </td>
                   <td role="cell" data-label="Lớp / khoa">
@@ -1428,7 +1503,11 @@ function Registrations({
                     {x.activityCancellationReason && <div className="cell-sub">{x.activityCancellationReason}</div>}
                     {x.removalReason && <div className="cell-sub">Bị loại: {x.removalReason}</div>}
                     {x.workArea && <div className="cell-sub">Khu vực: {x.workArea}</div>}
-                    {x.isAreaLeader && <div className="cell-sub"><strong>Phụ trách khu vực</strong></div>}
+                    {x.isAreaLeader && (
+                      <div className="cell-sub">
+                        <span className="badge status-registered">Phụ trách khu vực</span>
+                      </div>
+                    )}
                   </td>
                   <td role="cell" data-label="Điểm danh">
                     {x.attendance ? (
@@ -1441,7 +1520,11 @@ function Registrations({
                       <span className="muted-cell">Chưa điểm danh</span>
                     )}
                     {x.checkedInAt && <div className="cell-sub">Check-in {time(x.checkedInAt)}</div>}
-                    {x.isLate && <div className="cell-sub">Đến muộn (sau 15 phút điểm danh)</div>}
+                    {x.isLate && (
+                      <div className="cell-sub">
+                        <span className="badge status-closed">Đến muộn</span>
+                      </div>
+                    )}
                     {x.checkedOutAt && <div className="cell-sub">Check-out {time(x.checkedOutAt)}</div>}
                   </td>
                   <td role="cell" data-label="Kết quả công nhận">
@@ -1789,7 +1872,6 @@ function Editor({
           </div>
         </form>
       )}
-      {kind === "students" && !creating && <StudentCompletionPanel session={session} studentId={id} />}
     </>
   );
 }

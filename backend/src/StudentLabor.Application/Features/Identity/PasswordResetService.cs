@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using StudentLabor.Application.Features.Notifications;
 using StudentLabor.Domain;
 
 namespace StudentLabor.Application.Features.Identity;
@@ -20,13 +21,27 @@ public interface IPasswordResetRepository
     Task<bool> IsCurrentSessionAsync(Guid userId, int version, CancellationToken ct);
 }
 
-public sealed class PasswordResetService(IPasswordResetRepository repository, IPasswordAdapter passwords, TimeProvider clock)
+public sealed class PasswordResetService(IPasswordResetRepository repository, IPasswordAdapter passwords, TimeProvider clock,
+    NotificationService? notifications = null)
 {
     public Task<bool> IsCurrentSessionAsync(Guid userId, int version, CancellationToken ct) =>
         repository.IsCurrentSessionAsync(userId, version, ct);
 
-    public Task RequestAsync(ForgotPasswordInput input, CancellationToken ct) =>
-        repository.RequestAsync(StudentCode(input.StudentCode), clock.GetUtcNow(), ct);
+    public async Task RequestAsync(ForgotPasswordInput input, CancellationToken ct)
+    {
+        var code = StudentCode(input.StudentCode);
+        await repository.RequestAsync(code, clock.GetUtcNow(), ct);
+        if (notifications is not null && await notifications.FindStudentUserIdByCodeAsync(code, ct) is not null)
+        {
+            await notifications.NotifyAdminsAsync(
+                NotificationType.PasswordResetRequested,
+                "Yêu cầu khôi phục mật khẩu",
+                $"Sinh viên {code} vừa gửi yêu cầu cấp mã khôi phục mật khẩu.",
+                "password-reset",
+                null,
+                ct);
+        }
+    }
 
     public Task<Page<PasswordResetRow>> ListAsync(int page, CancellationToken ct) =>
         repository.ListAsync(page, clock.GetUtcNow(), ct);

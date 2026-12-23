@@ -1,3 +1,5 @@
+using StudentLabor.Application.Features.ClassRequests;
+using StudentLabor.Application.Features.Notifications;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Domain;
 
@@ -8,7 +10,7 @@ public sealed record ActivityInput(string? Title, string? Description, string? L
     EnrollmentMode? EnrollmentMode = null, string? EligibleFaculty = null, string? EligibleClassName = null,
     string? CompletionCriteria = null, WorkCategory? WorkCategory = null);
 public sealed record ActivityFilter(string? Search = null, ActivityStatus? Status = null,
-    DateOnly? From = null, DateOnly? To = null, int Page = 1);
+    DateOnly? From = null, DateOnly? To = null, int Page = 1, ActivityPhase? Phase = null);
 public sealed record LegacySessionCreditInput(int? CreditSessions);
 public sealed record CancelActivityInput(string? Reason);
 public sealed record OpenActivityCounts(int Open, int Available);
@@ -20,7 +22,9 @@ public sealed record ActivityDto(Guid Id, string Title, string Description, stri
     bool CanAssign = false, bool CanCancel = false, DateTimeOffset? CancelledAt = null, string? CancellationReason = null,
     ActivityPhase Phase = ActivityPhase.Draft, DateTimeOffset? SelfCancellationDeadline = null,
     WorkCategory WorkCategory = WorkCategory.CampusCleaning, WeatherCondition? Weather = null, string? WeatherNote = null,
-    DateTimeOffset? EndedEarlyAt = null);
+    DateTimeOffset? EndedEarlyAt = null, string? PriorityClassName = null, DateTimeOffset? PriorityUntil = null);
+/// <summary>Class that alone may self-register until the given time (activities created from a class request).</summary>
+public sealed record ClassPriorityWindow(string ClassName, DateTimeOffset Until);
 
 public interface IActivityRepository
 {
@@ -66,7 +70,8 @@ public interface ITransaction
 }
 
 public sealed class ActivityService(IActivityRepository repository, ITransaction transaction, TimeProvider clock,
-    LaborSchedulePolicy? schedulePolicy = null)
+    LaborSchedulePolicy? schedulePolicy = null, NotificationService? notifications = null,
+    IClassRequestActivityReader? classRequests = null)
 {
     private readonly LaborSchedulePolicy schedule = schedulePolicy ?? LaborSchedulePolicy.Default;
 
@@ -79,6 +84,7 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         var validation = new InputValidation();
         if (filter.Search?.Length > 200) validation.Add("search", "Tìm kiếm tối đa 200 ký tự.");
         if (filter.Status.HasValue && !Enum.IsDefined(filter.Status.Value)) validation.Add("status", "Trạng thái không hợp lệ.");
+        if (filter.Phase.HasValue && !Enum.IsDefined(filter.Phase.Value)) validation.Add("phase", "Giai đoạn không hợp lệ.");
         validation.Check();
         return repository.ListActivitiesAsync(filter with { Search = filter.Search?.Trim() }, publishedOnly,
             availableOnly, clock.GetUtcNow(), from, to, eligibleStudentId, ct);
@@ -98,7 +104,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         return activity;
     }
 
-    public Task<ActivityDto> CreateAsync(Guid adminId, ActivityInput input, CancellationToken ct) =>
+    public Task<ActivityDto> CreateAsync(Guid adminId, ActivityInput input, CancellationToken ct,
+        ClassPriorityWindow? priority = null) =>
         transaction.RunAsync(async token =>
         {
             var now = clock.GetUtcNow();
@@ -114,6 +121,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
                 EnrollmentMode = data.EnrollmentMode ?? EnrollmentMode.SelfRegistration,
                 EligibleFaculty = data.EligibleFaculty,
                 EligibleClassName = data.EligibleClassName,
+                PriorityClassName = priority?.ClassName,
+                PriorityUntil = priority?.Until,
                 CompletionCriteria = data.CompletionCriteria,
                 WorkCategory = data.WorkCategory ?? WorkCategory.CampusCleaning,
                 Capacity = data.Capacity,
@@ -218,6 +227,16 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             }
             activity.Status = target;
             activity.UpdatedAt = now;
+            if (notifications is not null && target == ActivityStatus.Closed && activity.PhaseAt(now) == ActivityPhase.AwaitingResults)
+            {
+                await notifications.NotifyAdminsAsync(
+                    NotificationType.ActivityAwaitingResults,
+                    "Đợt chờ xử lý kết quả",
+                    $"Đợt \"{activity.Title}\" đã kết thúc và đang chờ xử lý kết quả.",
+                    "activity",
+                    activity.Id,
+                    token);
+            }
             return Describe(activity, await repository.CountRegistrationsAsync(id, token), now);
         }, ct);
 
@@ -241,12 +260,31 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
                 throw new AppException("INVALID_ACTIVITY_TRANSITION", "Chỉ hủy được đợt đã công bố và chưa hoàn tất.");
             if (now >= activity.StartAt) throw RegistrationRules.Started();
 
+            var participantUserIds = notifications is null
+                ? []
+                : await notifications.ListActivityParticipantUserIdsAsync(activity.Id, token);
+            // The class representative hears about the cancellation even when not taking part.
+            if (notifications is not null && classRequests is not null &&
+                await classRequests.FindByActivityAsync(activity.Id, token) is { } owner)
+                participantUserIds = [.. participantUserIds, owner.RepresentativeUserId];
+
             activity.Status = ActivityStatus.Cancelled;
             activity.CancelledAt = now;
             activity.CancelledBy = adminId;
             activity.CancellationReason = reason;
             activity.UpdatedAt = now;
             await repository.CancelRegistrationsAsync(activity.Id, now, token);
+            if (notifications is not null && participantUserIds.Count > 0)
+            {
+                await notifications.NotifyUsersAsync(
+                    participantUserIds,
+                    NotificationType.ActivityCancelled,
+                    "Đợt lao động đã bị hủy",
+                    $"Đợt \"{activity.Title}\" đã bị hủy. Lý do: {reason}",
+                    "activity",
+                    activity.Id,
+                    token);
+            }
             return Describe(activity, 0, now);
         }, ct);
     }
@@ -262,7 +300,9 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             RegistrationRules.AssignmentBlock(activity, now) is null,
             (activity.Status is ActivityStatus.Open or ActivityStatus.Closed) && now < activity.StartAt,
             activity.CancelledAt, activity.CancellationReason, activity.PhaseAt(now), activity.SelfCancellationDeadline,
-            activity.WorkCategory, activity.Weather, activity.WeatherNote, activity.EndedEarlyAt);
+            activity.WorkCategory, activity.Weather, activity.WeatherNote, activity.EndedEarlyAt,
+            activity.PriorityUntil > now ? activity.PriorityClassName : null,
+            activity.PriorityUntil > now ? activity.PriorityUntil : null);
     }
 
     private static ActivityInput Validate(ActivityInput input, DateTimeOffset now, LaborSchedulePolicy schedule,

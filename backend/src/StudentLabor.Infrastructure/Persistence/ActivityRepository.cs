@@ -23,6 +23,26 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
         var activities = db.Activities.AsNoTracking().AsQueryable();
         if (publishedOnly) activities = activities.Where(x => x.Status != ActivityStatus.Draft);
         if (filter.Status.HasValue) activities = activities.Where(x => x.Status == filter.Status.Value);
+        if (filter.Phase.HasValue)
+        {
+            activities = filter.Phase.Value switch
+            {
+                ActivityPhase.Draft => activities.Where(x => x.Status == ActivityStatus.Draft),
+                ActivityPhase.Completed => activities.Where(x => x.Status == ActivityStatus.Completed),
+                ActivityPhase.Cancelled => activities.Where(x => x.Status == ActivityStatus.Cancelled),
+                ActivityPhase.AwaitingResults => activities.Where(x =>
+                    (x.Status == ActivityStatus.Open || x.Status == ActivityStatus.Closed) &&
+                    (x.EndedEarlyAt ?? x.EndAt) <= now),
+                ActivityPhase.InProgress => activities.Where(x =>
+                    (x.Status == ActivityStatus.Open || x.Status == ActivityStatus.Closed) &&
+                    x.StartAt <= now && (x.EndedEarlyAt ?? x.EndAt) > now),
+                ActivityPhase.Open => activities.Where(x =>
+                    x.Status == ActivityStatus.Open && x.StartAt > now),
+                ActivityPhase.RosterLocked => activities.Where(x =>
+                    x.Status == ActivityStatus.Closed && x.StartAt > now),
+                _ => activities
+            };
+        }
         if (from.HasValue) activities = activities.Where(x => x.EndAt > from.Value);
         if (to.HasValue) activities = activities.Where(x => x.StartAt < to.Value);
         if (!string.IsNullOrEmpty(filter.Search))
@@ -31,7 +51,11 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
             activities = activities.Where(x => EF.Functions.ILike(x.Title, pattern, "\\"));
         }
 
-        if (eligibleStudentId is Guid studentId) activities = ForParticipant(activities, db.Students, studentId);
+        if (eligibleStudentId is Guid studentId)
+        {
+            activities = ForParticipant(activities, db.Students, studentId);
+            if (availableOnly) activities = OutsidePriorityWindow(activities, db.Students, studentId, now);
+        }
         var rows = WithCounts(availableOnly ? OpenForRegistration(activities, now) : activities, db);
         if (availableOnly) rows = rows.Where(x => x.Count < x.Activity.Capacity);
 
@@ -88,6 +112,13 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
         activities.Where(activity => students.Any(student => student.Id == studentId &&
             (activity.EligibleFaculty == null || activity.EligibleFaculty.ToUpper() == student.Faculty.ToUpper()) &&
             (activity.EligibleClassName == null || activity.EligibleClassName.ToUpper() == student.ClassName.ToUpper())));
+
+    /// <summary>Hides activities still reserved for another class from a student's "can register" lists.</summary>
+    internal static IQueryable<LaborActivity> OutsidePriorityWindow(IQueryable<LaborActivity> activities,
+        IQueryable<Student> students, Guid studentId, DateTimeOffset now) =>
+        activities.Where(activity => activity.PriorityUntil == null || activity.PriorityUntil <= now ||
+            students.Any(student => student.Id == studentId &&
+                activity.PriorityClassName!.ToUpper() == student.ClassName.ToUpper()));
 
     public async Task ApplySessionsToLegacyResultsAsync(Guid activityId, int sessions, CancellationToken ct)
     {

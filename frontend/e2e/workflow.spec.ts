@@ -506,3 +506,70 @@ test("School issues an account, updates the student profile and verifies passwor
   await page.getByRole("button", { name: "Tải lại" }).click();
   await expect(row).toHaveCount(0);
 });
+
+test("Real API: class representative request, approval with class priority, then the whole school fills free slots", async ({ page, request }) => {
+  page.on("dialog", dialog => dialog.accept());
+  const adminToken = await login(page, "admin");
+  const setClock = async (now: string) =>
+    expect((await request.post(apiUrl + "/api/__tests/clock", { headers: bearer(adminToken), data: { now } })).ok()).toBeTruthy();
+  // Wednesday 2030-02-06 morning is 120 hours away: past the DEMO 72-hour submit and 48-hour approval lead times.
+  await setClock("2030-02-01T00:00:00Z");
+
+  await navigate(page, "Sinh viên");
+  await page.getByRole("row").filter({ hasText: "DEMO002" }).getByRole("link").first().click();
+  await page.getByRole("button", { name: "Cấp quyền lớp phó", exact: true }).click();
+  await expect(page.getByText("Lớp phó lao động", { exact: true })).toBeVisible();
+
+  const representative = await page.context().newPage();
+  representative.on("dialog", dialog => dialog.accept());
+  await login(representative, "demo.student.b");
+  await navigate(representative, "Đăng ký theo lớp");
+  await representative.getByRole("link", { name: "Lập yêu cầu mới", exact: true }).click();
+  const title = "Lớp DEMO01 đi lao động " + suffix;
+  await representative.locator("#title").fill(title);
+  await representative.locator("#preferredDate").fill("2030-02-06");
+  await representative.locator("#availabilityNote").fill("Sáng thứ Tư hoặc thứ Năm DEMO");
+  // The classmate list shows only code, name and class; pick a classmate and the representative.
+  await representative.getByRole("checkbox", { name: /DEMO001/ }).check();
+  await representative.getByRole("checkbox", { name: /DEMO002/ }).check();
+  await expect(representative.getByRole("heading", { name: "Thành viên đã đồng ý (2)" })).toBeVisible();
+  await representative.getByRole("button", { name: "Lưu và gửi cán bộ" }).click();
+  await expect(representative.getByRole("heading", { name: title, level: 2 })).toBeVisible();
+  await expect(representative.locator(".badge").filter({ hasText: "Chờ duyệt" })).toBeVisible();
+
+  await navigate(page, "Yêu cầu theo lớp");
+  await page.getByRole("link", { name: title, exact: true }).click();
+  await fill(page, { location: "Khu B DEMO", creditSessions: "1", capacity: "3" });
+  await page.getByLabel("Bổ sung suất trống và suất trả lại").selectOption("ClassPriorityThenSchool");
+  await page.getByRole("button", { name: "Duyệt và tạo đợt", exact: true }).click();
+  await expect(page.getByText("Đã tạo đợt. Ghi danh 2/2 sinh viên.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/ưu tiên lớp đến/)).toBeVisible();
+  const activityLink = page.getByRole("link", { name: "Mở danh sách đợt đã tạo" });
+  const activityId = (await activityLink.getAttribute("href"))!.split("/").at(-2)!;
+
+  // A student of another class waits for the 12-hour class priority window, then takes a free slot.
+  const outsider = { studentCode: "OUT" + suffix.toUpperCase(), fullName: "Sinh viên lớp khác DEMO", className: "E2E-OTHER DEMO",
+    faculty: "Khoa khác DEMO", username: "out." + suffix, initialPassword: "Generated-E2E-password-" + suffix };
+  expect((await request.post(apiUrl + "/api/admin/students", { headers: bearer(adminToken), data: outsider })).ok()).toBeTruthy();
+  const outsiderLogin = await request.post(apiUrl + "/api/auth/login",
+    { data: { username: outsider.username, password: outsider.initialPassword } });
+  expect(outsiderLogin.ok()).toBeTruthy();
+  const outsiderToken = (await outsiderLogin.json()).accessToken as string;
+  const early = await request.post(apiUrl + "/api/activities/" + activityId + "/registrations", { headers: bearer(outsiderToken) });
+  expect(early.ok()).toBeFalsy();
+  expect((await early.json()).code).toBe("CLASS_PRIORITY_WINDOW");
+  const reserved = await (await request.get(apiUrl + "/api/activities/" + activityId, { headers: bearer(outsiderToken) })).json();
+  expect(reserved.priorityClassName).toBe("DEMO01");
+  expect(reserved.registrationBlockCode).toBe("CLASS_PRIORITY_WINDOW");
+
+  await setClock("2030-02-01T12:00:00Z");
+  const late = await request.post(apiUrl + "/api/activities/" + activityId + "/registrations", { headers: bearer(outsiderToken) });
+  expect(late.ok()).toBeTruthy();
+
+  await navigate(representative, "Đăng ký theo lớp");
+  await representative.getByRole("link", { name: title, exact: true }).click();
+  await expect(representative.locator(".badge").filter({ hasText: "Đã tạo đợt" })).toBeVisible();
+  await expect(representative.getByText(/trong đó 1 người ngoài lớp/)).toBeVisible();
+  await expect(representative.getByRole("row").filter({ hasText: "DEMO001" })).toContainText("Đã ghi danh");
+  await expect(representative.getByText(outsider.fullName)).toHaveCount(0);
+});

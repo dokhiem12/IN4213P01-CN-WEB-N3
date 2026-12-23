@@ -3,9 +3,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.AI;
+using StudentLabor.Application.Features.ClassRequests;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Feedback;
+using StudentLabor.Application.Features.Notifications;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Application.Features.Recommendations;
 using StudentLabor.Domain;
@@ -65,6 +67,8 @@ public static class DependencyInjection
         services.AddScoped<PasswordResetService>();
         services.AddScoped<IFeedbackRepository, FeedbackRepository>();
         services.AddScoped<FeedbackService>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.AddScoped<NotificationService>();
         services.AddSingleton(sp => ReadSchedulePolicy(sp.GetRequiredService<IConfiguration>()));
         services.AddScoped<ActivityService>();
         services.AddSingleton(sp =>
@@ -76,6 +80,11 @@ public static class DependencyInjection
         });
         services.AddScoped<ICompletionRepository, CompletionRepository>();
         services.AddScoped<CompletionService>();
+        services.AddScoped<ClassRequestRepository>();
+        services.AddScoped<IClassRequestRepository>(sp => sp.GetRequiredService<ClassRequestRepository>());
+        services.AddScoped<IClassRequestActivityReader>(sp => sp.GetRequiredService<ClassRequestRepository>());
+        services.AddSingleton(sp => ReadClassRequestPolicy(sp.GetRequiredService<IConfiguration>()));
+        services.AddScoped<ClassRequestService>();
         services.AddScoped<RegistrationService>();
         services.AddScoped<ParticipationService>();
         services.AddScoped<AiActions>();
@@ -83,6 +92,18 @@ public static class DependencyInjection
         services.AddScoped<KnowledgeService>();
         services.AddScoped<ChatService>();
         return services;
+    }
+
+    // ClassRequests:SubmitLeadHours / ApproveLeadHours / PriorityHours are DEMO values awaiting group approval (72 / 48 / 12).
+    private static ClassRequestPolicy ReadClassRequestPolicy(IConfiguration configuration)
+    {
+        var section = configuration.GetSection("ClassRequests");
+        var submit = section.GetValue<int?>("SubmitLeadHours") ?? ClassRequestPolicy.Default.SubmitLeadHours;
+        var approve = section.GetValue<int?>("ApproveLeadHours") ?? ClassRequestPolicy.Default.ApproveLeadHours;
+        var priority = section.GetValue<int?>("PriorityHours") ?? ClassRequestPolicy.Default.PriorityHours;
+        if (submit is < 0 or > 720 || approve is < 0 or > 720 || priority is < 0 or > 720)
+            throw new InvalidOperationException("ClassRequests hours must be between 0 and 720.");
+        return new ClassRequestPolicy(submit, approve, priority);
     }
 
     // LaborSchedule:ReservedDay = a DayOfWeek name, or "None" to disable; times use HH:mm (DEMO defaults: Saturday 13:00–17:00).
