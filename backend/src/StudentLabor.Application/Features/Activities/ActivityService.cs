@@ -8,7 +8,8 @@ namespace StudentLabor.Application.Features.Activities;
 public sealed record ActivityInput(string? Title, string? Description, string? Location, DateTimeOffset? StartAt,
     DateTimeOffset? EndAt, int? CreditSessions, int Capacity, DateTimeOffset? RegistrationDeadline = null,
     EnrollmentMode? EnrollmentMode = null, string? EligibleFaculty = null, string? EligibleClassName = null,
-    string? CompletionCriteria = null, WorkCategory? WorkCategory = null);
+    string? CompletionCriteria = null, WorkCategory? WorkCategory = null,
+    WorkIntensity? WorkIntensity = null, GenderEligibility? GenderEligibility = null);
 public sealed record ActivityFilter(string? Search = null, ActivityStatus? Status = null,
     DateOnly? From = null, DateOnly? To = null, int Page = 1, ActivityPhase? Phase = null);
 public sealed record LegacySessionCreditInput(int? CreditSessions);
@@ -22,15 +23,19 @@ public sealed record ActivityDto(Guid Id, string Title, string Description, stri
     bool CanAssign = false, bool CanCancel = false, DateTimeOffset? CancelledAt = null, string? CancellationReason = null,
     ActivityPhase Phase = ActivityPhase.Draft, DateTimeOffset? SelfCancellationDeadline = null,
     WorkCategory WorkCategory = WorkCategory.CampusCleaning, WeatherCondition? Weather = null, string? WeatherNote = null,
-    DateTimeOffset? EndedEarlyAt = null, string? PriorityClassName = null, DateTimeOffset? PriorityUntil = null);
+    DateTimeOffset? EndedEarlyAt = null, string? PriorityClassName = null, DateTimeOffset? PriorityUntil = null,
+    WorkIntensity WorkIntensity = WorkIntensity.Mixed, GenderEligibility GenderEligibility = GenderEligibility.All);
 /// <summary>Class that alone may self-register until the given time (activities created from a class request).</summary>
 public sealed record ClassPriorityWindow(string ClassName, DateTimeOffset Until);
+/// <summary>Viewer context for per-student eligibility badges on activity lists.</summary>
+public sealed record StudentViewerContext(StudentGender? Gender);
 
 public interface IActivityRepository
 {
     Task<LaborActivity?> FindActivityAsync(Guid id, bool lockRow, CancellationToken ct);
     Task<Page<ActivityDto>> ListActivitiesAsync(ActivityFilter filter, bool publishedOnly, bool availableOnly,
-        DateTimeOffset now, DateTimeOffset? from, DateTimeOffset? to, Guid? eligibleStudentId, CancellationToken ct);
+        DateTimeOffset now, DateTimeOffset? from, DateTimeOffset? to, Guid? eligibleStudentId, CancellationToken ct,
+        StudentViewerContext? viewer = null);
     Task AddActivityAsync(LaborActivity activity, CancellationToken ct);
     Task<int> CountRegistrationsAsync(Guid activityId, CancellationToken ct);
     Task<bool> HasRegistrationHistoryAsync(Guid activityId, CancellationToken ct);
@@ -78,7 +83,7 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
     public Task<OpenActivityCounts> CountOpenAsync(CancellationToken ct) => repository.CountOpenAsync(clock.GetUtcNow(), ct);
 
     public Task<Page<ActivityDto>> ListAsync(ActivityFilter filter, bool publishedOnly, bool availableOnly, CancellationToken ct,
-        Guid? eligibleStudentId = null)
+        Guid? eligibleStudentId = null, StudentViewerContext? viewer = null)
     {
         var (from, to) = VietnamTime.Filter(filter.From, filter.To);
         var validation = new InputValidation();
@@ -87,7 +92,7 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         if (filter.Phase.HasValue && !Enum.IsDefined(filter.Phase.Value)) validation.Add("phase", "Giai đoạn không hợp lệ.");
         validation.Check();
         return repository.ListActivitiesAsync(filter with { Search = filter.Search?.Trim() }, publishedOnly,
-            availableOnly, clock.GetUtcNow(), from, to, eligibleStudentId, ct);
+            availableOnly, clock.GetUtcNow(), from, to, eligibleStudentId, ct, viewer);
     }
 
     public async Task<ActivityDto> GetAsync(Guid id, bool publishedOnly, CancellationToken ct)
@@ -125,6 +130,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
                 PriorityUntil = priority?.Until,
                 CompletionCriteria = data.CompletionCriteria,
                 WorkCategory = data.WorkCategory ?? WorkCategory.CampusCleaning,
+                WorkIntensity = data.WorkIntensity ?? WorkIntensity.Mixed,
+                GenderEligibility = data.GenderEligibility ?? GenderEligibility.All,
                 Capacity = data.Capacity,
                 CreditSessions = data.CreditSessions,
                 CreatedBy = adminId,
@@ -153,12 +160,17 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
                     (data.EnrollmentMode ?? activity.EnrollmentMode) != activity.EnrollmentMode ||
                     data.EligibleFaculty != activity.EligibleFaculty || data.EligibleClassName != activity.EligibleClassName ||
                     data.CompletionCriteria != activity.CompletionCriteria ||
-                    (data.WorkCategory ?? activity.WorkCategory) != activity.WorkCategory))
+                    (data.WorkCategory ?? activity.WorkCategory) != activity.WorkCategory ||
+                    (data.WorkIntensity ?? activity.WorkIntensity) != activity.WorkIntensity ||
+                    (data.GenderEligibility ?? activity.GenderEligibility) != activity.GenderEligibility))
                 throw new AppException("ACTIVITY_LOCKED", "Đợt đã bắt đầu: chỉ sửa được tên, mô tả và địa điểm.");
             var count = await repository.CountRegistrationsAsync(id, token);
+            var hasRegistrations = await repository.HasRegistrationHistoryAsync(id, token);
+            if ((data.GenderEligibility ?? activity.GenderEligibility) != activity.GenderEligibility && hasRegistrations)
+                throw new AppException("ACTIVITY_GENDER_LOCKED", "Đợt đã có người đăng ký nên không thể thay đổi điều kiện giới tính.");
             if ((activity.StartAt != data.StartAt || activity.EndAt != data.EndAt || activity.CreditSessions != data.CreditSessions ||
                  activity.CompletionCriteria != data.CompletionCriteria) &&
-                await repository.HasRegistrationHistoryAsync(id, token))
+                hasRegistrations)
                 throw new AppException("ACTIVITY_SCHEDULE_LOCKED", "Đợt đã có đăng ký. Lịch, tiêu chí và mức công nhận được giữ cố định.");
             if (data.Capacity < count)
                 throw new AppException("CAPACITY_TOO_LOW", $"Sức chứa phải từ {count} chỗ trở lên.");
@@ -174,6 +186,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             activity.EligibleClassName = data.EligibleClassName;
             activity.CompletionCriteria = data.CompletionCriteria;
             activity.WorkCategory = data.WorkCategory ?? activity.WorkCategory;
+            activity.WorkIntensity = data.WorkIntensity ?? activity.WorkIntensity;
+            activity.GenderEligibility = data.GenderEligibility ?? activity.GenderEligibility;
             activity.Capacity = data.Capacity;
             activity.CreditSessions = data.CreditSessions;
             activity.UpdatedAt = now;
@@ -289,10 +303,13 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         }, ct);
     }
 
-    public static ActivityDto Describe(LaborActivity activity, int count, DateTimeOffset now)
+    public static ActivityDto Describe(LaborActivity activity, int count, DateTimeOffset now,
+        StudentViewerContext? viewer = null)
     {
         var reason = RegistrationRules.ActivityBlock(activity.Status, activity.StartAt, activity.Capacity, count, now,
             activity.RegistrationDeadline, activity.EnrollmentMode);
+        if (reason is null && viewer is not null)
+            reason = RegistrationRules.GenderBlock(activity.GenderEligibility, viewer.Gender);
         return new(activity.Id, activity.Title, activity.Description, activity.Location, activity.StartAt, activity.EndAt,
             activity.CreditHours, activity.Capacity, count, Math.Max(0, activity.Capacity - count), activity.Status,
             reason is null, reason, now, activity.CreditSessions, activity.RegistrationDeadline, activity.EnrollmentMode,
@@ -302,7 +319,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             activity.CancelledAt, activity.CancellationReason, activity.PhaseAt(now), activity.SelfCancellationDeadline,
             activity.WorkCategory, activity.Weather, activity.WeatherNote, activity.EndedEarlyAt,
             activity.PriorityUntil > now ? activity.PriorityClassName : null,
-            activity.PriorityUntil > now ? activity.PriorityUntil : null);
+            activity.PriorityUntil > now ? activity.PriorityUntil : null,
+            activity.WorkIntensity, activity.GenderEligibility);
     }
 
     private static ActivityInput Validate(ActivityInput input, DateTimeOffset now, LaborSchedulePolicy schedule,
@@ -323,6 +341,10 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             validation.Add("enrollmentMode", "Chọn cách nhận danh sách hợp lệ.");
         if (input.WorkCategory is { } category && !Enum.IsDefined(category))
             validation.Add("workCategory", "Chọn loại công việc hợp lệ.");
+        if (input.WorkIntensity is { } intensity && !Enum.IsDefined(intensity))
+            validation.Add("workIntensity", "Chọn mức độ công việc hợp lệ.");
+        if (input.GenderEligibility is { } gender && !Enum.IsDefined(gender))
+            validation.Add("genderEligibility", "Chọn đối tượng tham gia hợp lệ.");
         if (input.StartAt is null || (input.StartAt <= now && input.StartAt != currentStart) || input.StartAt.Value.Year > 2099)
             validation.Add("startAt", "Chọn thời điểm bắt đầu trong tương lai, tối đa đến năm 2099.");
         if (input.EndAt is null || input.EndAt <= input.StartAt || input.EndAt.Value.Year > 2099)

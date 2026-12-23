@@ -428,6 +428,13 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasDefaultValue("SelfRegistration");
 
+                    b.Property<string>("GenderEligibility")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("All");
+
                     b.Property<string>("Location")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -474,6 +481,13 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasDefaultValue("CampusCleaning");
 
+                    b.Property<string>("WorkIntensity")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Mixed");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CancelledBy");
@@ -494,6 +508,8 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_activities_enrollment_mode", " \"EnrollmentMode\" IN ('SelfRegistration','Assigned','Mixed') ");
 
+                            t.HasCheckConstraint("ck_activities_gender_eligibility", " \"GenderEligibility\" IN ('All','MaleOnly','FemaleOnly') ");
+
                             t.HasCheckConstraint("ck_activities_registration_deadline", " \"RegistrationDeadline\" IS NULL OR \"RegistrationDeadline\" <= \"StartAt\" ");
 
                             t.HasCheckConstraint("ck_activities_status", " \"Status\" IN ('Draft','Open','Closed','Completed','Cancelled') ");
@@ -503,6 +519,8 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_activities_window", " \"EndAt\" > \"StartAt\"  ");
 
                             t.HasCheckConstraint("ck_activities_work_category", " \"WorkCategory\" IN ('CampusCleaning','EventSupport') ");
+
+                            t.HasCheckConstraint("ck_activities_work_intensity", " \"WorkIntensity\" IN ('Light','Heavy','Mixed') ");
                         });
                 });
 
@@ -915,6 +933,10 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<string>("Gender")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
                     b.Property<bool>("IsClassRepresentative")
                         .HasColumnType("boolean");
 
@@ -955,7 +977,10 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId")
                         .IsUnique();
 
-                    b.ToTable("students", (string)null);
+                    b.ToTable("students", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_students_gender", " \"Gender\" IS NULL OR \"Gender\" IN ('Male','Female') ");
+                        });
                 });
 
             modelBuilder.Entity("StudentLabor.Domain.StudentFeedback", b =>

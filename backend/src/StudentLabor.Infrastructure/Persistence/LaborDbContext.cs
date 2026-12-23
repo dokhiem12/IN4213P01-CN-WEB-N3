@@ -45,7 +45,8 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         signups.HasIndex(x => x.StudentCode).IsUnique().HasDatabaseName("ux_signups_code");
 
         var students = model.Entity<Student>();
-        students.ToTable("students");
+        students.ToTable("students", table =>
+            table.HasCheckConstraint("ck_students_gender", """ "Gender" IS NULL OR "Gender" IN ('Male','Female') """));
         students.Property(x => x.StudentCode).HasMaxLength(40);
         students.Property(x => x.FullName).HasMaxLength(150);
         students.Property(x => x.ClassName).HasMaxLength(100);
@@ -54,6 +55,7 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         students.Property(x => x.Cohort).HasMaxLength(40);
         students.Property(x => x.SchoolEmail).HasMaxLength(254);
         students.Property(x => x.Phone).HasMaxLength(24);
+        students.Property(x => x.Gender).HasConversion<string>().HasMaxLength(12);
         students.HasIndex(x => x.UserId).IsUnique();
         students.HasIndex(x => x.StudentCode).IsUnique().HasDatabaseName("ux_students_code");
         // DEMO rule: at most one active class representative per class.
@@ -92,6 +94,8 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
                 ELSE "CancelledAt" IS NULL AND "CancelledBy" IS NULL AND "CancellationReason" IS NULL END
                 """);
             table.HasCheckConstraint("ck_activities_work_category", """ "WorkCategory" IN ('CampusCleaning','EventSupport') """);
+            table.HasCheckConstraint("ck_activities_work_intensity", """ "WorkIntensity" IN ('Light','Heavy','Mixed') """);
+            table.HasCheckConstraint("ck_activities_gender_eligibility", """ "GenderEligibility" IN ('All','MaleOnly','FemaleOnly') """);
             table.HasCheckConstraint("ck_activities_weather", """
                 ("Weather" IS NULL OR "Weather" IN ('LightRain','HeavyRain'))
                 AND ("Weather" IS NOT NULL OR ("WeatherNote" IS NULL AND "EndedEarlyAt" IS NULL))
@@ -113,6 +117,10 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         activities.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
         activities.Property(x => x.WorkCategory).HasConversion<string>().HasMaxLength(16)
             .HasDefaultValue(WorkCategory.CampusCleaning);
+        activities.Property(x => x.WorkIntensity).HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(WorkIntensity.Mixed).HasSentinel((WorkIntensity)(-1));
+        activities.Property(x => x.GenderEligibility).HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(GenderEligibility.All);
         activities.Property(x => x.Weather).HasConversion<string>().HasMaxLength(12);
         activities.Property(x => x.WeatherNote).HasMaxLength(500);
         activities.Property(x => x.CreditHours).HasPrecision(9, 2);

@@ -15,6 +15,12 @@ public enum AttendanceVisitKind { CheckIn, CheckOut }
 public enum CreditSourceKind { ActivityResult }
 /// <summary>Work scope of the current process: campus/room cleaning or event support.</summary>
 public enum WorkCategory { CampusCleaning, EventSupport }
+/// <summary>Physical workload level, independent from gender eligibility.</summary>
+public enum WorkIntensity { Light, Heavy, Mixed }
+/// <summary>Explicit student gender entered by Admin; never inferred from name.</summary>
+public enum StudentGender { Male, Female }
+/// <summary>Participant gender eligibility for an activity.</summary>
+public enum GenderEligibility { All, MaleOnly, FemaleOnly }
 /// <summary>Rain handling of the current process: both cases credit students who were present.</summary>
 public enum WeatherCondition { LightRain, HeavyRain }
 public enum CompletionStatus { NoPolicy, InProgress, AwaitingCertificate, ReadyForPickup, Collected }
@@ -79,6 +85,7 @@ public sealed class Student
     public string? Cohort { get; set; }
     public string? SchoolEmail { get; set; }
     public string? Phone { get; set; }
+    public StudentGender? Gender { get; set; }
     /// <summary>Class representative granted by an organizer (DEMO: at most one per class). Lost when the class changes.</summary>
     public bool IsClassRepresentative { get; set; }
     public DateTimeOffset CreatedAt { get; init; }
@@ -109,6 +116,8 @@ public sealed class LaborActivity
     public decimal? CreditHours { get; init; }
     public int Capacity { get; set; }
     public WorkCategory WorkCategory { get; set; }
+    public WorkIntensity WorkIntensity { get; set; } = WorkIntensity.Mixed;
+    public GenderEligibility GenderEligibility { get; set; } = GenderEligibility.All;
     public ActivityStatus Status { get; set; }
     public Guid CreatedBy { get; init; }
     public DateTimeOffset CreatedAt { get; init; }

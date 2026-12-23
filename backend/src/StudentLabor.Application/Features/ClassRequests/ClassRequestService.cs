@@ -22,7 +22,8 @@ public sealed record ClassRequestSummary(Guid Id, string Title, string ClassName
     WorkCategory? PreferredWork, ClassRequestStatus Status, int MemberCount, DateTimeOffset UpdatedAt,
     DateTimeOffset? SubmittedAt, Guid? ActivityId);
 public sealed record ClassRequestMemberDto(Guid StudentId, string StudentCode, string FullName, string ClassName,
-    string? EnrollmentCode, string? EnrollmentMessage, RegistrationStatus? RegistrationStatus);
+    string? EnrollmentCode, string? EnrollmentMessage, RegistrationStatus? RegistrationStatus,
+    StudentGender? Gender = null);
 public sealed record ClassRequestEventDto(ClassRequestAction Action, string ActorName, int MemberCount, string? Reason,
     DateTimeOffset At);
 public sealed record ClassRequestDetail(ClassRequestSummary Summary, string? AvailabilityNote, string? Note,
@@ -249,12 +250,26 @@ public sealed class ClassRequestService(IClassRequestRepository repository, Iden
                 validation.Add("startAt", $"Đợt phải bắt đầu sau khi hết {policy.PriorityHours} giờ ưu tiên lớp (DEMO).");
             validation.Check();
 
+            var students = await repository.FindClassmatesAsync(request.ClassName,
+                members.Select(x => x.StudentId).ToArray(), token);
+            if (input.GenderEligibility is { } targetGender && targetGender != GenderEligibility.All &&
+                Enum.IsDefined(targetGender))
+            {
+                var mismatchCount = students.Count(student =>
+                    RegistrationRules.GenderBlock(targetGender, student.Gender) is not null);
+                if (mismatchCount > 0)
+                {
+                    var label = targetGender == GenderEligibility.MaleOnly ? "Chỉ nam" : "Chỉ nữ";
+                    throw new AppException("CLASS_REQUEST_GENDER_MISMATCH",
+                        $"Có {mismatchCount} thành viên trong danh sách không đáp ứng điều kiện giới tính ({label}). " +
+                        "Hãy điều chỉnh đối tượng tham gia hoặc trả lại lớp phó trước khi duyệt.");
+                }
+            }
+
             var created = await activities.CreateAsync(adminId, SupplementRules(input, supplement, request), token, priority);
             await repository.FlushAsync(token);
             var activity = await activities.TransitionAsync(created.Id, ActivityStatus.Open, token);
 
-            var students = await repository.FindClassmatesAsync(request.ClassName,
-                members.Select(x => x.StudentId).ToArray(), token);
             var codes = students.ToDictionary(x => x.StudentCode, x => x.Id);
             IReadOnlyList<AssignmentOutcome> outcomes = codes.Count == 0 ? [] : await registrations.AssignAsync(adminId,
                 activity.Id, new AssignRegistrationsInput(codes.Keys.ToArray()), token, EnrollmentNotice(request, activity));
