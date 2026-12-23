@@ -4,7 +4,9 @@ import "./globals.css";
 import "./login.css";
 import "./campus.css";
 import "./schedule.css";
+import "./activity-week.css";
 import "./feedback.css";
+import "./garden.css";
 import "./motion.css";
 import { AuthProvider } from "@/features/auth-context";
 export const metadata: Metadata = {

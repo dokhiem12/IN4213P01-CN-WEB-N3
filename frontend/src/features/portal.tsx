@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  List,
   ListFilter,
   Clock,
   ClipboardList,
@@ -44,7 +45,6 @@ import {
 import { DashboardArt } from "@/components/dashboard-art";
 import { CampusBrand } from "@/components/campus-brand";
 import { ProgressRing, progressPercent } from "@/components/progress-ring";
-import { ServiceArt } from "@/components/service-art";
 import { BackLink } from "@/components/ui/back-link";
 import { ChangePasswordCard } from "@/features/change-password";
 import { DateTimeInput } from "@/components/ui/date-time-input";
@@ -60,7 +60,11 @@ import { AiUsagePanel } from "@/features/ai-usage";
 import { ParticipationActions, type ParticipationAction } from "@/features/participation-actions";
 import { RosterAssignment } from "@/features/roster-assignment";
 import { ActivityCancellation } from "@/features/activity-cancellation";
-import { CertificatePrintView, CertificatesPanel, StudentCompletionCard } from "@/features/completion";
+import { CertificatePrintView, CertificatesPanel } from "@/features/completion";
+import { StudentOverview } from "@/features/student-overview";
+import { ActivityWeek } from "@/features/activity-week";
+import { weekStart } from "@/features/activity-week-data";
+import { registrationPrompt } from "@/lib/registration";
 import { NotificationBell } from "@/features/notifications";
 import { StudentDetail } from "@/features/student-detail";
 import { WeatherAction, WeatherUndo, WorkAreaPanel } from "@/features/field-operations";
@@ -70,6 +74,7 @@ import {
   activityPhases,
   api,
   ApiError,
+  dateParts,
   enrollmentModes,
   formatSessions,
   laborCreditLabel,
@@ -230,7 +235,8 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     return <StudentClassRequestView session={session} id={id} />;
   }
   if (section === "feedback") return <FeedbackPanel key={session.account.id} session={session} />;
-  if (section === "dashboard") return <Dashboard session={session} />;
+  if (section === "dashboard")
+    return admin ? <AdminOverview session={session} /> : <StudentOverview key={session.account.id} session={session} />;
   if (section === "profile") return <Profile session={session} />;
   if (section === "registrations" || parts[3] === "registrations")
     return <Registrations session={session} activityId={id} />;
@@ -380,11 +386,14 @@ function ActivityCard({
 }
 function Activities({ session, admin }: { session: Session; admin: boolean }) {
   const searchParams = useSearchParams();
+  const weekly = !admin && searchParams.get("view") === "week";
+  const start = weekStart(searchParams.get("from"));
+  const initialQuery = weekly ? searchParams.get("search") ?? "" : "";
   const initialStatus = admin && searchParams.get("phase") === "AwaitingResults"
     ? "AwaitingResults"
     : (searchParams.get("status") ?? "");
-  const [search, setSearch] = useState(""),
-    [query, setQuery] = useState(""),
+  const [search, setSearch] = useState(initialQuery),
+    [query, setQuery] = useState(initialQuery),
     [status, setStatus] = useState(initialStatus),
     [page, setPage] = useState(1);
   const base = admin ? "admin/activities" : "activities";
@@ -392,7 +401,7 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
     ? "&phase=AwaitingResults"
     : (status ? "&status=" + encodeURIComponent(status) : "");
   const { data, error } = useData<Page<Activity>>(
-    base +
+    weekly ? null : base +
     "?search=" +
     encodeURIComponent(query) +
     "&page=" +
@@ -400,6 +409,16 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
     statusQuery,
     session,
   );
+  function changeView(showWeek: boolean, from = start, term = query, state = status) {
+    const params = new URLSearchParams();
+    if (showWeek) {
+      params.set("view", "week");
+      params.set("from", from);
+      if (term) params.set("search", term);
+    }
+    if (state) params.set("status", state);
+    window.history.replaceState(null, "", "/student/activities" + (params.size ? "?" + params : ""));
+  }
   return (
     <>
       <PageHeading
@@ -407,11 +426,20 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
         title="Đợt lao động"
         description={admin ? "Quản lý lịch, sức chứa và trạng thái các đợt lao động." : "Tra cứu lịch, địa điểm và số chỗ hiện tại."}
         icon={Briefcase}
-        actions={admin && (
+        actions={admin ? (
           <Link className="btn create-activity" href="/admin/activities/new">
             <span aria-hidden="true"><Plus size={18} strokeWidth={2.5} /></span>
             Tạo đợt
           </Link>
+        ) : (
+          <div className="activity-view-switch" role="group" aria-label="Cách xem đợt lao động">
+            <button type="button" aria-pressed={!weekly} onClick={() => changeView(false)}>
+              <List size={16} aria-hidden="true" /> Danh sách
+            </button>
+            <button type="button" aria-pressed={weekly} onClick={() => changeView(true)}>
+              <CalendarDays size={16} aria-hidden="true" /> Lịch tuần
+            </button>
+          </div>
         )}
       />
       <div className="filter-card">
@@ -420,6 +448,7 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
           onSubmit={(e) => {
             e.preventDefault();
             setQuery(search);
+            if (weekly) changeView(true, start, search);
             setPage(1);
           }}
         >
@@ -440,6 +469,7 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
               value={status}
               onChange={(event) => {
                 setStatus(event.target.value);
+                if (weekly) changeView(true, start, query, event.target.value);
                 setPage(1);
               }}
             >
@@ -456,26 +486,35 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
           <Button>Tìm kiếm</Button>
         </form>
       </div>
-      <Feedback error={error} loading={!data} />
-      <div className="grid">
-        {data?.items.map((x) => (
-          <ActivityCard
-            key={x.id}
-            activity={x}
-            showAvailability={!admin}
-            base={admin ? "/admin/activities" : "/student/activities"}
-          />
-        ))}
-      </div>
-      {data && !data.items.length && <EmptyState icon={Search}>Chưa có đợt phù hợp.</EmptyState>}
-      {data && (page > 1 || data.hasMore) && (
-        <Pagination page={page} hasMore={data.hasMore} onChange={setPage} />
+      {weekly ? (
+        <ActivityWeek session={session} start={start} query={query} status={status}
+          onNavigate={day => changeView(true, day)} />
+      ) : (
+        <>
+          <Feedback error={error} loading={!data} />
+          <div className="grid">
+            {data?.items.map((x) => (
+              <ActivityCard
+                key={x.id}
+                activity={x}
+                showAvailability={!admin}
+                base={admin ? "/admin/activities" : "/student/activities"}
+              />
+            ))}
+          </div>
+          {data && !data.items.length && <EmptyState icon={Search}>Chưa có đợt phù hợp.</EmptyState>}
+          {data && (page > 1 || data.hasMore) && (
+            <Pagination page={page} hasMore={data.hasMore} onChange={setPage} />
+          )}
+        </>
       )}
     </>
   );
 }
 function ActivityDetail({ session, id }: { session: Session; id: string }) {
   const admin = session.account.role === "Admin";
+  const params = useSearchParams();
+  const fromWeek = !admin && params.get("view") === "week";
   const base = admin ? "admin/activities" : "activities";
   const { data, error, reload } = useData<Activity>(base + "/" + id, session);
   const description = data && activityDescription(data.description);
@@ -510,8 +549,8 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
   }
   return (
     <>
-      <BackLink href={admin ? "/admin/activities" : "/student/activities"}>
-        Về danh sách đợt lao động
+      <BackLink href={admin ? "/admin/activities" : "/student/activities" + (fromWeek ? "?" + params : "")}>
+        {fromWeek ? "Về lịch tuần" : "Về danh sách đợt lao động"}
       </BackLink>
       <Feedback error={error} loading={!data} />
       {data && (
@@ -668,103 +707,58 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
     </>
   );
 }
-// The backend enforces the 24-hour rule; this text only warns the student before they commit.
-function registrationPrompt(activity: Activity | null | undefined) {
-  const deadline = activity?.selfCancellationDeadline;
-  if (deadline && activity?.observedAt && new Date(deadline) <= new Date(activity.observedAt))
-    return "Đợt bắt đầu trong vòng 24 giờ nên sau khi đăng ký bạn sẽ không thể tự hủy. Vẫn đăng ký?";
-  return deadline
-    ? `Xác nhận đăng ký đợt lao động này? Bạn có thể tự hủy đến ${time(deadline)}.`
-    : "Xác nhận đăng ký đợt lao động này?";
-}
-function dateParts(value: string) {
-  const parts = new Intl.DateTimeFormat("vi-VN", {
-    day: "2-digit",
-    month: "short",
-    timeZone: "Asia/Ho_Chi_Minh",
-  }).formatToParts(new Date(value));
-  return {
-    day: parts.find((p) => p.type === "day")?.value ?? "",
-    month: parts.find((p) => p.type === "month")?.value ?? "",
-  };
-}
-function Dashboard({ session }: { session: Session }) {
-  const admin = session.account.role === "Admin";
-  const adminResponse = useData<AdminDashboard>(admin ? "admin/dashboard" : null, session);
-  const studentResponse = useData<StudentDashboard>(admin ? null : "students/me/dashboard", session);
-  const adminData = adminResponse.data;
-  const studentData = studentResponse.data;
-  const { data, error } = admin ? adminResponse : studentResponse;
+function AdminOverview({ session }: { session: Session }) {
+  const { data, error } = useData<AdminDashboard>("admin/dashboard", session);
   const completionRate = data ? progressPercent(data.completedCount, data.registrationCount) : 0;
-  const metrics: [string, number | undefined, LucideIcon, string][] = admin
-    ? [
-      ["Sinh viên", adminData?.studentCount, Users, "Hồ sơ đang quản lý"],
-      ["Đợt lao động", adminData?.activityCount, Briefcase, "Tổng số đợt đã tạo"],
-      ["Lượt đăng ký", data?.registrationCount, FileText, "Tổng lượt tham gia"],
-      [
-        "Lượt hoàn thành",
-        data?.completedCount,
-        CheckCircle2,
-        data?.registrationCount
-          ? `Đạt ${completionRate}% lượt đăng ký`
-          : "Chưa có lượt đăng ký",
-      ],
-    ]
-    : [
-      ["Buổi đã công nhận", studentData?.totalRecognizedSessions, Clock, "Tổng số buổi hợp lệ"],
-      ["Đợt đã đăng ký", data?.registrationCount, FileText, "Tổng số đợt tham gia"],
-      ["Đã hoàn thành", data?.completedCount, CheckCircle2, data?.registrationCount ? completionRate + "% số đợt đã đăng ký" : "Đã xác nhận kết quả"],
-      ["Sắp tham gia", studentData?.upcomingCount, CalendarDays, "Lịch trong thời gian tới"],
-    ];
-  const recentStages = adminData?.recentActivities.map(stage) ?? [];
+  const metrics: [string, number | undefined, LucideIcon, string][] = [
+    ["Sinh viên", data?.studentCount, Users, "Hồ sơ đang quản lý"],
+    ["Đợt lao động", data?.activityCount, Briefcase, "Tổng số đợt đã tạo"],
+    ["Lượt đăng ký", data?.registrationCount, FileText, "Tổng lượt tham gia"],
+    [
+      "Lượt hoàn thành",
+      data?.completedCount,
+      CheckCircle2,
+      data?.registrationCount
+        ? `Đạt ${completionRate}% lượt đăng ký`
+        : "Chưa có lượt đăng ký",
+    ],
+  ];
+  const recentStages = data?.recentActivities.map(stage) ?? [];
   const recentStatuses = Array.from(new Set(recentStages.map(item => item.title)), label => ({
     label,
     count: recentStages.filter(item => item.title === label).length,
   }));
   return (
     <>
-      <div className={"dashboard-cover " + (admin ? "dashboard-heading-admin" : "dashboard-heading-student")}>
-        <DashboardArt admin={admin} />
+      <div className="dashboard-cover dashboard-heading-admin">
+        <DashboardArt />
         <h1>Tổng quan</h1>
-        <p>{admin ? "Quản lý các đợt lao động và theo dõi kết quả." : "Theo dõi lịch tham gia và số buổi bạn đã tích lũy."}</p>
+        <p>Quản lý các đợt lao động và theo dõi kết quả.</p>
         <div className="row">
-          {admin ? (
-            <>
-              <Link className="btn primary" href="/admin/activities/new">
-                <Plus size={17} aria-hidden="true" /> Tạo đợt
-              </Link>
-              <Link className="btn" href="/admin/students/new">
-                <UserPlus size={16} aria-hidden="true" /> Thêm sinh viên
-              </Link>
-            </>
-          ) : (
-            <>
-              <Link className="btn primary" href="/student/activities">
-                <Briefcase size={16} aria-hidden="true" /> Tìm đợt lao động
-              </Link>
-              <Link className="btn" href="/student/chat">
-                <MessageSquare size={16} aria-hidden="true" /> Hỏi Trợ lý AI
-              </Link>
-            </>
-          )}
+          <Link className="btn primary" href="/admin/activities/new">
+            <Plus size={17} aria-hidden="true" /> Tạo đợt
+          </Link>
+          <Link className="btn" href="/admin/students/new">
+            <UserPlus size={16} aria-hidden="true" /> Thêm sinh viên
+          </Link>
         </div>
       </div>
       <Feedback error={error} loading={!data} />
-      {admin && !!adminData?.awaitingResultsCount && (
+      {!!data?.awaitingResultsCount && (
         <div className="dashboard-task" role="status">
           <ClipboardList aria-hidden="true" />
           <p>
-            <strong>{adminData.awaitingResultsCount} đợt đã kết thúc đang chờ xử lý kết quả.</strong>{" "}
+            <strong>{data.awaitingResultsCount} đợt đã kết thúc đang chờ xử lý kết quả.</strong>{" "}
             Hoàn tất điểm danh và công nhận để chốt đợt.{" "}
           </p>
           <Link href="/admin/activities?phase=AwaitingResults">Xem danh sách đợt <ArrowRight size={16} /></Link>
         </div>
       )}
-      {admin && !!adminData?.awaitingCertificateCount && (
+      {!!data?.awaitingCertificateCount && (
         <div className="dashboard-task" role="status">
           <GraduationCap aria-hidden="true" />
           <p>
-            <strong>{adminData.awaitingCertificateCount} sinh viên đã đủ buổi, đang chờ cấp giấy xác nhận.</strong>{" "}
+            <strong>{data.awaitingCertificateCount} sinh viên đã đủ buổi, đang chờ cấp giấy xác nhận.</strong>{" "}
           </p>
           <Link href="/admin/certificates">Xem danh sách giấy xác nhận <ArrowRight size={16} /></Link>
         </div>
@@ -785,284 +779,170 @@ function Dashboard({ session }: { session: Session }) {
               </div>
             ))}
           </div>
-          {studentData?.cancelledActivities && studentData.cancelledActivities.length > 0 && (
-            <section className="card activity-cancellation-notices" aria-labelledby="activity-cancellation-notice-title">
-              <h2 id="activity-cancellation-notice-title">Thông báo hủy đợt</h2>
-              <ul className="roster-outcomes">
-                {studentData.cancelledActivities.map(item => (
-                  <li key={item.id}>
-                    <Link href={"/student/activities/" + item.activityId}>{activityTitle(item.title)}</Link>
-                    <span>{item.activityCancellationReason}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {admin ? (
-            <div className="dash-grid">
-              <div className="dash-main">
-                <section className="card">
-                  <div className="panel-head">
-                    <h2>Đợt được tạo gần đây</h2>
-                    <Link className="panel-link" href="/admin/activities">
-                      Xem tất cả
-                      <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
-                    </Link>
-                  </div>
-                  {adminData?.recentActivities.length ? (
-                    <ul className="recent-list">
-                      {adminData.recentActivities.map((x) => {
-                        const pct = Math.min(
+          <div className="dash-grid">
+            <div className="dash-main">
+              <section className="card">
+                <div className="panel-head">
+                  <h2>Đợt được tạo gần đây</h2>
+                  <Link className="panel-link" href="/admin/activities">
+                    Xem tất cả
+                    <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
+                  </Link>
+                </div>
+                {data?.recentActivities.length ? (
+                  <ul className="recent-list">
+                    {data.recentActivities.map((x) => {
+                      const pct = Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          ((x.capacity - x.remainingSlots) /
+                            Math.max(1, x.capacity)) *
                           100,
-                          Math.max(
-                            0,
-                            ((x.capacity - x.remainingSlots) /
-                              Math.max(1, x.capacity)) *
-                            100,
-                          ),
-                        );
-                        return (
-                          <li className="recent-item" key={x.id}>
-                            <div className="recent-info">
-                              <div className="recent-title-row">
-                                <Link href={"/admin/activities/" + x.id}>
-                                  {activityTitle(x.title)}
-                                </Link>
-                                <ActivityBadge activity={x} />
-                                <span className="hours-chip">
-                                  {laborCreditLabel(x.creditSessions)}
-                                </span>
-                              </div>
-                              <div className="recent-meta">
-                                <span>
-                                  <CalendarDays
-                                    size={13}
-                                    strokeWidth={1.75}
-                                    aria-hidden="true"
-                                  />
-                                  {activityTime(x.startAt, x.endAt)}
-                                </span>
-                                <span>
-                                  <MapPin
-                                    size={13}
-                                    strokeWidth={1.75}
-                                    aria-hidden="true"
-                                  />
-                                  {activityLocation(x.location)}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="recent-slots">
-                              <small>
-                                {x.capacity - x.remainingSlots}/{x.capacity} chỗ
-                              </small>
-                              <div className="meter" aria-hidden="true">
-                                <span style={{ width: pct + "%" }} />
-                              </div>
-                            </div>
-                            <div className="row">
-                              <Link
-                                className="btn sm"
-                                href={
-                                  "/admin/activities/" + x.id + "/registrations"
-                                }
-                              >
-                                Điểm danh
-                              </Link>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    <p>Chưa có đợt lao động nào được tạo.</p>
-                  )}
-                </section>
-              </div>
-              <div className="dash-side">
-                <section className="card">
-                  <div className="panel-head">
-                    <h2>Tỷ lệ hoàn thành</h2>
-                  </div>
-                  <ProgressRing value={data.completedCount} total={data.registrationCount}>
-                    <strong>{data.completedCount} / {data.registrationCount}</strong>
-                    <small>lượt đăng ký đã hoàn thành</small>
-                  </ProgressRing>
-                  {recentStatuses.length > 0 && <p className="stat-sub">Giai đoạn của các đợt gần đây</p>}
-                  <div className="status-breakdown">
-                    {recentStatuses.map((item) => (
-                      <div className="breakdown-item" key={item.label}>
-                        <span>{item.label}</span>
-                        <strong>{item.count}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-                <section className="card">
-                  <div className="panel-head">
-                    <h2>Thao tác nhanh</h2>
-                  </div>
-                  <ul className="quick-links">
-                    <li>
-                      <Link href="/admin/activities/new">
-                        <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Tạo đợt lao động mới</span>
-                        <ChevronRight
-                          size={15}
-                          className="quick-arrow"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </li>
-                    <li>
-                      <Link href="/admin/students/new">
-                        <UserPlus
-                          size={16}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>Thêm sinh viên mới</span>
-                        <ChevronRight
-                          size={15}
-                          className="quick-arrow"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </li>
-                    <li>
-                      <Link href="/admin/activities">
-                        <Briefcase
-                          size={16}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>Quản lý đợt &amp; điểm danh</span>
-                        <ChevronRight
-                          size={15}
-                          className="quick-arrow"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </li>
-                    <li>
-                      <Link href="/admin/ai-usage">
-                        <UsageIcon
-                          size={16}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>Xem thống kê sử dụng AI</span>
-                        <ChevronRight
-                          size={15}
-                          className="quick-arrow"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </li>
-                  </ul>
-                </section>
-              </div>
-            </div>
-          ) : (
-            <div className="dash-grid">
-              <div className="dash-main">
-                <section className="card">
-                  <div className="panel-head">
-                    <h2>Lịch sắp tới</h2>
-                    <Link className="panel-link" href="/student/registrations">
-                      Lao động của tôi
-                      <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
-                    </Link>
-                  </div>
-                  {studentData?.upcoming.length ? (
-                    <ul className="upcoming-list">
-                      {studentData.upcoming.map((x) => {
-                        const d = dateParts(x.startAt);
-                        return (
-                          <li className="upcoming-item" key={x.id}>
-                            <div className="date-tile" aria-hidden="true">
-                              <span>{d.month}</span>
-                              <strong>{d.day}</strong>
-                            </div>
-                            <div className="upcoming-info">
-                              <Link
-                                className="cell-title"
-                                href={"/student/activities/" + x.activityId}
-                              >
+                        ),
+                      );
+                      return (
+                        <li className="recent-item" key={x.id}>
+                          <div className="recent-info">
+                            <div className="recent-title-row">
+                              <Link href={"/admin/activities/" + x.id}>
                                 {activityTitle(x.title)}
                               </Link>
-                              <div className="cell-meta">
-                                <span>
-                                  <Clock
-                                    size={13}
-                                    strokeWidth={1.75}
-                                    aria-hidden="true"
-                                  />
-                                  {activityTime(x.startAt, x.endAt)}
-                                </span>
-                                <span>
-                                  <MapPin
-                                    size={13}
-                                    strokeWidth={1.75}
-                                    aria-hidden="true"
-                                  />
-                                  {activityLocation(x.location)}
-                                </span>
-                              </div>
+                              <ActivityBadge activity={x} />
+                              <span className="hours-chip">
+                                {laborCreditLabel(x.creditSessions)}
+                              </span>
                             </div>
+                            <div className="recent-meta">
+                              <span>
+                                <CalendarDays
+                                  size={13}
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                                {activityTime(x.startAt, x.endAt)}
+                              </span>
+                              <span>
+                                <MapPin
+                                  size={13}
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                                {activityLocation(x.location)}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="recent-slots">
+                            <small>
+                              {x.capacity - x.remainingSlots}/{x.capacity} chỗ
+                            </small>
+                            <div className="meter" aria-hidden="true">
+                              <span style={{ width: pct + "%" }} />
+                            </div>
+                          </div>
+                          <div className="row">
                             <Link
                               className="btn sm"
-                              href={"/student/activities/" + x.activityId}
+                              href={
+                                "/admin/activities/" + x.id + "/registrations"
+                              }
                             >
-                              Chi tiết
+                              Điểm danh
                             </Link>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    <div className="schedule-empty">
-                      <ServiceArt kind="registrations" />
-                      <p>Bạn chưa có lịch sắp tham gia.</p>
-                      <Link href="/student/activities" className="panel-link">Xem danh sách đợt <ArrowRight size={16}/></Link>
-                    </div>
-                  )}
-                </section>
-                <Link className="dash-banner" href="/student/recommendations">
-                  <span className="dash-banner-icon"><Sparkles size={21} aria-hidden="true" /></span>
-                  <span>
-                    <strong>Gợi ý đợt phù hợp</strong>
-                    <span className="dash-banner-description">Tìm hoạt động theo thời gian rảnh của bạn.</span>
-                  </span>
-                  <ArrowRight className="dash-banner-arrow" size={20} aria-hidden="true" />
-                </Link>
-              </div>
-              <div className="dash-side">
-                <StudentCompletionCard session={session} />
-                <section className="card">
-                  <div className="panel-head">
-                    <h2>Truy cập nhanh</h2>
-                  </div>
-                  <ul className="quick-links">
-                    <li>
-                      <Link href="/student/registrations">
-                        <ClipboardList size={16} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Xem lịch sử lao động</span>
-                        <ChevronRight size={15} className="quick-arrow" aria-hidden="true" />
-                      </Link>
-                    </li>
-                    <li>
-                      <Link href="/student/profile">
-                        <UserRound size={16} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Xem hồ sơ sinh viên</span>
-                        <ChevronRight size={15} className="quick-arrow" aria-hidden="true" />
-                      </Link>
-                    </li>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
-                </section>
-              </div>
+                ) : (
+                  <p>Chưa có đợt lao động nào được tạo.</p>
+                )}
+              </section>
             </div>
-          )}
+            <div className="dash-side">
+              <section className="card">
+                <div className="panel-head">
+                  <h2>Tỷ lệ hoàn thành</h2>
+                </div>
+                <ProgressRing value={data.completedCount} total={data.registrationCount}>
+                  <strong>{data.completedCount} / {data.registrationCount}</strong>
+                  <small>lượt đăng ký đã hoàn thành</small>
+                </ProgressRing>
+                {recentStatuses.length > 0 && <p className="stat-sub">Giai đoạn của các đợt gần đây</p>}
+                <div className="status-breakdown">
+                  {recentStatuses.map((item) => (
+                    <div className="breakdown-item" key={item.label}>
+                      <span>{item.label}</span>
+                      <strong>{item.count}</strong>
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <section className="card">
+                <div className="panel-head">
+                  <h2>Thao tác nhanh</h2>
+                </div>
+                <ul className="quick-links">
+                  <li>
+                    <Link href="/admin/activities/new">
+                      <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+                      <span>Tạo đợt lao động mới</span>
+                      <ChevronRight
+                        size={15}
+                        className="quick-arrow"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/admin/students/new">
+                      <UserPlus
+                        size={16}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Thêm sinh viên mới</span>
+                      <ChevronRight
+                        size={15}
+                        className="quick-arrow"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/admin/activities">
+                      <Briefcase
+                        size={16}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Quản lý đợt &amp; điểm danh</span>
+                      <ChevronRight
+                        size={15}
+                        className="quick-arrow"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/admin/ai-usage">
+                      <UsageIcon
+                        size={16}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Xem thống kê sử dụng AI</span>
+                      <ChevronRight
+                        size={15}
+                        className="quick-arrow"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                </ul>
+              </section>
+            </div>
+          </div>
         </>
       )}
     </>

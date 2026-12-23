@@ -15,6 +15,8 @@ for (const role of ["Student", "Admin"] as const) {
       await expect.poll(() => requests.includes(expected)).toBeTruthy();
       await expect(page.getByRole("status").filter({ hasText: "Đang tải dữ liệu" })).toHaveCount(0);
       if (role === "Student") {
+        await expect(page.locator(".garden-intro h2")).toHaveText(populated
+          ? "Bạn đã tích lũy 3 buổi lao động" : "Chưa có buổi lao động được công nhận");
         await expect(page.locator(".stat").filter({ hasText: "Buổi đã công nhận" }).locator("strong")).toHaveText(populated ? "3" : "0");
         await expect(page.getByRole("heading", { name: "Lịch sắp tới", exact: true })).toBeVisible();
         if (populated) await expect(page.locator(".upcoming-list")).toContainText("STUDENT DEMO ACTIVITY");
