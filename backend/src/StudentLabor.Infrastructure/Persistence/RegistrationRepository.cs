@@ -262,6 +262,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
             Location = activity.Location,
             StartAt = activity.StartAt,
             EndAt = activity.EndAt,
+            CreditSessions = activity.CreditSessions,
             RegisteredAt = registration.RegisteredAt,
             CancelledAt = registration.CancelledAt,
             IsAssigned = registration.AssignedBy != null,

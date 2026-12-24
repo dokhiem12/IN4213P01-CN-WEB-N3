@@ -63,8 +63,7 @@ function nextStep(progress: LaborProgress) {
 }
 
 /** Student view: progress toward the requirement and the certificate step, read from the backend. */
-export function StudentCompletionCard({ session }: { session: Session }) {
-  const { data, error } = useData<LaborProgress>("students/me/completion", session);
+export function StudentCompletionCard({ data, error }: { data: LaborProgress | null; error: string }) {
   if (error) return <p className="error" role="alert">{error}</p>;
   // Render nothing until a response that matches the contract arrives.
   if (!data || !(data.status in completionStatuses)) return null;

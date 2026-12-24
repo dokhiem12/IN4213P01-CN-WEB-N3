@@ -14,7 +14,15 @@ for (const role of ["Student", "Admin"] as const) {
       const expected = role === "Student" ? "students/me/dashboard" : "admin/dashboard";
       await expect.poll(() => requests.includes(expected)).toBeTruthy();
       await expect(page.getByRole("status").filter({ hasText: "Đang tải dữ liệu" })).toHaveCount(0);
+      const scanButton = page.getByRole("button", { name: "Quét QR điểm danh" });
       if (role === "Student") {
+        await scanButton.click();
+        const scanner = page.getByRole("dialog", { name: "Quét QR điểm danh" });
+        await expect(scanner).toBeVisible();
+        await scanner.getByText("Đóng", { exact: true }).click();
+        await expect(scanner).toHaveCount(0);
+        await expect(page.locator(".garden-intro h2")).toHaveText(populated
+          ? "Bạn đã tích lũy 3 buổi lao động" : "Chưa có buổi lao động được công nhận");
         await expect(page.locator(".stat").filter({ hasText: "Buổi đã công nhận" }).locator("strong")).toHaveText(populated ? "3" : "0");
         await expect(page.getByRole("heading", { name: "Lịch sắp tới", exact: true })).toBeVisible();
         if (populated) await expect(page.locator(".upcoming-list")).toContainText("STUDENT DEMO ACTIVITY");
@@ -22,6 +30,7 @@ for (const role of ["Student", "Admin"] as const) {
         expect(requests).not.toContain("admin/dashboard");
         await expect(page.getByRole("heading", { name: "Đợt được tạo gần đây", exact: true })).toHaveCount(0);
       } else {
+        await expect(scanButton).toHaveCount(0);
         await expect(page.locator(".stat").filter({ hasText: "Sinh viên" }).locator("strong")).toHaveText(populated ? "2" : "0");
         await expect(page.getByRole("heading", { name: "Đợt được tạo gần đây", exact: true })).toBeVisible();
         if (populated) await expect(page.locator(".recent-list")).toContainText("ADMIN DEMO ACTIVITY");

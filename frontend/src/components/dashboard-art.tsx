@@ -1,7 +1,4 @@
-import { CampusSkyline } from "./campus-skyline";
-
-export function DashboardArt({ admin }: { admin: boolean }) {
-  if (!admin) return <CampusSkyline />;
+export function DashboardArt() {
   return (
     <svg className="reports-art" viewBox="0 0 450 220" aria-hidden="true" fill="none">
       <g stroke="#96edc7" opacity=".45">

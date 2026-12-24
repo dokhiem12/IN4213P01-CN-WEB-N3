@@ -40,6 +40,8 @@ public sealed record HistoryItem
     public required string Location { get; init; }
     public DateTimeOffset StartAt { get; init; }
     public DateTimeOffset EndAt { get; init; }
+    /// <summary>Sessions the activity can credit; <see cref="RecognizedSessions"/> holds what was actually recognized.</summary>
+    public int? CreditSessions { get; init; }
     public DateTimeOffset RegisteredAt { get; init; }
     public DateTimeOffset? CancelledAt { get; init; }
     public DateTimeOffset? CancellationDeadline { get; init; }

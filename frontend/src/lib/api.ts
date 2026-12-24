@@ -128,6 +128,8 @@ export type History = {
   location: string;
   startAt: string;
   endAt: string;
+  /** Sessions the activity can credit; recognizedSessions holds what was actually recognized. */
+  creditSessions?: number | null;
   registeredAt: string;
   cancelledAt?: string | null;
   cancellationDeadline?: string | null;
@@ -332,6 +334,17 @@ export function activityTime(start: string, end: string) {
 
 export function laborCreditLabel(sessions: number | null) {
   return sessions != null ? `${formatSessions(sessions)} buổi` : "Chưa có số buổi";
+}
+export function dateParts(value: string) {
+  const parts = new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "short",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).formatToParts(new Date(value));
+  return {
+    day: parts.find((p) => p.type === "day")?.value ?? "",
+    month: parts.find((p) => p.type === "month")?.value ?? "",
+  };
 }
 export function formatSessions(sessions: number) {
   return sessions.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
