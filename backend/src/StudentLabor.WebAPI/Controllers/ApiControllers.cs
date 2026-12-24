@@ -39,7 +39,7 @@ public sealed class AuthController(IdentityService service) : AuthenticatedContr
     }
     [HttpPost("login"), EnableRateLimiting("login")]
     public Task<LoginDto> Login(LoginInput input, CancellationToken ct) => service.LoginAsync(input, ct);
-    [HttpPost("change-password"), Authorize, EnableRateLimiting("reset")]
+    [HttpPost("change-password"), Authorize, EnableRateLimiting("change-password")]
     public Task<LoginDto> ChangePassword(ChangePasswordInput input, CancellationToken ct) =>
         service.ChangePasswordAsync(UserId, input, ct);
     [HttpGet("me"), Authorize]
@@ -122,7 +122,7 @@ public sealed class StudentController(IdentityService identity, RegistrationServ
 }
 [Authorize(Roles = "Admin"), Route("api/admin/activities")]
 public sealed class ActivitiesAdminController(ActivityService service, RegistrationService registrations,
-    ParticipationService participation) : AuthenticatedController
+    ParticipationService participation, QrAttendanceService qrAttendance) : AuthenticatedController
 {
     [HttpGet]
     public Task<StudentLabor.Application.Page<ActivityDto>> List([FromQuery] ActivityFilter filter, CancellationToken ct) =>
@@ -191,20 +191,27 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
     public Task<ResultDto> Confirm(Guid id, Guid registrationId,
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LaborResultInput? input, CancellationToken ct) =>
         participation.ConfirmAsync(UserId, id, registrationId, ct, input);
+    [HttpPost("{id:guid}/qr-token")]
+    public Task<QrTokenDto> IssueQrToken(Guid id, IssueQrTokenInput input, CancellationToken ct) =>
+        qrAttendance.IssueQrTokenAsync(id, UserId, input.Mode, ct);
 }
 public sealed record AttendanceInput(AttendanceStatus Status);
 
 [Authorize(Roles = "Student"), Route("api/activities")]
-public sealed class ActivitiesController(ActivityService activities, RegistrationService registrations) : AuthenticatedController
+public sealed class ActivitiesController(RegistrationService registrations,
+    QrAttendanceService qrAttendance) : AuthenticatedController
 {
     [HttpGet]
     public Task<StudentLabor.Application.Page<ActivityDto>> List([FromQuery] ActivityFilter filter, CancellationToken ct) =>
-        activities.ListAsync(filter, true, false, ct);
+        registrations.ListForStudentAsync(UserId, filter, ct);
     [HttpGet("{id:guid}")] public Task<ActivityDto> Get(Guid id, CancellationToken ct) => registrations.GetDetailsAsync(UserId, id, ct);
     [HttpPost("{id:guid}/registrations")] public Task<RegistrationDto> Register(Guid id, CancellationToken ct) => registrations.RegisterAsync(UserId, id, ct);
     [HttpPost("{id:guid}/registrations/{registrationId:guid}/cancel")]
     public Task<RegistrationDto> Cancel(Guid id, Guid registrationId, CancellationToken ct) =>
         registrations.CancelAsync(UserId, id, registrationId, ct);
+    [HttpPost("qr-check-in"), EnableRateLimiting("qr-check-in")]
+    public Task<QrCheckInResultDto> QrCheckIn(QrCheckInInput input, CancellationToken ct) =>
+        qrAttendance.RedeemQrTokenAsync(input, UserId, ct);
 }
 [Authorize(Roles = "Admin"), Route("api/admin/dashboard")]
 public sealed class DashboardController(RegistrationService service) : ControllerBase

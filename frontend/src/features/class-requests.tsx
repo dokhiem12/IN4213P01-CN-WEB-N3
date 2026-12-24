@@ -15,9 +15,12 @@ import {
   activityTime,
   api,
   ApiError,
+  genderEligibilities,
   labels,
+  studentGenders,
   time,
   workCategories,
+  workIntensities,
   type Activity,
   type Page,
   type Session,
@@ -51,6 +54,7 @@ type Member = {
   enrollmentCode: string | null;
   enrollmentMessage: string | null;
   registrationStatus: string | null;
+  gender?: keyof typeof studentGenders | null;
 };
 type RequestEvent = { action: string; actorName: string; memberCount: number; reason: string | null; at: string };
 type Detail = {
@@ -611,8 +615,17 @@ function ApproveForm({ session, detail, onDone }: { session: Session; detail: De
   const [failure, setFailure] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [supplement, setSupplement] = useState<ClassSupplementScope>("None");
+  const [genderEligibility, setGenderEligibility] = useState<keyof typeof genderEligibilities>("All");
   const startHour = summary.preferredSession === "Afternoon" ? "13" : "07";
   const endHour = summary.preferredSession === "Afternoon" ? "16" : "10";
+  const maleCount = detail.members.filter((m) => m.gender === "Male").length;
+  const femaleCount = detail.members.filter((m) => m.gender === "Female").length;
+  const unknownGenderCount = detail.members.length - maleCount - femaleCount;
+  const genderMismatchCount = genderEligibility === "MaleOnly"
+    ? detail.members.length - maleCount
+    : genderEligibility === "FemaleOnly"
+      ? detail.members.length - femaleCount
+      : 0;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -638,6 +651,8 @@ function ApproveForm({ session, detail, onDone }: { session: Session; detail: De
           capacity: Number(form.capacity),
           completionCriteria: form.completionCriteria || null,
           workCategory: form.workCategory,
+          workIntensity: form.workIntensity,
+          genderEligibility,
         },
       });
       onDone(result.outcomes);
@@ -674,6 +689,27 @@ function ApproveForm({ session, detail, onDone }: { session: Session; detail: De
             <select id="workCategory" name="workCategory" defaultValue={summary.preferredWork ?? "CampusCleaning"}>
               {Object.entries(workCategories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
+          ))}
+          {field("workIntensity", "Mức độ công việc", (
+            <select id="workIntensity" name="workIntensity" defaultValue="Mixed">
+              {Object.entries(workIntensities).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          ))}
+          {field("genderEligibility", "Đối tượng giới tính", (
+            <>
+              <select id="genderEligibility" name="genderEligibility" value={genderEligibility}
+                onChange={(event) => setGenderEligibility(event.target.value as keyof typeof genderEligibilities)}>
+                {Object.entries(genderEligibilities).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <small>
+                Danh sách lớp: {maleCount} nam, {femaleCount} nữ{unknownGenderCount > 0 ? `, ${unknownGenderCount} chưa cập nhật` : ""}.
+              </small>
+              {genderMismatchCount > 0 && (
+                <small className="error" role="alert">
+                  Có {genderMismatchCount} thành viên không đáp ứng điều kiện {genderEligibilities[genderEligibility]}. Hãy chọn lại đối tượng hoặc trả lại lớp phó trước khi duyệt.
+                </small>
+              )}
+            </>
           ))}
           {field("startAt", "Bắt đầu", <DateTimeInput id="startAt" name="startAt" label="Bắt đầu"
             defaultValue={`${summary.preferredDate}T${startHour}:00`} invalid={!!fieldErrors.startAt} />)}

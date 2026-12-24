@@ -18,6 +18,20 @@ export const workCategories = {
   CampusCleaning: "Vệ sinh khuôn viên, phòng ban",
   EventSupport: "Phục vụ sự kiện",
 };
+export const workIntensities = {
+  Light: "Nhẹ",
+  Heavy: "Nặng",
+  Mixed: "Hỗn hợp",
+};
+export const studentGenders = {
+  Male: "Nam",
+  Female: "Nữ",
+};
+export const genderEligibilities = {
+  All: "Tất cả sinh viên",
+  MaleOnly: "Chỉ nam",
+  FemaleOnly: "Chỉ nữ",
+};
 export const weatherConditions = {
   LightRain: "Mưa nhỏ",
   HeavyRain: "Mưa lớn",
@@ -58,12 +72,17 @@ export type Activity = {
   observedAt?: string;
   selfCancellationDeadline?: string | null;
   workCategory?: keyof typeof workCategories;
+  workIntensity?: keyof typeof workIntensities;
+  genderEligibility?: keyof typeof genderEligibilities;
   weather?: keyof typeof weatherConditions | null;
   weatherNote?: string | null;
   endedEarlyAt?: string | null;
   registrationBlockCode: string | null;
   priorityClassName?: string | null;
   priorityUntil?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  allowedRadiusMeters?: number | null;
 };
 export type Student = {
   id: string;
@@ -75,8 +94,32 @@ export type Student = {
   cohort?: string | null;
   schoolEmail?: string | null;
   phone?: string | null;
+  gender?: keyof typeof studentGenders | null;
   totalRecognizedSessions: number;
   isClassRepresentative?: boolean;
+};
+export type AttendanceVisitKind = "CheckIn" | "CheckOut";
+export type LocationCheckStatus = "Verified" | "OutOfRange" | "Unavailable" | "NotConfigured";
+export type QrTokenResponse = {
+  token: string;
+  mode: AttendanceVisitKind;
+  expiresAt: string;
+  rotateSeconds: number;
+};
+export type QrCheckInLocation = {
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracyMeters?: number | null;
+};
+export type QrCheckInResponse = {
+  activityId: string;
+  activityTitle: string;
+  mode: AttendanceVisitKind;
+  recordedAt: string;
+  isLate: boolean;
+  alreadyRecorded: boolean;
+  locationStatus?: LocationCheckStatus;
+  distanceMeters?: number | null;
 };
 export type History = {
   id: string;
@@ -100,6 +143,12 @@ export type History = {
   attendance: string | null;
   checkedInAt?: string | null;
   checkedOutAt?: string | null;
+  checkInLocationStatus?: LocationCheckStatus | null;
+  checkInDistanceMeters?: number | null;
+  checkInAccuracyMeters?: number | null;
+  checkOutLocationStatus?: LocationCheckStatus | null;
+  checkOutDistanceMeters?: number | null;
+  checkOutAccuracyMeters?: number | null;
   recognizedSessions: number | null;
   recognitionReason?: string | null;
   workArea?: string | null;
@@ -262,6 +311,8 @@ export const labels: Record<string, string> = {
   ASSIGNMENT_ONLY: "Nhận theo danh sách",
   REMOVED_BY_ORGANIZER: "Đã bị loại khỏi đợt",
   PARTICIPANT_NOT_ELIGIBLE: "Không thuộc đối tượng tham gia",
+  GENDER_PROFILE_MISSING: "Chưa cập nhật giới tính",
+  GENDER_NOT_ELIGIBLE: "Không thuộc đối tượng giới tính",
   CLASS_PRIORITY_WINDOW: "Đang ưu tiên lớp tổ chức",
 };
 export function time(value: string) {
@@ -317,6 +368,35 @@ export async function api<T>(
 ): Promise<T> {
   const response = await apiRequest(path, session, method, body);
   return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export function issueQrToken(
+  activityId: string,
+  mode: AttendanceVisitKind,
+  session: Session,
+): Promise<QrTokenResponse> {
+  return api<QrTokenResponse>(
+    `admin/activities/${activityId}/qr-token`,
+    session,
+    "POST",
+    { mode },
+  );
+}
+
+export function redeemQrCheckIn(
+  token: string,
+  session: Session,
+  location?: QrCheckInLocation,
+): Promise<QrCheckInResponse> {
+  const body: Record<string, unknown> = { token };
+  if (location?.latitude != null && location?.longitude != null) {
+    body.latitude = location.latitude;
+    body.longitude = location.longitude;
+    if (location.accuracyMeters != null) {
+      body.accuracyMeters = location.accuracyMeters;
+    }
+  }
+  return api<QrCheckInResponse>("activities/qr-check-in", session, "POST", body);
 }
 
 export async function apiRequest(

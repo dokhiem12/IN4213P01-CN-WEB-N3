@@ -104,13 +104,19 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                               attendance.CheckedInAt, attendance.CheckedOutAt, result.RecognitionReason,
                               registration.AssignedBy != null, registration.RemovalReason, registration.WorkArea, false,
                               registration.IsAreaLeader, review == null ? null :
-                                  new ParticipationReviewDto(review.Rating, review.Comment, review.ReviewedAt), false))
+                                  new ParticipationReviewDto(review.Rating, review.Comment, review.ReviewedAt), false,
+                              (LocationCheckStatus?)attendance.CheckInLocationStatus, attendance.CheckInDistanceMeters,
+                              attendance.CheckInAccuracyMeters, (LocationCheckStatus?)attendance.CheckOutLocationStatus,
+                              attendance.CheckOutDistanceMeters, attendance.CheckOutAccuracyMeters))
             .Skip(Page<ActivityRegistration>.Offset(page)).Take(Page<ActivityRegistration>.Size + 1).ToListAsync(ct);
         return Page<ActivityRegistration>.From(rows, page);
     }
 
     public Task<LaborRegistration?> FindRegistrationAsync(Guid activityId, Guid id, CancellationToken ct) =>
         db.Registrations.SingleOrDefaultAsync(x => x.ActivityId == activityId && x.Id == id, ct);
+
+    public Task<LaborRegistration?> FindActiveRegistrationAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
+        NotCancelled(db).SingleOrDefaultAsync(x => x.ActivityId == activityId && x.StudentId == studentId, ct);
 
     public Task<Attendance?> FindAttendanceAsync(Guid registrationId, CancellationToken ct) =>
         db.Attendances.SingleOrDefaultAsync(x => x.RegistrationId == registrationId, ct);

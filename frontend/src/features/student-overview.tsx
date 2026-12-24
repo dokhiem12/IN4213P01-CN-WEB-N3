@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import {
   ArrowRight, Briefcase, CalendarCheck, CalendarClock, CalendarDays, ChevronRight,
-  CircleCheck, ClipboardList, Leaf, NotebookText, Sparkles, Sprout, type LucideIcon,
+  CircleCheck, ClipboardList, Leaf, NotebookText, ScanLine, Sparkles, Sprout, type LucideIcon,
 } from "lucide-react";
 import { ActivityCover } from "@/components/activity-cover";
 import { GardenTree, type GardenPlant } from "@/components/garden";
+import { Button } from "@/components/ui/button";
 import { StudentCompletionCard } from "@/features/completion";
+import { StudentQrScannerModal } from "@/features/qr-attendance";
 import { activityLocation, activityTitle } from "@/lib/display-labels";
 import { useData } from "@/lib/use-data";
 import {
@@ -88,6 +91,7 @@ function subline(progress: LaborProgress | null) {
 }
 
 export function StudentOverview({ session }: { session: Session }) {
+  const [scannerOpen, setScannerOpen] = useState(false);
   const dashboard = useData<StudentDashboard>("students/me/dashboard", session);
   const completion = useData<LaborProgress>("students/me/completion", session);
   const results = useData<Page<History>>("students/me/registrations?status=Completed&page=1", session);
@@ -104,6 +108,9 @@ export function StudentOverview({ session }: { session: Session }) {
               <Link className="btn primary" href="/student/activities">
                 <Briefcase size={16} aria-hidden="true" /> Tìm đợt lao động
               </Link>
+              <Button variant="outline" onClick={() => setScannerOpen(true)}>
+                <ScanLine size={16} aria-hidden="true" /> Quét QR điểm danh
+              </Button>
               <Link className="btn" href="/student/chat">
                 <Sparkles size={16} aria-hidden="true" /> Hỏi Trợ lý AI
               </Link>
@@ -112,6 +119,13 @@ export function StudentOverview({ session }: { session: Session }) {
         </div>
         {data && <GardenStats data={data} />}
       </section>
+      {scannerOpen && (
+        <StudentQrScannerModal
+          session={session}
+          onClose={() => setScannerOpen(false)}
+          onSuccess={dashboard.reload}
+        />
+      )}
       {dashboard.error
         ? <p role="alert" className="error">{dashboard.error}</p>
         : !data && <p role="status">Đang tải dữ liệu…</p>}

@@ -18,6 +18,8 @@ import {
   FileText,
   MapPin,
   Plus,
+  QrCode,
+  ScanLine,
   Send,
   Search,
   UserPlus,
@@ -25,6 +27,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   KeyRound,
+  Lock,
   LogOut,
   MessageSquare,
   MessagesSquare,
@@ -66,6 +69,7 @@ import { ActivityWeek } from "@/features/activity-week";
 import { weekStart } from "@/features/activity-week-data";
 import { registrationPrompt } from "@/lib/registration";
 import { NotificationBell } from "@/features/notifications";
+import { AdminQrModal, StudentQrScannerModal } from "@/features/qr-attendance";
 import { StudentDetail } from "@/features/student-detail";
 import { WeatherAction, WeatherUndo, WorkAreaPanel } from "@/features/field-operations";
 import { streamChat } from "@/lib/chat-stream";
@@ -77,19 +81,22 @@ import {
   dateParts,
   enrollmentModes,
   formatSessions,
+  genderEligibilities,
   laborCreditLabel,
   labels,
   activityTime,
+  studentGenders,
   time,
   weatherConditions,
   workCategories,
+  workIntensities,
   type Session,
   type Page,
   type Activity,
   type Student,
   type History,
+  type LocationCheckStatus,
   type Chat,
-  type StudentDashboard,
   type AdminDashboard,
 } from "@/lib/api";
 
@@ -325,8 +332,17 @@ function ActivityCard({
   showAvailability: boolean;
 }) {
   const date = dateParts(activity.startAt);
+  const genderLocked = showAvailability &&
+    (activity.registrationBlockCode === "GENDER_PROFILE_MISSING" || activity.registrationBlockCode === "GENDER_NOT_ELIGIBLE");
+  const lockReason = activity.registrationBlockCode === "GENDER_PROFILE_MISSING"
+    ? "Hồ sơ của bạn chưa có thông tin giới tính. Vui lòng liên hệ Admin để cập nhật hồ sơ."
+    : activity.registrationBlockCode === "GENDER_NOT_ELIGIBLE"
+      ? (activity.genderEligibility === "MaleOnly"
+        ? "Đợt lao động này chỉ dành cho sinh viên nam."
+        : "Đợt lao động này chỉ dành cho sinh viên nữ.")
+      : null;
   return (
-    <article className="card activity-card">
+    <article className={"card activity-card" + (genderLocked ? " activity-card-locked" : "")}>
       <div className="activity-head">
         <ActivityBadge activity={activity} availability={showAvailability} />
         <span className="hours-chip">{laborCreditLabel(activity.creditSessions)}</span>
@@ -347,7 +363,22 @@ function ActivityCard({
           <MapPin size={14} strokeWidth={1.75} aria-hidden="true" />
           <span>{activityLocation(activity.location)}</span>
         </li>
+        {(activity.genderEligibility && activity.genderEligibility !== "All") || activity.workIntensity ? (
+          <li>
+            <Users size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>
+              {genderEligibilities[activity.genderEligibility ?? "All"]}
+              {activity.workIntensity ? ` · Mức độ: ${workIntensities[activity.workIntensity]}` : ""}
+            </span>
+          </li>
+        ) : null}
       </ul>
+      {lockReason && (
+        <p className="activity-lock-note" role="note">
+          <Lock size={14} aria-hidden="true" />
+          <span>{lockReason}</span>
+        </p>
+      )}
       <div className="activity-foot">
         <div
           className="meter"
@@ -590,6 +621,18 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
                     <strong>{workCategories[data.workCategory]}</strong>
                   </div>
                 )}
+                {data.workIntensity && (
+                  <div className="detail-item">
+                    <span><Briefcase size={16} aria-hidden="true" /> Mức độ công việc</span>
+                    <strong>{workIntensities[data.workIntensity]}</strong>
+                  </div>
+                )}
+                {data.genderEligibility && (
+                  <div className="detail-item">
+                    <span><Users size={16} aria-hidden="true" /> Đối tượng giới tính</span>
+                    <strong>{genderEligibilities[data.genderEligibility]}</strong>
+                  </div>
+                )}
                 <div className="detail-item">
                   <span><MapPin size={16} aria-hidden="true" /> Địa điểm</span>
                   <strong>{activityLocation(data.location)}</strong>
@@ -678,14 +721,30 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
                     )}
                   </>
                 ) : (
-                  <Button
-                    disabled={busy || !!data.registrationBlockCode}
-                    onClick={() => action("registrations")}
-                  >
-                    {data.registrationBlockCode
-                      ? labels[data.registrationBlockCode]
-                      : "Đăng ký tham gia"}
-                  </Button>
+                  <>
+                    <Button
+                      disabled={busy || !!data.registrationBlockCode}
+                      onClick={() => action("registrations")}
+                    >
+                      {data.registrationBlockCode && <Lock size={16} aria-hidden="true" />}
+                      {data.registrationBlockCode
+                        ? labels[data.registrationBlockCode]
+                        : "Đăng ký tham gia"}
+                    </Button>
+                    {(data.registrationBlockCode === "GENDER_PROFILE_MISSING" ||
+                      data.registrationBlockCode === "GENDER_NOT_ELIGIBLE") && (
+                      <p className="activity-lock-note" role="note">
+                        <Lock size={14} aria-hidden="true" />
+                        <span>
+                          {data.registrationBlockCode === "GENDER_PROFILE_MISSING"
+                            ? "Hồ sơ của bạn chưa có thông tin giới tính. Vui lòng liên hệ Admin để cập nhật hồ sơ."
+                            : data.genderEligibility === "MaleOnly"
+                              ? "Đợt lao động này chỉ dành cho sinh viên nam."
+                              : "Đợt lao động này chỉ dành cho sinh viên nữ."}
+                        </span>
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
               {failure && (
@@ -974,6 +1033,10 @@ function Profile({ session }: { session: Session }) {
                   <div><dt>Khóa học</dt><dd>{data.cohort || "Chưa cập nhật"}</dd></div>
                   <div><dt>Email trường</dt><dd>{data.schoolEmail || "Chưa cập nhật"}</dd></div>
                   <div><dt>Số điện thoại</dt><dd>{data.phone || "Chưa cập nhật"}</dd></div>
+                  <div>
+                    <dt>Giới tính</dt>
+                    <dd>{data.gender ? studentGenders[data.gender] : "Chưa cập nhật (liên hệ Admin nếu cần bổ sung)"}</dd>
+                  </div>
               </dl>
             </section>
             <section className="card profile-hours">
@@ -1126,6 +1189,8 @@ function Registrations({
     [selected, setSelected] = useState<string[]>([]),
     [lateOnly, setLateOnly] = useState(false);
   const [review, setReview] = useState<History | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const base = "admin/activities/" + activityId + "/registrations";
   const { data, error, reload } = useData<Page<History>>(
     (activityId ? base : "students/me/registrations") + "?page=" + page + (activityId && lateOnly ? "&late=true" : ""),
@@ -1256,23 +1321,53 @@ function Registrations({
           : "Theo dõi điểm danh, số buổi được công nhận và đánh giá của cán bộ theo từng đợt."}
         icon={ClipboardList}
         actions={activityId ? (
-          ended && !locked && (
+          started && !locked && (
             <>
-              <Button variant="outline" disabled={busy} onClick={() => void markUnrecordedAbsent()}>
-                Ghi vắng người chưa điểm danh
+              <Button variant="outline" disabled={busy} onClick={() => setQrOpen(true)}>
+                <QrCode size={15} strokeWidth={1.75} aria-hidden="true" />
+                Mở QR điểm danh
               </Button>
-              <Button disabled={busy} onClick={() => void confirmPresent()}>
-                Công nhận đủ cho người có mặt
-              </Button>
+              {ended && (
+                <>
+                  <Button variant="outline" disabled={busy} onClick={() => void markUnrecordedAbsent()}>
+                    Ghi vắng người chưa điểm danh
+                  </Button>
+                  <Button disabled={busy} onClick={() => void confirmPresent()}>
+                    Công nhận đủ cho người có mặt
+                  </Button>
+                </>
+              )}
             </>
           )
         ) : (
-          <Link className="btn primary" href="/student/activities">
-            <Briefcase size={15} strokeWidth={1.75} aria-hidden="true" />
-            Tìm đợt lao động
-          </Link>
+          <>
+            <Button variant="outline" onClick={() => setScannerOpen(true)}>
+              <ScanLine size={15} strokeWidth={1.75} aria-hidden="true" />
+              Quét QR điểm danh
+            </Button>
+            <Link className="btn primary" href="/student/activities">
+              <Briefcase size={15} strokeWidth={1.75} aria-hidden="true" />
+              Tìm đợt lao động
+            </Link>
+          </>
         )}
       />
+      {activityId && activity && qrOpen && (
+        <AdminQrModal
+          session={session}
+          activityId={activityId}
+          title={activity.title}
+          onRefresh={reload}
+          onClose={() => setQrOpen(false)}
+        />
+      )}
+      {!activityId && scannerOpen && (
+        <StudentQrScannerModal
+          session={session}
+          onClose={() => setScannerOpen(false)}
+          onSuccess={() => reload()}
+        />
+      )}
       <Feedback error={error} loading={!data} />
       {failure && <p className="error" role="alert">{failure}</p>}
       {message && <p className="success" role="status">{message}</p>}
@@ -1405,7 +1500,17 @@ function Registrations({
                         <span className="badge status-closed">Đến muộn</span>
                       </div>
                     )}
+                    <LocationWarningBadge
+                      status={x.checkInLocationStatus}
+                      distanceMeters={x.checkInDistanceMeters}
+                      accuracyMeters={x.checkInAccuracyMeters}
+                    />
                     {x.checkedOutAt && <div className="cell-sub">Check-out {time(x.checkedOutAt)}</div>}
+                    <LocationWarningBadge
+                      status={x.checkOutLocationStatus}
+                      distanceMeters={x.checkOutDistanceMeters}
+                      accuracyMeters={x.checkOutAccuracyMeters}
+                    />
                   </td>
                   <td role="cell" data-label="Kết quả công nhận">
                     {x.recognizedSessions != null ? (
@@ -1463,6 +1568,43 @@ function Registrations({
     </>
   );
 }
+function LocationWarningBadge({
+  status,
+  distanceMeters,
+  accuracyMeters,
+}: {
+  status?: LocationCheckStatus | null;
+  distanceMeters?: number | null;
+  accuracyMeters?: number | null;
+}) {
+  if (!status || status === "NotConfigured") return null;
+  const dist = distanceMeters != null ? Math.round(distanceMeters) : null;
+  const acc = accuracyMeters != null ? Math.round(accuracyMeters) : null;
+  if (status === "OutOfRange") {
+    return (
+      <div className="cell-sub">
+        <span className="badge status-closed">
+          Ngoài vùng{dist != null ? ` (cách ${dist}m${acc != null ? `, ±${acc}m` : ""})` : ""}
+        </span>
+      </div>
+    );
+  }
+  if (status === "Unavailable") {
+    return (
+      <div className="cell-sub">
+        <span className="badge status-draft">Không có GPS</span>
+      </div>
+    );
+  }
+  return (
+    <div className="cell-sub">
+      <span className="badge status-registered">
+        Đúng vị trí{dist != null ? ` (cách ${dist}m)` : ""}
+      </span>
+    </div>
+  );
+}
+
 function Editor({
   session,
   kind,
@@ -1478,6 +1620,9 @@ function Editor({
     creating ? "auth/me" : endpoint,
     session,
   );
+  const formRef = useRef<HTMLFormElement>(null);
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [gpsNote, setGpsNote] = useState("");
   const [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
@@ -1504,6 +1649,9 @@ function Editor({
     location: "vd. Sân trường khu A",
     capacity: "vd. 30",
     creditSessions: "vd. 2",
+    latitude: "vd. 10.029934",
+    longitude: "vd. 105.770615",
+    allowedRadiusMeters: "vd. 200",
   };
   const hints: Record<string, string> = {
     initialPassword: "Mật khẩu ban đầu dài 12–256 ký tự.",
@@ -1511,7 +1659,11 @@ function Editor({
     registrationDeadline: "Áp dụng cho sinh viên tự đăng ký. Để trống để nhận đến trước giờ bắt đầu.",
     eligibleFaculty: "Nhập tên khoa như trong hồ sơ sinh viên.",
     eligibleClassName: "Nhập tên lớp như trong hồ sơ sinh viên.",
+    genderEligibility: !creating && Number(data?.registeredCount) > 0
+      ? "Đợt đã có người đăng ký nên không thể thay đổi điều kiện giới tính."
+      : "Mức độ công việc và đối tượng giới tính là hai lựa chọn độc lập.",
     startAt: "Tránh khung giờ dành cho thống kê và cấp giấy (mặc định 13:00–17:00 thứ Bảy).",
+    allowedRadiusMeters: "Từ 20 đến 5.000 mét (mặc định 200m nếu có tọa độ). Chỉ cảnh báo, không chặn điểm danh.",
   };
   const router = useRouter();
   const sections: { title: string; note: string; fields: [string, string, boolean?][] }[] =
@@ -1539,6 +1691,7 @@ function Editor({
             ["faculty", "Khoa"],
             ["major", "Ngành học (tùy chọn)"],
             ["cohort", "Khóa học (tùy chọn)"],
+            ["gender", "Giới tính (tùy chọn)"],
           ],
         },
         {
@@ -1557,6 +1710,7 @@ function Editor({
           fields: [
             ["title", "Tên công việc", true],
             ["workCategory", "Loại công việc"],
+            ["workIntensity", "Mức độ công việc"],
             ["description", "Mô tả công việc", true],
             ["completionCriteria", "Tiêu chí hoàn thành (tùy chọn)", true],
             ["location", "Địa điểm", true],
@@ -1578,20 +1732,82 @@ function Editor({
           note: "Để trống khoa và lớp để nhận sinh viên từ mọi khoa, lớp.",
           fields: [
             ["enrollmentMode", "Cách nhận danh sách", true],
+            ["genderEligibility", "Đối tượng giới tính", true],
             ["eligibleFaculty", "Khoa được tham gia (tùy chọn)"],
             ["eligibleClassName", "Lớp được tham gia (tùy chọn)"],
           ],
         },
+        {
+          title: "Vị trí GPS điểm danh (tùy chọn)",
+          note: "Bỏ trống nếu không kiểm tra vị trí khi quét QR. Khi có tọa độ, sinh viên quét ngoài bán kính chỉ bị gắn cảnh báo (không chặn).",
+          fields: [
+            ["latitude", "Vĩ độ (Latitude)"],
+            ["longitude", "Kinh độ (Longitude)"],
+            ["allowedRadiusMeters", "Bán kính cho phép (mét)"],
+          ],
+        },
       ];
+  function setGpsInputs(lat: string, lng: string, radius?: string) {
+    const form = formRef.current;
+    if (!form) return;
+    const latInput = form.elements.namedItem("latitude") as HTMLInputElement | null;
+    const lngInput = form.elements.namedItem("longitude") as HTMLInputElement | null;
+    const radiusInput = form.elements.namedItem("allowedRadiusMeters") as HTMLInputElement | null;
+    if (latInput) latInput.value = lat;
+    if (lngInput) lngInput.value = lng;
+    if (radiusInput && radius !== undefined) radiusInput.value = radius;
+  }
+  function captureCurrentGps() {
+    if (typeof window === "undefined" || !navigator.geolocation) {
+      setGpsNote("Trình duyệt không hỗ trợ lấy vị trí GPS.");
+      return;
+    }
+    setGpsBusy(true);
+    setGpsNote("Đang lấy tọa độ hiện tại…");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const form = formRef.current;
+        const radiusInput = form?.elements.namedItem("allowedRadiusMeters") as HTMLInputElement | null;
+        const nextRadius = radiusInput && radiusInput.value.trim() ? undefined : "200";
+        setGpsInputs(
+          position.coords.latitude.toFixed(6),
+          position.coords.longitude.toFixed(6),
+          nextRadius,
+        );
+        const accuracy = Number.isFinite(position.coords.accuracy)
+          ? ` (sai số ±${Math.round(position.coords.accuracy)}m)`
+          : "";
+        setGpsNote(`Đã điền tọa độ hiện tại${accuracy}.`);
+        setGpsBusy(false);
+      },
+      (geoError) => {
+        setGpsNote(
+          geoError.code === geoError.PERMISSION_DENIED
+            ? "Bạn đã từ chối quyền vị trí. Hãy cấp quyền hoặc nhập tọa độ thủ công."
+            : "Không lấy được tọa độ hiện tại. Hãy thử lại hoặc nhập thủ công.",
+        );
+        setGpsBusy(false);
+      },
+      { enableHighAccuracy: true, timeout: 8_000, maximumAge: 10_000 },
+    );
+  }
+  function clearGpsCoordinates() {
+    setGpsInputs("", "", "");
+    setGpsNote("Đã xóa tọa độ GPS.");
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setFailure("");
     setFieldErrors({});
-    const values: Record<string, string | number | null> = Object.fromEntries(
+    const values: Record<string, string | number | boolean | null> = Object.fromEntries(
       new FormData(event.currentTarget),
     ) as Record<string, string>;
     try {
+      if (kind === "students" && values.gender === "") {
+        values.gender = null;
+        if (!creating) values.clearGender = true;
+      }
       if (kind === "activities") {
         values.capacity = Number(values.capacity);
         if ("creditSessions" in values) values.creditSessions = Number(values.creditSessions);
@@ -1607,6 +1823,21 @@ function Editor({
         if (deadline && !Number.isFinite(deadline.getTime()))
           throw new Error("Vui lòng nhập hạn đăng ký hợp lệ.");
         values.registrationDeadline = deadline?.toISOString() ?? null;
+        const parseOptionalNumber = (raw: unknown) => {
+          const text = String(raw ?? "").trim();
+          if (!text) return null;
+          const parsed = Number(text);
+          return Number.isFinite(parsed) ? parsed : Number.NaN;
+        };
+        values.latitude = parseOptionalNumber(values.latitude);
+        values.longitude = parseOptionalNumber(values.longitude);
+        values.allowedRadiusMeters = parseOptionalNumber(values.allowedRadiusMeters);
+        if (
+          Number.isNaN(values.latitude) ||
+          Number.isNaN(values.longitude) ||
+          Number.isNaN(values.allowedRadiusMeters)
+        )
+          throw new Error("Vui lòng nhập tọa độ và bán kính GPS hợp lệ.");
       }
       await api(endpoint, session, creating ? "POST" : "PUT", values);
       router.push("/admin/" + kind);
@@ -1658,17 +1889,32 @@ function Editor({
         </p>
       )}
       {data && (
-        <form className="card form-card" onSubmit={submit}>
+        <form ref={formRef} className="card form-card" onSubmit={submit}>
           {sections.map((section) => (
             <div className="form-section" key={section.title}>
               <div className="form-section-head">
                 <h2>{section.title}</h2>
                 <p>{section.note}</p>
               </div>
+              {kind === "activities" && section.title.startsWith("Vị trí GPS") && (
+                <div className="gps-editor-toolbar">
+                  <Button type="button" variant="outline" className="sm" disabled={busy || gpsBusy}
+                    onClick={captureCurrentGps}>
+                    <MapPin size={15} aria-hidden="true" />
+                    {gpsBusy ? "Đang lấy tọa độ…" : "Lấy tọa độ hiện tại"}
+                  </Button>
+                  <Button type="button" variant="outline" className="sm" disabled={busy || gpsBusy}
+                    onClick={clearGpsCoordinates}>
+                    Xóa tọa độ
+                  </Button>
+                  {gpsNote && <span className="gps-editor-note" role="status">{gpsNote}</span>}
+                </div>
+              )}
               <div className="form-grid">
                 {section.fields.map(([name, label, full]) => {
                   const date = name.endsWith("At") || name === "registrationDeadline";
-                  const numeric = name === "capacity" || name === "creditSessions";
+                  const numeric = name === "capacity" || name === "creditSessions" || name === "allowedRadiusMeters";
+                  const coordinate = name === "latitude" || name === "longitude";
                   let value = creating ? "" : String(data[name] ?? "");
                   if (date && value)
                     value = new Date(new Date(value).getTime() + 7 * 3600000)
@@ -1683,15 +1929,40 @@ function Editor({
                       {date ? (
                         <DateTimeInput id={name} name={name} label={label} defaultValue={value}
                           optional={name === "registrationDeadline"} invalid={!!fieldErrors[name]?.length} />
-                      ) : name === "enrollmentMode" || name === "workCategory" ? (
-                        <select id={name} name={name}
-                          defaultValue={value || (name === "workCategory" ? "CampusCleaning" : "SelfRegistration")}
-                          aria-invalid={Boolean(fieldErrors[name]?.length)}
-                          aria-describedby={fieldErrors[name]?.length ? name + "-error" : undefined}>
-                          {Object.entries(name === "workCategory" ? workCategories : enrollmentModes).map(([mode, label]) => (
-                            <option key={mode} value={mode}>{label}</option>
-                          ))}
-                        </select>
+                      ) : name === "enrollmentMode" || name === "workCategory" || name === "workIntensity" || name === "genderEligibility" || name === "gender" ? (
+                        (() => {
+                          const options = name === "workCategory"
+                            ? workCategories
+                            : name === "workIntensity"
+                              ? workIntensities
+                              : name === "genderEligibility"
+                                ? genderEligibilities
+                                : name === "gender"
+                                  ? studentGenders
+                                  : enrollmentModes;
+                          const fallback = name === "workCategory"
+                            ? "CampusCleaning"
+                            : name === "workIntensity"
+                              ? "Mixed"
+                              : name === "genderEligibility"
+                                ? "All"
+                                : name === "gender"
+                                  ? ""
+                                  : "SelfRegistration";
+                          const lockedGender = name === "genderEligibility" && !creating && Number(data.registeredCount) > 0;
+                          return (
+                            <select id={name} name={name}
+                              defaultValue={value || fallback}
+                              disabled={lockedGender}
+                              aria-invalid={Boolean(fieldErrors[name]?.length)}
+                              aria-describedby={fieldErrors[name]?.length ? name + "-error" : undefined}>
+                              {name === "gender" && <option value="">Chưa cập nhật</option>}
+                              {Object.entries(options).map(([mode, label]) => (
+                                <option key={mode} value={mode}>{label}</option>
+                              ))}
+                            </select>
+                          );
+                        })()
                       ) : name === "description" || name === "completionCriteria" ? (
                         <textarea
                           id={name}
@@ -1707,15 +1978,15 @@ function Editor({
                         <input
                           id={name}
                           name={name}
-                          required={!["registrationDeadline", "eligibleFaculty", "eligibleClassName", "major", "cohort", "schoolEmail", "phone"].includes(name)}
+                          required={!["registrationDeadline", "eligibleFaculty", "eligibleClassName", "major", "cohort", "schoolEmail", "phone", "latitude", "longitude", "allowedRadiusMeters"].includes(name)}
                           placeholder={placeholders[name]}
                           defaultValue={value}
-                          type={numeric ? "number" : name === "initialPassword" ? "password"
+                          type={numeric || coordinate ? "number" : name === "initialPassword" ? "password"
                             : name === "schoolEmail" ? "email" : name === "phone" ? "tel" : "text"}
-                          min={numeric ? 1 : undefined}
-                          max={numeric ? 2147483647 : undefined}
-                          step={numeric ? "1" : undefined}
-                          minLength={name === "initialPassword" ? 12 : 1}
+                          min={name === "latitude" ? -90 : name === "longitude" ? -180 : name === "allowedRadiusMeters" ? 20 : numeric ? 1 : undefined}
+                          max={name === "latitude" ? 90 : name === "longitude" ? 180 : name === "allowedRadiusMeters" ? 5000 : numeric ? 2147483647 : undefined}
+                          step={coordinate ? "any" : numeric ? "1" : undefined}
+                          minLength={name === "initialPassword" ? 12 : coordinate || numeric ? undefined : 1}
                           maxLength={maximumLengths[name]}
                           aria-invalid={Boolean(fieldErrors[name]?.length)}
                           aria-describedby={fieldErrors[name]?.length ? name + "-error" : undefined}

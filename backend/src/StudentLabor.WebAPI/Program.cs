@@ -81,10 +81,16 @@ builder.Services.AddRateLimiter(options =>
         _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("reset", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("change-password", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue("sub") ?? context.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("chat", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirstValue("sub") ?? "anonymous",
         _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("qr-check-in", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue("sub") ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+        _ => new() { PermitLimit = 15, Window = TimeSpan.FromMinutes(1) }));
 });
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 32_768);
 var app = builder.Build();

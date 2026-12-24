@@ -7,6 +7,7 @@ import "./schedule.css";
 import "./activity-week.css";
 import "./feedback.css";
 import "./garden.css";
+import "./qr-attendance.css";
 import "./motion.css";
 import { AuthProvider } from "@/features/auth-context";
 export const metadata: Metadata = {

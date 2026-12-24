@@ -9,15 +9,16 @@ namespace StudentLabor.Application.Features.Registrations;
 
 public sealed record ActivitySnapshot(Guid Id, string Title, string Location, DateTimeOffset StartAt,
     DateTimeOffset EndAt, int? CreditSessions, DateTimeOffset? RegistrationDeadline = null,
-    EnrollmentMode EnrollmentMode = EnrollmentMode.SelfRegistration, string? CompletionCriteria = null)
+    EnrollmentMode EnrollmentMode = EnrollmentMode.SelfRegistration, string? CompletionCriteria = null,
+    GenderEligibility GenderEligibility = GenderEligibility.All)
 {
     public static ActivitySnapshot From(LaborActivity activity) =>
         new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditSessions,
-            activity.RegistrationDeadline, activity.EnrollmentMode, activity.CompletionCriteria);
+            activity.RegistrationDeadline, activity.EnrollmentMode, activity.CompletionCriteria, activity.GenderEligibility);
 
     public static ActivitySnapshot From(ActivityDto activity) =>
         new(activity.Id, activity.Title, activity.Location, activity.StartAt, activity.EndAt, activity.CreditSessions,
-            activity.RegistrationDeadline, activity.EnrollmentMode, activity.CompletionCriteria);
+            activity.RegistrationDeadline, activity.EnrollmentMode, activity.CompletionCriteria, activity.GenderEligibility);
 }
 
 public sealed record RegistrationDto(Guid Id, Guid ActivityId, RegistrationStatus Status, int RemainingSlots,
@@ -65,7 +66,10 @@ public sealed record ActivityRegistration(Guid Id, string StudentCode, string Fu
     decimal? RecognizedSessions, DateTimeOffset? CancelledAt = null, DateTimeOffset? CheckedInAt = null,
     DateTimeOffset? CheckedOutAt = null, string? RecognitionReason = null, bool IsAssigned = false,
     string? RemovalReason = null, string? WorkArea = null, bool IsLate = false, bool IsAreaLeader = false,
-    ParticipationReviewDto? Review = null, bool CanReview = false);
+    ParticipationReviewDto? Review = null, bool CanReview = false,
+    LocationCheckStatus? CheckInLocationStatus = null, double? CheckInDistanceMeters = null,
+    double? CheckInAccuracyMeters = null, LocationCheckStatus? CheckOutLocationStatus = null,
+    double? CheckOutDistanceMeters = null, double? CheckOutAccuracyMeters = null);
 public sealed record StudentDashboard(decimal TotalRecognizedHours, int CompletedCount, int RegistrationCount,
     int UpcomingCount, IReadOnlyList<HistoryItem> Upcoming, decimal TotalRecognizedSessions,
     IReadOnlyList<HistoryItem>? CancelledActivities = null);
@@ -98,6 +102,7 @@ public interface IRegistrationRepository
     Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page, DateTimeOffset? checkedInAfter,
         CancellationToken ct);
     Task<LaborRegistration?> FindRegistrationAsync(Guid activityId, Guid id, CancellationToken ct);
+    Task<LaborRegistration?> FindActiveRegistrationAsync(Guid activityId, Guid studentId, CancellationToken ct);
     Task<Attendance?> FindAttendanceAsync(Guid registrationId, CancellationToken ct);
     Task<IReadOnlyList<LaborRegistration>> FindUnrecordedRegistrationsAsync(Guid activityId, CancellationToken ct);
     Task<IReadOnlyList<LaborRegistration>> FindPresentWithoutResultAsync(Guid activityId, CancellationToken ct);
@@ -142,6 +147,15 @@ public static class RegistrationRules
         return activity.EnrollmentMode == EnrollmentMode.SelfRegistration ? "ASSIGNMENT_NOT_ALLOWED" : null;
     }
 
+    public static string? GenderBlock(GenderEligibility eligibility, StudentGender? gender) => eligibility switch
+    {
+        GenderEligibility.MaleOnly when gender is null => "GENDER_PROFILE_MISSING",
+        GenderEligibility.FemaleOnly when gender is null => "GENDER_PROFILE_MISSING",
+        GenderEligibility.MaleOnly when gender != StudentGender.Male => "GENDER_NOT_ELIGIBLE",
+        GenderEligibility.FemaleOnly when gender != StudentGender.Female => "GENDER_NOT_ELIGIBLE",
+        _ => null
+    };
+
     public static AppException Error(string code) => code switch
     {
         "ACTIVITY_STARTED" => Started(),
@@ -151,6 +165,8 @@ public static class RegistrationRules
         "ASSIGNMENT_ONLY" => new(code, "Đợt này nhận sinh viên qua danh sách do cán bộ gán."),
         "ASSIGNMENT_NOT_ALLOWED" => new(code, "Cách nhận danh sách của đợt chỉ cho phép sinh viên tự đăng ký."),
         "PARTICIPANT_NOT_ELIGIBLE" => new(code, "Sinh viên không thuộc khoa hoặc lớp được nhận vào đợt."),
+        "GENDER_PROFILE_MISSING" => new(code, "Hồ sơ của bạn chưa có thông tin giới tính. Vui lòng liên hệ Admin để cập nhật hồ sơ."),
+        "GENDER_NOT_ELIGIBLE" => new(code, "Bạn không thuộc đối tượng giới tính được đăng ký đợt này."),
         "ALREADY_REGISTERED" => new(code, "Bạn đã đăng ký đợt này."),
         "REMOVED_BY_ORGANIZER" => new(code, "Ban tổ chức đã loại bạn khỏi đợt này nên không thể tự đăng ký lại."),
         "REGISTRATION_NOT_REMOVED" => new(code, "Chỉ khôi phục được đăng ký đã bị ban tổ chức loại."),
@@ -172,10 +188,16 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
     ITransaction transaction, TimeProvider clock, CompletionService completion,
     NotificationService? notifications = null, IClassRequestActivityReader? classRequests = null)
 {
+    public async Task<Page<ActivityDto>> ListForStudentAsync(Guid userId, ActivityFilter filter, CancellationToken ct)
+    {
+        var student = await identity.RequireStudentAsync(userId, ct);
+        return await activities.ListAsync(filter, true, false, ct, viewer: new StudentViewerContext(student.Gender));
+    }
+
     public async Task<Page<ActivityDto>> AvailableActivitiesAsync(Guid userId, ActivityFilter filter, CancellationToken ct)
     {
         var student = await identity.RequireStudentAsync(userId, ct);
-        return await activities.ListAsync(filter, true, true, ct, student.Id);
+        return await activities.ListAsync(filter, true, true, ct, student.Id, new StudentViewerContext(student.Gender));
     }
 
     public async Task<ActivityDto> GetDetailsAsync(Guid userId, Guid activityId, CancellationToken ct)
@@ -184,7 +206,7 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
         var activity = await activities.RequireAsync(activityId, true, false, ct);
         var count = await activityRepository.CountRegistrationsAsync(activityId, ct);
         var now = clock.GetUtcNow();
-        var reason = await GetBlockAsync(activity, student.Id, student.ClassName, count, now, ct);
+        var reason = await GetBlockAsync(activity, student.Id, student.ClassName, student.Gender, count, now, ct);
         var details = ActivityService.Describe(activity, count, now) with { RegistrationBlockCode = reason };
         if (details.CancellationReason is not null && !await repository.HasCancellationNoticeAsync(activityId, student.Id, ct))
             details = details with { CancellationReason = null };
@@ -203,7 +225,7 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
 
             var count = await activityRepository.CountRegistrationsAsync(activityId, token);
             var now = clock.GetUtcNow();
-            var reason = await GetBlockAsync(activity, student.Id, student.ClassName, count, now, token);
+            var reason = await GetBlockAsync(activity, student.Id, student.ClassName, student.Gender, count, now, token);
             if (reason is not null) throw RegistrationRules.Error(reason);
             var registration = await AddAsync(activityId, student.Id, now, null, token);
             return new RegistrationDto(registration.Id, activityId, registration.Status, activity.Capacity - count - 1);
@@ -221,7 +243,7 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
         return transaction.RunAsync<IReadOnlyList<AssignmentOutcome>>(async token =>
         {
             var students = (await repository.LockStudentsByCodesAsync(lookupCodes, token))
-                .ToDictionary(student => student.StudentCode, student => student.Id);
+                .ToDictionary(student => student.StudentCode);
             var activity = await activities.RequireAsync(activityId, false, true, token);
             var now = clock.GetUtcNow();
             if (RegistrationRules.AssignmentBlock(activity, now) is { } blocked)
@@ -237,15 +259,15 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
                     outcomes.Add(new(code, null, "INVALID_STUDENT_CODE", "Mã sinh viên phải có từ 1 đến 40 ký tự."));
                 else if (!visitedCodes.Add(code))
                     outcomes.Add(new(code, null, "INPUT_DUPLICATE", "Mã này đã xuất hiện trong danh sách vừa nhập."));
-                else if (!students.TryGetValue(code, out var studentId))
+                else if (!students.TryGetValue(code, out var student))
                     outcomes.Add(new(code, null, "STUDENT_NOT_FOUND", "Không tìm thấy sinh viên theo mã này."));
-                else if (await GetParticipantBlockAsync(activity, studentId, count, now, token) is { } reason)
+                else if (await GetParticipantBlockAsync(activity, student.Id, count, now, token, student.Gender, true) is { } reason)
                     outcomes.Add(new(code, null, reason, RegistrationRules.Error(reason).Message));
                 else
                 {
-                    var registration = await AddAsync(activityId, studentId, now, adminId, token);
+                    var registration = await AddAsync(activityId, student.Id, now, adminId, token);
                     count++;
-                    assignedStudentIds.Add(studentId);
+                    assignedStudentIds.Add(student.Id);
                     outcomes.Add(new(code, registration.Id, null, null));
                 }
             }
@@ -478,23 +500,27 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
     }
 
     /// <summary>Self-registration checks. Assignment skips the class priority window because the organizer chooses the list.</summary>
-    private async Task<string?> GetBlockAsync(LaborActivity activity, Guid studentId, string className, int count,
-        DateTimeOffset now, CancellationToken ct)
+    private async Task<string?> GetBlockAsync(LaborActivity activity, Guid studentId, string className,
+        StudentGender? studentGender, int count, DateTimeOffset now, CancellationToken ct)
     {
         var reason = RegistrationRules.ActivityBlock(activity.Status, activity.StartAt, activity.Capacity, count, now,
             activity.RegistrationDeadline, activity.EnrollmentMode);
         if (reason is not null && reason != "ACTIVITY_FULL") return reason;
-        var participant = await GetParticipantBlockAsync(activity, studentId, count, now, ct);
+        var participant = await GetParticipantBlockAsync(activity, studentId, count, now, ct, studentGender, true);
         if (participant == "ALREADY_REGISTERED") return participant;
         if (activity.ReservedForOtherClass(className, now)) return "CLASS_PRIORITY_WINDOW";
         return await repository.WasRemovedAsync(activity.Id, studentId, ct) ? "REMOVED_BY_ORGANIZER" : participant;
     }
 
-    private async Task<string?> GetParticipantBlockAsync(LaborActivity activity, Guid studentId, int count,
-        DateTimeOffset now, CancellationToken ct)
+    private async Task<string?> GetParticipantBlockAsync(LaborActivity activity, Guid studentId,
+        int count, DateTimeOffset now, CancellationToken ct,
+        StudentGender? studentGender = null, bool hasStudentGender = false)
     {
         if (await repository.AlreadyRegisteredAsync(activity.Id, studentId, ct)) return "ALREADY_REGISTERED";
-        if ((activity.EligibleFaculty is not null || activity.EligibleClassName is not null) &&
+        if (hasStudentGender && RegistrationRules.GenderBlock(activity.GenderEligibility, studentGender) is { } genderReason)
+            return genderReason;
+        if ((activity.EligibleFaculty is not null || activity.EligibleClassName is not null ||
+             (!hasStudentGender && activity.GenderEligibility != GenderEligibility.All)) &&
             !await activityRepository.IsEligibleAsync(activity.Id, studentId, ct))
             return "PARTICIPANT_NOT_ELIGIBLE";
         if (count >= activity.Capacity) return "ACTIVITY_FULL";
