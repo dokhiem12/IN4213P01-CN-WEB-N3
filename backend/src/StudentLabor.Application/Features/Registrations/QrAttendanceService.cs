@@ -88,7 +88,7 @@ public sealed class QrAttendanceService(ActivityService activities, IRegistratio
             if (!await repository.LockStudentAsync(student.Id, ctToken))
                 throw AppException.Forbidden();
 
-            var activity = await activities.RequireAsync(payload.ActivityId, false, false, ctToken);
+            var activity = await activities.RequireAsync(payload.ActivityId, false, true, ctToken);
             EnsureActivityOpenForQr(activity, now);
 
             var registration = await repository.FindActiveRegistrationAsync(activity.Id, student.Id, ctToken);
