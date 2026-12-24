@@ -1,6 +1,6 @@
 # 3. Đăng ký lao động theo lớp
 
-**Trạng thái · Đã thống nhất phương án trong trao đổi, chưa triển khai.** Hiện Admin có thể dán danh sách mã sinh viên để gán vào đợt. Phần mới cho phép lớp phó tự lập danh sách và gửi đề nghị tạo đợt.
+**Trạng thái · Đã triển khai, có trên `main` từ ngày 23/12/2026 (PR #6).** Quy tắc hiện hành nằm ở mục 4.2 của [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md). Admin vẫn có thể dán danh sách mã sinh viên để gán vào đợt. Ngoài ra, lớp phó tự lập danh sách và gửi đề nghị tạo đợt.
 
 > Lớp phó hỏi ý kiến trước. Khi Admin duyệt đúng lịch và công việc đã thống nhất, sinh viên hợp lệ được ghi danh và nhận thông báo. **Không cần xác nhận lần hai.** Ai không thể tham gia được tự hủy đúng hạn.
 
