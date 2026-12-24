@@ -42,8 +42,15 @@ public interface ITokenIssuer
     LoginDto Issue(UserAccount account);
 }
 
+public interface ILoginAttemptGuard
+{
+    void EnsureAllowed(string username, DateTimeOffset now);
+    void RecordFailure(string username, DateTimeOffset now);
+    void RecordSuccess(string username);
+}
+
 public sealed class IdentityService(IIdentityRepository repository, ILaborResultsReader results,
-    IPasswordAdapter passwords, ITokenIssuer tokens, TimeProvider clock)
+    IPasswordAdapter passwords, ITokenIssuer tokens, TimeProvider clock, ILoginAttemptGuard? attemptGuard = null)
 {
     public async Task<LoginDto> LoginAsync(LoginInput input, CancellationToken ct)
     {
@@ -53,11 +60,18 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
             validation.Add("password", "Nhập mật khẩu hợp lệ.");
         validation.Check();
 
+        var now = clock.GetUtcNow();
+        attemptGuard?.EnsureAllowed(username, now);
+
         var account = await repository.FindAccountAsync(username, ct);
         if (!passwords.Verify(account, input.Password!) || account is null)
+        {
+            attemptGuard?.RecordFailure(username, now);
             throw new AppException("INVALID_CREDENTIALS", "Tên đăng nhập hoặc mật khẩu không đúng.", 401);
+        }
 
         await ValidateAccountAsync(account, ct);
+        attemptGuard?.RecordSuccess(username);
         return tokens.Issue(account);
     }
 

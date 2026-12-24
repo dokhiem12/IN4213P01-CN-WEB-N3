@@ -41,6 +41,7 @@ public static class DependencyInjection
             policy.RequestTimeoutSeconds, policy.MaxToolRounds, policy.MaxInputCharacters,
             policy.MaxContextTokens, ai.MaxOutputTokens, policy.ReservedContextTokens));
         services.AddSingleton<IPasswordAdapter, PasswordAdapter>();
+        services.AddSingleton<ILoginAttemptGuard, LoginAttemptGuard>();
         services.AddSingleton<IQrTokenSigner, QrTokenSigner>();
         services.AddScoped<ITokenIssuer, TokenIssuer>();
         services.AddScoped<ITransaction, PostgresTransaction>();

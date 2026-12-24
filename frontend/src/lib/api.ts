@@ -399,6 +399,20 @@ export function redeemQrCheckIn(
   return api<QrCheckInResponse>("activities/qr-check-in", session, "POST", body);
 }
 
+let cachedCsrfToken: string | null = null;
+
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const prefix = name + "=";
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
 export async function apiRequest(
   path: string,
   session: Session | null,
@@ -407,14 +421,19 @@ export async function apiRequest(
   signal?: AbortSignal,
   accept?: string,
 ): Promise<Response> {
+  const upperMethod = method.toUpperCase();
+  const needsCsrf = ["POST", "PUT", "PATCH", "DELETE"].includes(upperMethod);
+  const csrfToken = needsCsrf ? (readCookie("sl_csrf") ?? cachedCsrfToken) : null;
   const response = await fetch(
     (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5080") +
       "/api/" +
       path,
     {
       method,
+      credentials: "include",
       headers: {
-        ...(session ? { Authorization: "Bearer " + session.accessToken } : {}),
+        ...(session?.accessToken ? { Authorization: "Bearer " + session.accessToken } : {}),
+        ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
         ...(accept ? { Accept: accept } : {}),
       },
@@ -423,6 +442,8 @@ export async function apiRequest(
       signal,
     },
   );
+  const headerCsrf = response.headers.get("X-CSRF-Token");
+  if (headerCsrf) cachedCsrfToken = headerCsrf;
   if (!response.ok) {
     if (response.status === 401 && session)
       window.dispatchEvent(new Event("session-expired"));

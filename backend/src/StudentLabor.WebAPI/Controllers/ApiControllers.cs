@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -38,14 +40,110 @@ public sealed class AuthController(IdentityService service) : AuthenticatedContr
         return NoContent();
     }
     [HttpPost("login"), EnableRateLimiting("login")]
-    public Task<LoginDto> Login(LoginInput input, CancellationToken ct) => service.LoginAsync(input, ct);
+    public async Task<LoginDto> Login(LoginInput input, CancellationToken ct)
+    {
+        var session = await service.LoginAsync(input, ct);
+        SessionCookies.Issue(HttpContext, session);
+        return session;
+    }
     [HttpPost("change-password"), Authorize, EnableRateLimiting("change-password")]
-    public Task<LoginDto> ChangePassword(ChangePasswordInput input, CancellationToken ct) =>
-        service.ChangePasswordAsync(UserId, input, ct);
+    public async Task<LoginDto> ChangePassword(ChangePasswordInput input, CancellationToken ct)
+    {
+        var session = await service.ChangePasswordAsync(UserId, input, ct);
+        SessionCookies.Issue(HttpContext, session);
+        return session;
+    }
     [HttpGet("me"), Authorize]
-    public Task<AccountDto> Me(CancellationToken ct) => service.MeAsync(UserId, ct);
+    public async Task<AccountDto> Me(CancellationToken ct)
+    {
+        var account = await service.MeAsync(UserId, ct);
+        SessionCookies.EnsureCsrf(HttpContext);
+        return account;
+    }
     [HttpPost("logout"), Authorize]
-    public IActionResult Logout() => NoContent();
+    public IActionResult Logout()
+    {
+        SessionCookies.Clear(HttpContext);
+        return NoContent();
+    }
+}
+
+public static class SessionCookies
+{
+    public const string SessionCookieName = "sl_session";
+    public const string CsrfCookieName = "sl_csrf";
+    public const string CsrfHeaderName = "X-CSRF-Token";
+
+    public static void Issue(HttpContext context, LoginDto session)
+    {
+        var isHttps = context.Request.IsHttps;
+        context.Response.Cookies.Append(SessionCookieName, session.AccessToken, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = isHttps,
+            SameSite = SameSiteMode.Lax,
+            Expires = session.ExpiresAt,
+            Path = "/",
+            IsEssential = true
+        });
+        WriteCsrfCookie(context, session.ExpiresAt);
+    }
+
+    public static void EnsureCsrf(HttpContext context)
+    {
+        if (!context.Request.Headers.ContainsKey("Authorization") &&
+            context.Request.Cookies.ContainsKey(SessionCookieName))
+        {
+            if (context.Request.Cookies.TryGetValue(CsrfCookieName, out var existing) && !string.IsNullOrWhiteSpace(existing))
+                context.Response.Headers[CsrfHeaderName] = existing;
+            else
+                WriteCsrfCookie(context, DateTimeOffset.UtcNow.AddHours(1));
+        }
+    }
+
+    public static void Clear(HttpContext context)
+    {
+        var isHttps = context.Request.IsHttps;
+        var options = new CookieOptions { Path = "/", Secure = isHttps, SameSite = SameSiteMode.Lax };
+        context.Response.Cookies.Delete(SessionCookieName, options);
+        context.Response.Cookies.Delete(CsrfCookieName, options);
+    }
+
+    public static bool RequiresCsrfCheck(HttpRequest request) =>
+        (HttpMethods.IsPost(request.Method) || HttpMethods.IsPut(request.Method) ||
+         HttpMethods.IsPatch(request.Method) || HttpMethods.IsDelete(request.Method)) &&
+        !request.Headers.ContainsKey("Authorization") &&
+        request.Cookies.ContainsKey(SessionCookieName);
+
+    public static bool HasValidCsrf(HttpRequest request)
+    {
+        if (!request.Cookies.TryGetValue(CsrfCookieName, out var cookie) || string.IsNullOrWhiteSpace(cookie))
+            return false;
+        if (!request.Headers.TryGetValue(CsrfHeaderName, out var headerValues))
+            return false;
+        var header = headerValues.ToString();
+        if (string.IsNullOrWhiteSpace(header)) return false;
+        var cookieBytes = Encoding.UTF8.GetBytes(cookie);
+        var headerBytes = Encoding.UTF8.GetBytes(header);
+        return cookieBytes.Length == headerBytes.Length &&
+               CryptographicOperations.FixedTimeEquals(cookieBytes, headerBytes);
+    }
+
+    private static void WriteCsrfCookie(HttpContext context, DateTimeOffset expiresAt)
+    {
+        var csrf = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        context.Response.Cookies.Append(CsrfCookieName, csrf, new CookieOptions
+        {
+            HttpOnly = false,
+            Secure = context.Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            Expires = expiresAt,
+            Path = "/",
+            IsEssential = true
+        });
+        context.Response.Headers[CsrfHeaderName] = csrf;
+    }
 }
 [Authorize(Roles = "Admin"), Route("api/admin/password-resets")]
 public sealed class PasswordResetsController(PasswordResetService service) : AuthenticatedController

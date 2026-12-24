@@ -60,9 +60,21 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
         var rows = WithCounts(availableOnly ? OpenForRegistration(activities, now) : activities, db);
         if (availableOnly) rows = rows.Where(x => x.Count < x.Activity.Capacity);
 
-        var page = await rows.OrderBy(x => x.Activity.StartAt < now)
-            .ThenBy(x => x.Activity.StartAt >= now ? x.Activity.StartAt : DateTimeOffset.MaxValue)
-            .ThenByDescending(x => x.Activity.StartAt).ThenBy(x => x.Activity.Id)
+        var ordered = publishedOnly
+            ? rows.OrderByDescending(x =>
+                    x.Activity.Status == ActivityStatus.Open &&
+                    x.Activity.StartAt > now &&
+                    x.Activity.EnrollmentMode != EnrollmentMode.Assigned &&
+                    (x.Activity.RegistrationDeadline == null || x.Activity.RegistrationDeadline > now) &&
+                    x.Count < x.Activity.Capacity)
+                .ThenBy(x => x.Activity.StartAt < now)
+                .ThenBy(x => x.Activity.StartAt >= now ? x.Activity.StartAt : DateTimeOffset.MaxValue)
+                .ThenByDescending(x => x.Activity.StartAt).ThenBy(x => x.Activity.Id)
+            : rows.OrderBy(x => x.Activity.StartAt < now)
+                .ThenBy(x => x.Activity.StartAt >= now ? x.Activity.StartAt : DateTimeOffset.MaxValue)
+                .ThenByDescending(x => x.Activity.StartAt).ThenBy(x => x.Activity.Id);
+
+        var page = await ordered
             .Skip(Page<ActivityDto>.Offset(filter.Page)).Take(Page<ActivityDto>.Size + 1).ToListAsync(ct);
         var summaries = page.Select(x => ActivityService.Describe(x.Activity, x.Count, now, viewer)).ToList();
         return Page<ActivityDto>.From(publishedOnly

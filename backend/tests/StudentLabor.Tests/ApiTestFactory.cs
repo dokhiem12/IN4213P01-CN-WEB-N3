@@ -57,7 +57,9 @@ public sealed class ApiTestFactory(PostgresTestDatabase database, bool useRealAi
                     Encoding.UTF8.GetBytes(database.Configuration["Jwt:SigningKey"]!)));
             services.AddControllers().AddApplicationPart(typeof(TestClockController).Assembly);
             services.PostConfigure<Microsoft.AspNetCore.Cors.Infrastructure.CorsOptions>(options =>
-                options.AddDefaultPolicy(policy => policy.WithOrigins("http://localhost:3100").AllowAnyHeader().AllowAnyMethod()));
+                options.AddDefaultPolicy(policy => policy.WithOrigins("http://localhost:3100")
+                    .AllowAnyHeader().AllowAnyMethod().AllowCredentials()
+                    .WithExposedHeaders("Retry-After", "X-CSRF-Token")));
         });
     }
 }

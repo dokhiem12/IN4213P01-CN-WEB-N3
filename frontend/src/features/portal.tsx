@@ -15,8 +15,10 @@ import {
   ListFilter,
   Clock,
   ClipboardList,
+  Copy,
   FileText,
   MapPin,
+  Menu,
   Plus,
   QrCode,
   ScanLine,
@@ -24,6 +26,7 @@ import {
   Search,
   UserPlus,
   Users,
+  X,
   GraduationCap,
   LayoutDashboard,
   KeyRound,
@@ -114,9 +117,11 @@ const navIcons: Record<string, LucideIcon> = {
   "class-requests": Users,
 };
 export function Portal() {
-  const { session, setSession } = useSession();
+  const { session, setSession, loading } = useSession();
   const router = useRouter();
   const path = usePathname();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const clear = () => {
       setSession(null);
@@ -125,6 +130,29 @@ export function Portal() {
     window.addEventListener("session-expired", clear);
     return () => window.removeEventListener("session-expired", clear);
   }, [router, setSession]);
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileMenuOpen]);
+  if (loading) {
+    return (
+      <div className="session-loading" role="status" aria-live="polite">
+        Đang kiểm tra phiên đăng nhập…
+      </div>
+    );
+  }
   if (!session) return <Home loginOpen />;
   const role = session.account.role.toLowerCase();
   const links =
@@ -151,22 +179,64 @@ export function Portal() {
   const isChat = role === "student" && path === "/student/chat";
   return (
     <div id="trang-chu" data-role={role} className={isChat ? "shell shell--chat" : "shell"}>
-      <aside className="portal-sidebar">
-        <CampusBrand />
+      {mobileMenuOpen && (
+        <div
+          className="mobile-drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+      <aside
+        id="portal-mobile-drawer"
+        className={"portal-sidebar" + (mobileMenuOpen ? " open" : "")}
+      >
+        <div className="sidebar-head">
+          <CampusBrand />
+          <button
+            type="button"
+            className="mobile-menu-close"
+            aria-label="Đóng menu"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              menuButtonRef.current?.focus();
+            }}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
         <div className="nav-section">{role === "admin" ? "Quản lý" : "Không gian sinh viên"}</div>
         <nav aria-label="Điều hướng chính" className={role === "admin" ? "portal-nav-admin" : undefined}>
           {links.map(([url, label]) => (
-            <NavLink key={url} role={role} url={url} label={label} path={path} />
+            <NavLink key={url} role={role} url={url} label={label} path={path} onNavigate={() => setMobileMenuOpen(false)} />
           ))}
-          {role === "student" && <RepresentativeNavLink session={session} path={path} />}
+          {role === "student" && (
+            <RepresentativeNavLink session={session} path={path} onNavigate={() => setMobileMenuOpen(false)} />
+          )}
         </nav>
-        <p className="side-note"><Link href="/#hoi-dap"><BookOpen size={17}/> Hướng dẫn & hỏi đáp</Link></p>
+        <p className="side-note">
+          <Link href="/#hoi-dap" onClick={() => setMobileMenuOpen(false)}>
+            <BookOpen size={17} /> Hướng dẫn & hỏi đáp
+          </Link>
+        </p>
       </aside>
       <div className="workspace-col">
         <header className="topbar">
-          <span className="portal-date"><CalendarDays size={17} />
+          <div className="topbar-left">
+            <button
+              ref={menuButtonRef}
+              type="button"
+              className="mobile-menu-btn"
+              aria-label="Mở menu điều hướng"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="portal-mobile-drawer"
+              onClick={() => setMobileMenuOpen(true)}
+            >
+              <Menu size={20} aria-hidden="true" />
+            </button>
+            <span className="portal-date"><CalendarDays size={17} />
               {new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date())}
             </span>
+          </div>
             <div className="topbar-right">
             <NotificationBell session={session} />
             <span className="user">
@@ -206,22 +276,47 @@ export function Portal() {
     </div>
   );
 }
-function NavLink({ role, url, label, path }: { role: string; url: string; label: string; path: string }) {
+function NavLink({
+  role,
+  url,
+  label,
+  path,
+  onNavigate,
+}: {
+  role: string;
+  url: string;
+  label: string;
+  path: string;
+  onNavigate?: () => void;
+}) {
   const Icon = navIcons[url] ?? LayoutDashboard;
   const href = "/" + role + "/" + url;
   const selected = path === href || path.startsWith(href + "/");
   return (
-    <Link className={selected ? "active" : undefined} aria-current={selected ? "page" : undefined} href={href}>
+    <Link
+      className={selected ? "active" : undefined}
+      aria-current={selected ? "page" : undefined}
+      href={href}
+      onClick={onNavigate}
+    >
       <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
       {label}
     </Link>
   );
 }
 /** Class registration is a representative permission on a student account, so the entry follows that grant. */
-function RepresentativeNavLink({ session, path }: { session: Session; path: string }) {
+function RepresentativeNavLink({
+  session,
+  path,
+  onNavigate,
+}: {
+  session: Session;
+  path: string;
+  onNavigate?: () => void;
+}) {
   const { data } = useData<{ isClassRepresentative: boolean }>("class-requests/status", session);
   if (!data?.isClassRepresentative && !path.startsWith("/student/class-requests")) return null;
-  return <NavLink role="student" url="class-requests" label="Đăng ký theo lớp" path={path} />;
+  return <NavLink role="student" url="class-requests" label="Đăng ký theo lớp" path={path} onNavigate={onNavigate} />;
 }
 function Workspace({ path, session }: { path: string; session: Session }) {
   const parts = path.split("/").filter(Boolean);
@@ -405,12 +500,23 @@ function ActivityCard({
             {activity.remainingSlots} / {activity.capacity} chỗ còn lại
           </small>
         </div>
-        <Link
-          className="btn sm"
-          href={base + "/" + activity.id}
-        >
-          Xem chi tiết
-        </Link>
+        <div className="row between" style={{ gap: 8 }}>
+          <Link
+            className="btn sm"
+            href={base + "/" + activity.id}
+          >
+            Xem chi tiết
+          </Link>
+          {!showAvailability && (
+            <Link
+              className="btn sm"
+              href={"/admin/activities/new?clone=" + activity.id}
+            >
+              <Copy size={14} aria-hidden="true" />
+              Nhân bản
+            </Link>
+          )}
+        </div>
       </div>
     </article>
   );
@@ -698,6 +804,10 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
                       href={"/admin/activities/" + id + "/registrations"}
                     >
                       Điểm danh & kết quả
+                    </Link>
+                    <Link className="btn" href={"/admin/activities/new?clone=" + id}>
+                      <Copy size={15} aria-hidden="true" />
+                      Nhân bản
                     </Link>
                     {data.status !== "Cancelled" && data.status !== "Completed" && (
                       <Link className="btn" href={"/admin/activities/" + id + "/edit"}>
@@ -1614,10 +1724,13 @@ function Editor({
   kind: "activities" | "students";
   id: string;
 }) {
+  const searchParams = useSearchParams();
   const creating = id === "new";
+  const cloneId = kind === "activities" && creating ? searchParams.get("clone") : null;
+  const cloning = Boolean(cloneId);
   const endpoint = "admin/" + kind + (creating ? "" : "/" + id);
   const { data, error } = useData<Record<string, string | number | null>>(
-    creating ? "auth/me" : endpoint,
+    cloning ? "admin/activities/" + cloneId : creating ? "auth/me" : endpoint,
     session,
   );
   const formRef = useRef<HTMLFormElement>(null);
@@ -1854,15 +1967,21 @@ function Editor({
         {kind === "students" ? "Về danh sách sinh viên" : "Về danh sách đợt lao động"}
       </BackLink>
       <PageHeading
-        title={(creating ? "Thêm mới " : "Cập nhật ") + (kind === "students" ? "sinh viên" : "đợt lao động")}
+        title={
+          cloning
+            ? "Nhân bản đợt lao động"
+            : (creating ? "Thêm mới " : "Cập nhật ") + (kind === "students" ? "sinh viên" : "đợt lao động")
+        }
         icon={kind === "students" ? UserRound : CalendarDays}
         description={kind === "students"
           ? creating
             ? "Khởi tạo tài khoản đăng nhập và hồ sơ học vụ cho sinh viên mới."
             : "Xem tài khoản do trường cấp, cập nhật hồ sơ học vụ và thông tin liên hệ."
-          : creating
-            ? "Thiết lập lịch, địa điểm, sức chứa và số buổi công nhận cho đợt mới."
-            : "Điều chỉnh thông tin đợt lao động."}
+          : cloning
+            ? "Tạo đợt mới từ thông tin đợt cũ. Chọn lịch mới và bấm Lưu để tạo."
+            : creating
+              ? "Thiết lập lịch, địa điểm, sức chứa và số buổi công nhận cho đợt mới."
+              : "Điều chỉnh thông tin đợt lao động."}
       />
       <Feedback error={error} loading={!data} />
       {kind === "students" && !creating && data && (
@@ -1889,7 +2008,7 @@ function Editor({
         </p>
       )}
       {data && (
-        <form ref={formRef} className="card form-card" onSubmit={submit}>
+        <form key={cloneId ?? id} ref={formRef} className="card form-card" onSubmit={submit}>
           {sections.map((section) => (
             <div className="form-section" key={section.title}>
               <div className="form-section-head">
@@ -1915,7 +2034,7 @@ function Editor({
                   const date = name.endsWith("At") || name === "registrationDeadline";
                   const numeric = name === "capacity" || name === "creditSessions" || name === "allowedRadiusMeters";
                   const coordinate = name === "latitude" || name === "longitude";
-                  let value = creating ? "" : String(data[name] ?? "");
+                  let value = creating && !cloning ? "" : date && cloning ? "" : String(data[name] ?? "");
                   if (date && value)
                     value = new Date(new Date(value).getTime() + 7 * 3600000)
                       .toISOString()
