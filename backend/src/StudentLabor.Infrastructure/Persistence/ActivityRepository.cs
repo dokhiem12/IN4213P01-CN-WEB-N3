@@ -18,7 +18,8 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
     }
 
     public async Task<Page<ActivityDto>> ListActivitiesAsync(ActivityFilter filter, bool publishedOnly, bool availableOnly,
-        DateTimeOffset now, DateTimeOffset? from, DateTimeOffset? to, Guid? eligibleStudentId, CancellationToken ct)
+        DateTimeOffset now, DateTimeOffset? from, DateTimeOffset? to, Guid? eligibleStudentId, CancellationToken ct,
+        StudentViewerContext? viewer = null)
     {
         var activities = db.Activities.AsNoTracking().AsQueryable();
         if (publishedOnly) activities = activities.Where(x => x.Status != ActivityStatus.Draft);
@@ -63,7 +64,7 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
             .ThenBy(x => x.Activity.StartAt >= now ? x.Activity.StartAt : DateTimeOffset.MaxValue)
             .ThenByDescending(x => x.Activity.StartAt).ThenBy(x => x.Activity.Id)
             .Skip(Page<ActivityDto>.Offset(filter.Page)).Take(Page<ActivityDto>.Size + 1).ToListAsync(ct);
-        var summaries = page.Select(x => ActivityService.Describe(x.Activity, x.Count, now)).ToList();
+        var summaries = page.Select(x => ActivityService.Describe(x.Activity, x.Count, now, viewer)).ToList();
         return Page<ActivityDto>.From(publishedOnly
             ? summaries.Select(x => x with { CancellationReason = null }).ToList()
             : summaries, filter.Page);
@@ -111,7 +112,10 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
         IQueryable<Student> students, Guid studentId) =>
         activities.Where(activity => students.Any(student => student.Id == studentId &&
             (activity.EligibleFaculty == null || activity.EligibleFaculty.ToUpper() == student.Faculty.ToUpper()) &&
-            (activity.EligibleClassName == null || activity.EligibleClassName.ToUpper() == student.ClassName.ToUpper())));
+            (activity.EligibleClassName == null || activity.EligibleClassName.ToUpper() == student.ClassName.ToUpper()) &&
+            (activity.GenderEligibility == GenderEligibility.All ||
+             (activity.GenderEligibility == GenderEligibility.MaleOnly && student.Gender == StudentGender.Male) ||
+             (activity.GenderEligibility == GenderEligibility.FemaleOnly && student.Gender == StudentGender.Female))));
 
     /// <summary>Hides activities still reserved for another class from a student's "can register" lists.</summary>
     internal static IQueryable<LaborActivity> OutsidePriorityWindow(IQueryable<LaborActivity> activities,

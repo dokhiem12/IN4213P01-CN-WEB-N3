@@ -102,7 +102,8 @@ public sealed class ClassRequestRepository(LaborDbContext db) : IClassRequestRep
                        .Where(x => x.ActivityId == activityId && x.StudentId == student.Id)
                        .OrderByDescending(x => x.RegisteredAt)
                        .Select(x => (RegistrationStatus?)x.Status)
-                       .FirstOrDefault()))
+                       .FirstOrDefault(),
+                   student.Gender))
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<ClassRequestEventDto>> EventsAsync(Guid requestId, CancellationToken ct) =>

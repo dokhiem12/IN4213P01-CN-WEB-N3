@@ -41,10 +41,10 @@ public sealed class ChangePasswordTests
 
         var result = await service.ChangePasswordAsync(
             account.Id,
-            new("current-password-123", "new-password-456"),
+            new("current-password-123", "NewPass1"),
             default);
 
-        Assert.Equal("hash:new-password-456", account.PasswordHash);
+        Assert.Equal("hash:NewPass1", account.PasswordHash);
         Assert.Equal(2, account.SessionVersion);
         Assert.Equal(1, repo.SaveCount);
         Assert.Equal("token:v2", result.AccessToken);
@@ -57,7 +57,7 @@ public sealed class ChangePasswordTests
         var (service, repo, account, _) = CreateSut();
 
         var error = await Assert.ThrowsAsync<AppException>(() =>
-            service.ChangePasswordAsync(account.Id, new("wrong-password", "new-password-456"), default));
+            service.ChangePasswordAsync(account.Id, new("wrong-password", "NewPass1"), default));
 
         Assert.Equal("INVALID_CURRENT_PASSWORD", error.Code);
         Assert.Equal(400, error.Status);
@@ -67,8 +67,11 @@ public sealed class ChangePasswordTests
     }
 
     [Theory]
-    [InlineData("", "new-password-456")]
-    [InlineData("current-password-123", "short")]
+    [InlineData("", "NewPass1")]
+    [InlineData("current-password-123", "NewPas1")]
+    [InlineData("current-password-123", "newpass1")]
+    [InlineData("current-password-123", "NEWPASS1")]
+    [InlineData("current-password-123", "NewPassw")]
     [InlineData("current-password-123", "current-password-123")]
     public async Task ChangePasswordValidatesInputRules(string currentPassword, string newPassword)
     {
@@ -88,7 +91,7 @@ public sealed class ChangePasswordTests
         var (service, _, _, _) = CreateSut();
 
         var error = await Assert.ThrowsAsync<AppException>(() =>
-            service.ChangePasswordAsync(Guid.NewGuid(), new("current-password-123", "new-password-456"), default));
+            service.ChangePasswordAsync(Guid.NewGuid(), new("current-password-123", "NewPass1"), default));
 
         Assert.Equal("UNAUTHENTICATED", error.Code);
         Assert.Equal(401, error.Status);
