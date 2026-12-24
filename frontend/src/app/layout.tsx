@@ -5,6 +5,7 @@ import "./login.css";
 import "./campus.css";
 import "./schedule.css";
 import "./feedback.css";
+import "./qr-attendance.css";
 import "./motion.css";
 import { AuthProvider } from "@/features/auth-context";
 export const metadata: Metadata = {

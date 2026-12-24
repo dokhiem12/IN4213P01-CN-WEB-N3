@@ -189,6 +189,11 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
                 {
                     attendance.CheckedOutAt = null;
                     attendance.CheckedOutBy = null;
+                    attendance.CheckOutLatitude = null;
+                    attendance.CheckOutLongitude = null;
+                    attendance.CheckOutAccuracyMeters = null;
+                    attendance.CheckOutDistanceMeters = null;
+                    attendance.CheckOutLocationStatus = null;
                 }
             }
             activity.Weather = null;
@@ -362,11 +367,21 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             {
                 attendance.CheckedInAt = null;
                 attendance.CheckedInBy = null;
+                attendance.CheckInLatitude = null;
+                attendance.CheckInLongitude = null;
+                attendance.CheckInAccuracyMeters = null;
+                attendance.CheckInDistanceMeters = null;
+                attendance.CheckInLocationStatus = null;
             }
             else if (input.Kind == AttendanceVisitKind.CheckOut)
             {
                 attendance.CheckedOutAt = null;
                 attendance.CheckedOutBy = null;
+                attendance.CheckOutLatitude = null;
+                attendance.CheckOutLongitude = null;
+                attendance.CheckOutAccuracyMeters = null;
+                attendance.CheckOutDistanceMeters = null;
+                attendance.CheckOutLocationStatus = null;
             }
             registration.Status = RegistrationStatus.Registered;
             if (input.Kind is null || attendance is { CheckedInAt: null, CheckedOutAt: null })

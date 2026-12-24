@@ -17,6 +17,8 @@ import {
   FileText,
   MapPin,
   Plus,
+  QrCode,
+  ScanLine,
   Send,
   Search,
   UserPlus,
@@ -63,6 +65,7 @@ import { RosterAssignment } from "@/features/roster-assignment";
 import { ActivityCancellation } from "@/features/activity-cancellation";
 import { CertificatePrintView, CertificatesPanel, StudentCompletionCard } from "@/features/completion";
 import { NotificationBell } from "@/features/notifications";
+import { AdminQrModal, StudentQrScannerModal } from "@/features/qr-attendance";
 import { StudentDetail } from "@/features/student-detail";
 import { WeatherAction, WeatherUndo, WorkAreaPanel } from "@/features/field-operations";
 import { streamChat } from "@/lib/chat-stream";
@@ -87,6 +90,7 @@ import {
   type Activity,
   type Student,
   type History,
+  type LocationCheckStatus,
   type Chat,
   type StudentDashboard,
   type AdminDashboard,
@@ -748,6 +752,7 @@ function Dashboard({ session }: { session: Session }) {
   const admin = session.account.role === "Admin";
   const adminResponse = useData<AdminDashboard>(admin ? "admin/dashboard" : null, session);
   const studentResponse = useData<StudentDashboard>(admin ? null : "students/me/dashboard", session);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const adminData = adminResponse.data;
   const studentData = studentResponse.data;
   const { data, error } = admin ? adminResponse : studentResponse;
@@ -798,6 +803,9 @@ function Dashboard({ session }: { session: Session }) {
               <Link className="btn primary" href="/student/activities">
                 <Briefcase size={16} aria-hidden="true" /> Tìm đợt lao động
               </Link>
+              <Button variant="outline" onClick={() => setScannerOpen(true)}>
+                <ScanLine size={16} aria-hidden="true" /> Quét QR điểm danh
+              </Button>
               <Link className="btn" href="/student/chat">
                 <MessageSquare size={16} aria-hidden="true" /> Hỏi Trợ lý AI
               </Link>
@@ -805,6 +813,13 @@ function Dashboard({ session }: { session: Session }) {
           )}
         </div>
       </div>
+      {!admin && scannerOpen && (
+        <StudentQrScannerModal
+          session={session}
+          onClose={() => setScannerOpen(false)}
+          onSuccess={() => studentResponse.reload()}
+        />
+      )}
       <Feedback error={error} loading={!data} />
       {admin && !!adminData?.awaitingResultsCount && (
         <div className="dashboard-task" role="status">
@@ -1306,6 +1321,8 @@ function Registrations({
     [selected, setSelected] = useState<string[]>([]),
     [lateOnly, setLateOnly] = useState(false);
   const [review, setReview] = useState<History | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const base = "admin/activities/" + activityId + "/registrations";
   const { data, error, reload } = useData<Page<History>>(
     (activityId ? base : "students/me/registrations") + "?page=" + page + (activityId && lateOnly ? "&late=true" : ""),
@@ -1436,23 +1453,53 @@ function Registrations({
           : "Theo dõi điểm danh, số buổi được công nhận và đánh giá của cán bộ theo từng đợt."}
         icon={ClipboardList}
         actions={activityId ? (
-          ended && !locked && (
+          started && !locked && (
             <>
-              <Button variant="outline" disabled={busy} onClick={() => void markUnrecordedAbsent()}>
-                Ghi vắng người chưa điểm danh
+              <Button variant="outline" disabled={busy} onClick={() => setQrOpen(true)}>
+                <QrCode size={15} strokeWidth={1.75} aria-hidden="true" />
+                Mở QR điểm danh
               </Button>
-              <Button disabled={busy} onClick={() => void confirmPresent()}>
-                Công nhận đủ cho người có mặt
-              </Button>
+              {ended && (
+                <>
+                  <Button variant="outline" disabled={busy} onClick={() => void markUnrecordedAbsent()}>
+                    Ghi vắng người chưa điểm danh
+                  </Button>
+                  <Button disabled={busy} onClick={() => void confirmPresent()}>
+                    Công nhận đủ cho người có mặt
+                  </Button>
+                </>
+              )}
             </>
           )
         ) : (
-          <Link className="btn primary" href="/student/activities">
-            <Briefcase size={15} strokeWidth={1.75} aria-hidden="true" />
-            Tìm đợt lao động
-          </Link>
+          <>
+            <Button variant="outline" onClick={() => setScannerOpen(true)}>
+              <ScanLine size={15} strokeWidth={1.75} aria-hidden="true" />
+              Quét QR điểm danh
+            </Button>
+            <Link className="btn primary" href="/student/activities">
+              <Briefcase size={15} strokeWidth={1.75} aria-hidden="true" />
+              Tìm đợt lao động
+            </Link>
+          </>
         )}
       />
+      {activityId && activity && qrOpen && (
+        <AdminQrModal
+          session={session}
+          activityId={activityId}
+          title={activity.title}
+          onRefresh={reload}
+          onClose={() => setQrOpen(false)}
+        />
+      )}
+      {!activityId && scannerOpen && (
+        <StudentQrScannerModal
+          session={session}
+          onClose={() => setScannerOpen(false)}
+          onSuccess={() => reload()}
+        />
+      )}
       <Feedback error={error} loading={!data} />
       {failure && <p className="error" role="alert">{failure}</p>}
       {message && <p className="success" role="status">{message}</p>}
@@ -1585,7 +1632,17 @@ function Registrations({
                         <span className="badge status-closed">Đến muộn</span>
                       </div>
                     )}
+                    <LocationWarningBadge
+                      status={x.checkInLocationStatus}
+                      distanceMeters={x.checkInDistanceMeters}
+                      accuracyMeters={x.checkInAccuracyMeters}
+                    />
                     {x.checkedOutAt && <div className="cell-sub">Check-out {time(x.checkedOutAt)}</div>}
+                    <LocationWarningBadge
+                      status={x.checkOutLocationStatus}
+                      distanceMeters={x.checkOutDistanceMeters}
+                      accuracyMeters={x.checkOutAccuracyMeters}
+                    />
                   </td>
                   <td role="cell" data-label="Kết quả công nhận">
                     {x.recognizedSessions != null ? (
@@ -1643,6 +1700,43 @@ function Registrations({
     </>
   );
 }
+function LocationWarningBadge({
+  status,
+  distanceMeters,
+  accuracyMeters,
+}: {
+  status?: LocationCheckStatus | null;
+  distanceMeters?: number | null;
+  accuracyMeters?: number | null;
+}) {
+  if (!status || status === "NotConfigured") return null;
+  const dist = distanceMeters != null ? Math.round(distanceMeters) : null;
+  const acc = accuracyMeters != null ? Math.round(accuracyMeters) : null;
+  if (status === "OutOfRange") {
+    return (
+      <div className="cell-sub">
+        <span className="badge status-closed">
+          Ngoài vùng{dist != null ? ` (cách ${dist}m${acc != null ? `, ±${acc}m` : ""})` : ""}
+        </span>
+      </div>
+    );
+  }
+  if (status === "Unavailable") {
+    return (
+      <div className="cell-sub">
+        <span className="badge status-draft">Không có GPS</span>
+      </div>
+    );
+  }
+  return (
+    <div className="cell-sub">
+      <span className="badge status-registered">
+        Đúng vị trí{dist != null ? ` (cách ${dist}m)` : ""}
+      </span>
+    </div>
+  );
+}
+
 function Editor({
   session,
   kind,
@@ -1658,6 +1752,9 @@ function Editor({
     creating ? "auth/me" : endpoint,
     session,
   );
+  const formRef = useRef<HTMLFormElement>(null);
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [gpsNote, setGpsNote] = useState("");
   const [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
@@ -1684,6 +1781,9 @@ function Editor({
     location: "vd. Sân trường khu A",
     capacity: "vd. 30",
     creditSessions: "vd. 2",
+    latitude: "vd. 10.029934",
+    longitude: "vd. 105.770615",
+    allowedRadiusMeters: "vd. 200",
   };
   const hints: Record<string, string> = {
     initialPassword: "Mật khẩu ban đầu dài 12–256 ký tự.",
@@ -1695,6 +1795,7 @@ function Editor({
       ? "Đợt đã có người đăng ký nên không thể thay đổi điều kiện giới tính."
       : "Mức độ công việc và đối tượng giới tính là hai lựa chọn độc lập.",
     startAt: "Tránh khung giờ dành cho thống kê và cấp giấy (mặc định 13:00–17:00 thứ Bảy).",
+    allowedRadiusMeters: "Từ 20 đến 5.000 mét (mặc định 200m nếu có tọa độ). Chỉ cảnh báo, không chặn điểm danh.",
   };
   const router = useRouter();
   const sections: { title: string; note: string; fields: [string, string, boolean?][] }[] =
@@ -1768,7 +1869,64 @@ function Editor({
             ["eligibleClassName", "Lớp được tham gia (tùy chọn)"],
           ],
         },
+        {
+          title: "Vị trí GPS điểm danh (tùy chọn)",
+          note: "Bỏ trống nếu không kiểm tra vị trí khi quét QR. Khi có tọa độ, sinh viên quét ngoài bán kính chỉ bị gắn cảnh báo (không chặn).",
+          fields: [
+            ["latitude", "Vĩ độ (Latitude)"],
+            ["longitude", "Kinh độ (Longitude)"],
+            ["allowedRadiusMeters", "Bán kính cho phép (mét)"],
+          ],
+        },
       ];
+  function setGpsInputs(lat: string, lng: string, radius?: string) {
+    const form = formRef.current;
+    if (!form) return;
+    const latInput = form.elements.namedItem("latitude") as HTMLInputElement | null;
+    const lngInput = form.elements.namedItem("longitude") as HTMLInputElement | null;
+    const radiusInput = form.elements.namedItem("allowedRadiusMeters") as HTMLInputElement | null;
+    if (latInput) latInput.value = lat;
+    if (lngInput) lngInput.value = lng;
+    if (radiusInput && radius !== undefined) radiusInput.value = radius;
+  }
+  function captureCurrentGps() {
+    if (typeof window === "undefined" || !navigator.geolocation) {
+      setGpsNote("Trình duyệt không hỗ trợ lấy vị trí GPS.");
+      return;
+    }
+    setGpsBusy(true);
+    setGpsNote("Đang lấy tọa độ hiện tại…");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const form = formRef.current;
+        const radiusInput = form?.elements.namedItem("allowedRadiusMeters") as HTMLInputElement | null;
+        const nextRadius = radiusInput && radiusInput.value.trim() ? undefined : "200";
+        setGpsInputs(
+          position.coords.latitude.toFixed(6),
+          position.coords.longitude.toFixed(6),
+          nextRadius,
+        );
+        const accuracy = Number.isFinite(position.coords.accuracy)
+          ? ` (sai số ±${Math.round(position.coords.accuracy)}m)`
+          : "";
+        setGpsNote(`Đã điền tọa độ hiện tại${accuracy}.`);
+        setGpsBusy(false);
+      },
+      (geoError) => {
+        setGpsNote(
+          geoError.code === geoError.PERMISSION_DENIED
+            ? "Bạn đã từ chối quyền vị trí. Hãy cấp quyền hoặc nhập tọa độ thủ công."
+            : "Không lấy được tọa độ hiện tại. Hãy thử lại hoặc nhập thủ công.",
+        );
+        setGpsBusy(false);
+      },
+      { enableHighAccuracy: true, timeout: 8_000, maximumAge: 10_000 },
+    );
+  }
+  function clearGpsCoordinates() {
+    setGpsInputs("", "", "");
+    setGpsNote("Đã xóa tọa độ GPS.");
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -1797,6 +1955,21 @@ function Editor({
         if (deadline && !Number.isFinite(deadline.getTime()))
           throw new Error("Vui lòng nhập hạn đăng ký hợp lệ.");
         values.registrationDeadline = deadline?.toISOString() ?? null;
+        const parseOptionalNumber = (raw: unknown) => {
+          const text = String(raw ?? "").trim();
+          if (!text) return null;
+          const parsed = Number(text);
+          return Number.isFinite(parsed) ? parsed : Number.NaN;
+        };
+        values.latitude = parseOptionalNumber(values.latitude);
+        values.longitude = parseOptionalNumber(values.longitude);
+        values.allowedRadiusMeters = parseOptionalNumber(values.allowedRadiusMeters);
+        if (
+          Number.isNaN(values.latitude) ||
+          Number.isNaN(values.longitude) ||
+          Number.isNaN(values.allowedRadiusMeters)
+        )
+          throw new Error("Vui lòng nhập tọa độ và bán kính GPS hợp lệ.");
       }
       await api(endpoint, session, creating ? "POST" : "PUT", values);
       router.push("/admin/" + kind);
@@ -1848,17 +2021,32 @@ function Editor({
         </p>
       )}
       {data && (
-        <form className="card form-card" onSubmit={submit}>
+        <form ref={formRef} className="card form-card" onSubmit={submit}>
           {sections.map((section) => (
             <div className="form-section" key={section.title}>
               <div className="form-section-head">
                 <h2>{section.title}</h2>
                 <p>{section.note}</p>
               </div>
+              {kind === "activities" && section.title.startsWith("Vị trí GPS") && (
+                <div className="gps-editor-toolbar">
+                  <Button type="button" variant="outline" className="sm" disabled={busy || gpsBusy}
+                    onClick={captureCurrentGps}>
+                    <MapPin size={15} aria-hidden="true" />
+                    {gpsBusy ? "Đang lấy tọa độ…" : "Lấy tọa độ hiện tại"}
+                  </Button>
+                  <Button type="button" variant="outline" className="sm" disabled={busy || gpsBusy}
+                    onClick={clearGpsCoordinates}>
+                    Xóa tọa độ
+                  </Button>
+                  {gpsNote && <span className="gps-editor-note" role="status">{gpsNote}</span>}
+                </div>
+              )}
               <div className="form-grid">
                 {section.fields.map(([name, label, full]) => {
                   const date = name.endsWith("At") || name === "registrationDeadline";
-                  const numeric = name === "capacity" || name === "creditSessions";
+                  const numeric = name === "capacity" || name === "creditSessions" || name === "allowedRadiusMeters";
+                  const coordinate = name === "latitude" || name === "longitude";
                   let value = creating ? "" : String(data[name] ?? "");
                   if (date && value)
                     value = new Date(new Date(value).getTime() + 7 * 3600000)
@@ -1922,15 +2110,15 @@ function Editor({
                         <input
                           id={name}
                           name={name}
-                          required={!["registrationDeadline", "eligibleFaculty", "eligibleClassName", "major", "cohort", "schoolEmail", "phone"].includes(name)}
+                          required={!["registrationDeadline", "eligibleFaculty", "eligibleClassName", "major", "cohort", "schoolEmail", "phone", "latitude", "longitude", "allowedRadiusMeters"].includes(name)}
                           placeholder={placeholders[name]}
                           defaultValue={value}
-                          type={numeric ? "number" : name === "initialPassword" ? "password"
+                          type={numeric || coordinate ? "number" : name === "initialPassword" ? "password"
                             : name === "schoolEmail" ? "email" : name === "phone" ? "tel" : "text"}
-                          min={numeric ? 1 : undefined}
-                          max={numeric ? 2147483647 : undefined}
-                          step={numeric ? "1" : undefined}
-                          minLength={name === "initialPassword" ? 12 : 1}
+                          min={name === "latitude" ? -90 : name === "longitude" ? -180 : name === "allowedRadiusMeters" ? 20 : numeric ? 1 : undefined}
+                          max={name === "latitude" ? 90 : name === "longitude" ? 180 : name === "allowedRadiusMeters" ? 5000 : numeric ? 2147483647 : undefined}
+                          step={coordinate ? "any" : numeric ? "1" : undefined}
+                          minLength={name === "initialPassword" ? 12 : coordinate || numeric ? undefined : 1}
                           maxLength={maximumLengths[name]}
                           aria-invalid={Boolean(fieldErrors[name]?.length)}
                           aria-describedby={fieldErrors[name]?.length ? name + "-error" : undefined}
