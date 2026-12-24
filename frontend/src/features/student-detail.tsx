@@ -11,6 +11,7 @@ import {
   activityTime,
   completionStatuses,
   formatSessions,
+  studentGenders,
   time,
   type AdminStudentHistory,
   type History,
@@ -163,6 +164,8 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
         {student.data && (
           <p className="cell-sub">
             {student.data.className} · {facultyName(student.data.faculty)}
+            {" · Giới tính: "}
+            {student.data.gender ? studentGenders[student.data.gender] : "Chưa cập nhật"}
           </p>
         )}
         <LoadingError error={progress.error} loading={!progress.data} />

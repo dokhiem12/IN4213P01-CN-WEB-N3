@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using StudentLabor.Application;
 using StudentLabor.Application.Features.Identity;
@@ -15,6 +16,10 @@ public sealed class PasswordRecoveryTests(ApiTestFixture fixture) : IClassFixtur
     private const string Forgot = "/api/auth/forgot-password";
     private const string Reset = "/api/auth/reset-password";
     private const string Pending = "/api/admin/password-resets";
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     private async Task<HttpResponseMessage> Send(HttpMethod method, string path, string user = "admin", object? body = null)
     {
@@ -148,7 +153,7 @@ public sealed class PasswordRecoveryTests(ApiTestFixture fixture) : IClassFixtur
     {
         const string username = "demo.changepass";
         const string initialPassword = "test-only-password";
-        const string updatedPassword = "test-only-changed-password";
+        const string updatedPassword = "TestChanged1";
         var create = await Send(HttpMethod.Post, "/api/admin/students", body: new StudentInput(
             "DEMOCHANGEPASS", "Sinh viên Đổi MK", "TEST", "Khoa DEMO", username, initialPassword));
         create.EnsureSuccessStatusCode();
@@ -159,7 +164,7 @@ public sealed class PasswordRecoveryTests(ApiTestFixture fixture) : IClassFixtur
         var loginResponse = await fixture.Client.PostAsJsonAsync("/api/auth/login",
             new { username, password = initialPassword });
         loginResponse.EnsureSuccessStatusCode();
-        var oldSession = (await loginResponse.Content.ReadFromJsonAsync<LoginDto>())!;
+        var oldSession = (await loginResponse.Content.ReadFromJsonAsync<LoginDto>(JsonOptions))!;
         using var wrongCurrent = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password");
         wrongCurrent.Headers.Authorization = new("Bearer", oldSession.AccessToken);
         wrongCurrent.Content = JsonContent.Create(new ChangePasswordInput("wrong-password", updatedPassword));
@@ -170,7 +175,7 @@ public sealed class PasswordRecoveryTests(ApiTestFixture fixture) : IClassFixtur
         change.Content = JsonContent.Create(new ChangePasswordInput(initialPassword, updatedPassword));
         var changed = await fixture.Client.SendAsync(change);
         changed.EnsureSuccessStatusCode();
-        var nextSession = (await changed.Content.ReadFromJsonAsync<LoginDto>())!;
+        var nextSession = (await changed.Content.ReadFromJsonAsync<LoginDto>(JsonOptions))!;
 
         using var staleRequest = new HttpRequestMessage(HttpMethod.Get, "/api/students/me");
         staleRequest.Headers.Authorization = new("Bearer", oldSession.AccessToken);

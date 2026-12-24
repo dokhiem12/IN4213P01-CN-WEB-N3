@@ -9,14 +9,15 @@ public sealed record AccountDto(Guid Id, string Username, UserRole Role);
 public sealed record LoginDto(string AccessToken, DateTimeOffset ExpiresAt, AccountDto Account);
 public sealed record StudentInput(string? StudentCode, string? FullName, string? ClassName, string? Faculty,
     string? Username, string? InitialPassword, string? Major = null, string? Cohort = null,
-    string? SchoolEmail = null, string? Phone = null);
+    string? SchoolEmail = null, string? Phone = null, StudentGender? Gender = null);
 public sealed record StudentUpdate(string? FullName, string? ClassName, string? Faculty,
-    string? Major = null, string? Cohort = null, string? SchoolEmail = null, string? Phone = null);
+    string? Major = null, string? Cohort = null, string? SchoolEmail = null, string? Phone = null,
+    StudentGender? Gender = null, bool ClearGender = false);
 public sealed record StudentDto(Guid Id, string StudentCode, string FullName, string ClassName,
     string Faculty, decimal TotalRecognizedHours, decimal TotalRecognizedSessions, string? Major = null,
     string? Cohort = null, string? SchoolEmail = null, string? Phone = null, string? Username = null,
     DateTimeOffset? CreatedAt = null, DateTimeOffset? UpdatedAt = null, int? CompletedCount = null,
-    bool IsClassRepresentative = false);
+    bool IsClassRepresentative = false, StudentGender? Gender = null);
 
 public interface IIdentityRepository
 {
@@ -73,8 +74,8 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         var validation = new InputValidation();
         if (string.IsNullOrWhiteSpace(input.CurrentPassword) || input.CurrentPassword.Length > 256)
             validation.Add("currentPassword", "Nhập mật khẩu hiện tại hợp lệ.");
-        if (string.IsNullOrWhiteSpace(input.NewPassword) || input.NewPassword.Length is < 12 or > 256)
-            validation.Add("newPassword", "Mật khẩu mới phải có từ 12 đến 256 ký tự.");
+        if (string.IsNullOrWhiteSpace(input.NewPassword) || !IsValidChangedPassword(input.NewPassword))
+            validation.Add("newPassword", "Mật khẩu mới phải có từ 8 đến 256 ký tự, gồm chữ hoa, chữ thường và số.");
         else if (input.NewPassword == input.CurrentPassword)
             validation.Add("newPassword", "Mật khẩu mới phải khác mật khẩu hiện tại.");
         validation.Check();
@@ -91,6 +92,12 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         await repository.SaveStudentAsync(ct);
         return tokens.Issue(account);
     }
+
+    private static bool IsValidChangedPassword(string password) =>
+        password.Length is >= 8 and <= 256 &&
+        password.Any(char.IsUpper) &&
+        password.Any(char.IsLower) &&
+        password.Any(char.IsDigit);
 
     public async Task<Student> RequireStudentAsync(Guid userId, CancellationToken ct) =>
         await repository.FindStudentByUserAsync(userId, ct) ?? throw AppException.Forbidden();
@@ -114,6 +121,8 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         var faculty = validation.Required(input.Faculty, 120, "faculty");
         if (string.IsNullOrWhiteSpace(input.InitialPassword) || input.InitialPassword.Length is < 12 or > 256)
             validation.Add("initialPassword", "Mật khẩu phải có từ 12 đến 256 ký tự.");
+        if (input.Gender is { } gender && !Enum.IsDefined(gender))
+            validation.Add("gender", "Chọn giới tính hợp lệ.");
         validation.Check();
 
         var now = clock.GetUtcNow();
@@ -126,6 +135,7 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
             FullName = name,
             ClassName = className,
             Faculty = faculty,
+            Gender = input.Gender,
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -140,6 +150,8 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         var name = validation.Required(input.FullName, 150, "fullName");
         var className = validation.Required(input.ClassName, 100, "className");
         var faculty = validation.Required(input.Faculty, 120, "faculty");
+        if (input.Gender is { } gender && !Enum.IsDefined(gender))
+            validation.Add("gender", "Chọn giới tính hợp lệ.");
         validation.Check();
 
         var student = await RequireByIdAsync(id, ct);
@@ -149,6 +161,8 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         student.FullName = name;
         student.ClassName = className;
         student.Faculty = faculty;
+        if (input.ClearGender) student.Gender = null;
+        else if (input.Gender.HasValue) student.Gender = input.Gender;
         student.UpdatedAt = clock.GetUtcNow();
         await repository.SaveStudentAsync(ct);
         return await ToDtoAsync(student, ct);
@@ -169,7 +183,7 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         new(student.Id, student.StudentCode, student.FullName, student.ClassName,
             student.Faculty, totals.TotalRecognizedHours, totals.TotalRecognizedSessions, student.Major, student.Cohort,
             student.SchoolEmail, student.Phone, username, student.CreatedAt, student.UpdatedAt, totals.CompletedCount,
-            student.IsClassRepresentative);
+            student.IsClassRepresentative, student.Gender);
 
     private static void ApplyDetails(Student student, string? major, string? cohort, string? email, string? phone)
     {

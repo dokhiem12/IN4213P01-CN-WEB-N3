@@ -1311,8 +1311,15 @@ form.form-card {
   padding-left: 38px;
 }
 
-.input-icon.has-action input {
+.input-icon.has-action input,
+.input-action input {
   padding-right: 40px;
+}
+
+.input-action {
+  position: relative;
+  display: flex;
+  align-items: center;
 }
 
 .pwd-toggle {
@@ -1336,6 +1343,28 @@ form.form-card {
 .pwd-toggle:hover {
   background: var(--surface-muted);
   color: var(--text);
+}
+
+.activity-card-locked {
+  background: #f3f4f6;
+  border-color: #d1d5db;
+}
+
+.activity-lock-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm, 8px);
+  background: #e5e7eb;
+  color: #1f2937;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.activity-lock-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 /* Profile */

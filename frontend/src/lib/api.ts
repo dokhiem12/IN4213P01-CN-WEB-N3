@@ -18,6 +18,20 @@ export const workCategories = {
   CampusCleaning: "Vệ sinh khuôn viên, phòng ban",
   EventSupport: "Phục vụ sự kiện",
 };
+export const workIntensities = {
+  Light: "Nhẹ",
+  Heavy: "Nặng",
+  Mixed: "Hỗn hợp",
+};
+export const studentGenders = {
+  Male: "Nam",
+  Female: "Nữ",
+};
+export const genderEligibilities = {
+  All: "Tất cả sinh viên",
+  MaleOnly: "Chỉ nam",
+  FemaleOnly: "Chỉ nữ",
+};
 export const weatherConditions = {
   LightRain: "Mưa nhỏ",
   HeavyRain: "Mưa lớn",
@@ -58,6 +72,8 @@ export type Activity = {
   observedAt?: string;
   selfCancellationDeadline?: string | null;
   workCategory?: keyof typeof workCategories;
+  workIntensity?: keyof typeof workIntensities;
+  genderEligibility?: keyof typeof genderEligibilities;
   weather?: keyof typeof weatherConditions | null;
   weatherNote?: string | null;
   endedEarlyAt?: string | null;
@@ -78,6 +94,7 @@ export type Student = {
   cohort?: string | null;
   schoolEmail?: string | null;
   phone?: string | null;
+  gender?: keyof typeof studentGenders | null;
   totalRecognizedSessions: number;
   isClassRepresentative?: boolean;
 };
@@ -292,6 +309,8 @@ export const labels: Record<string, string> = {
   ASSIGNMENT_ONLY: "Nhận theo danh sách",
   REMOVED_BY_ORGANIZER: "Đã bị loại khỏi đợt",
   PARTICIPANT_NOT_ELIGIBLE: "Không thuộc đối tượng tham gia",
+  GENDER_PROFILE_MISSING: "Chưa cập nhật giới tính",
+  GENDER_NOT_ELIGIBLE: "Không thuộc đối tượng giới tính",
   CLASS_PRIORITY_WINDOW: "Đang ưu tiên lớp tổ chức",
 };
 export function time(value: string) {
