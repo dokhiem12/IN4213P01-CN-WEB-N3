@@ -11,6 +11,7 @@ public enum EnrollmentMode { SelfRegistration, Assigned, Mixed }
 public enum RegistrationStatus { Registered, Completed, Absent, Cancelled }
 public enum AttendanceStatus { Present, Absent }
 public enum AttendanceVisitKind { CheckIn, CheckOut }
+public enum LocationCheckStatus { Verified, OutOfRange, Unavailable, NotConfigured }
 /// <summary>Origin of a session credit. Adjustments and external activities are added with their own workflows.</summary>
 public enum CreditSourceKind { ActivityResult }
 /// <summary>Work scope of the current process: campus/room cleaning or event support.</summary>
@@ -57,6 +58,27 @@ public static class LaborCalendar
     }
 }
 
+public static class GeoDistance
+{
+    private const double EarthRadiusMeters = 6_371_000.0;
+
+    /// <summary>Computes great-circle distance in meters using the Haversine formula.</summary>
+    public static double MetersBetween(double lat1, double lng1, double lat2, double lng2)
+    {
+        var dLat = DegreesToRadians(lat2 - lat1);
+        var dLng = DegreesToRadians(lng2 - lng1);
+        var rLat1 = DegreesToRadians(lat1);
+        var rLat2 = DegreesToRadians(lat2);
+        var sinLat = Math.Sin(dLat / 2.0);
+        var sinLng = Math.Sin(dLng / 2.0);
+        var a = sinLat * sinLat + Math.Cos(rLat1) * Math.Cos(rLat2) * sinLng * sinLng;
+        var c = 2.0 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(Math.Max(0.0, 1.0 - a)));
+        return EarthRadiusMeters * c;
+    }
+
+    private static double DegreesToRadians(double degrees) => degrees * (Math.PI / 180.0);
+}
+
 public sealed class UserAccount
 {
     public Guid Id { get; init; } = Guid.NewGuid();
@@ -91,6 +113,9 @@ public sealed class LaborActivity
     public required string Title { get; set; }
     public required string Description { get; set; }
     public required string Location { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public int? AllowedRadiusMeters { get; set; }
     public DateTimeOffset StartAt { get; set; }
     public DateTimeOffset EndAt { get; set; }
     public DateTimeOffset? RegistrationDeadline { get; set; }
@@ -186,8 +211,18 @@ public sealed class Attendance
     public DateTimeOffset MarkedAt { get; set; }
     public DateTimeOffset? CheckedInAt { get; set; }
     public Guid? CheckedInBy { get; set; }
+    public double? CheckInLatitude { get; set; }
+    public double? CheckInLongitude { get; set; }
+    public double? CheckInAccuracyMeters { get; set; }
+    public double? CheckInDistanceMeters { get; set; }
+    public LocationCheckStatus? CheckInLocationStatus { get; set; }
     public DateTimeOffset? CheckedOutAt { get; set; }
     public Guid? CheckedOutBy { get; set; }
+    public double? CheckOutLatitude { get; set; }
+    public double? CheckOutLongitude { get; set; }
+    public double? CheckOutAccuracyMeters { get; set; }
+    public double? CheckOutDistanceMeters { get; set; }
+    public LocationCheckStatus? CheckOutLocationStatus { get; set; }
 }
 
 public sealed class LaborResult

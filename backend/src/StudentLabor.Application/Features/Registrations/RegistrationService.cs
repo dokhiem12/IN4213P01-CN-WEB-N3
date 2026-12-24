@@ -63,7 +63,10 @@ public sealed record ActivityRegistration(Guid Id, string StudentCode, string Fu
     decimal? RecognizedSessions, DateTimeOffset? CancelledAt = null, DateTimeOffset? CheckedInAt = null,
     DateTimeOffset? CheckedOutAt = null, string? RecognitionReason = null, bool IsAssigned = false,
     string? RemovalReason = null, string? WorkArea = null, bool IsLate = false, bool IsAreaLeader = false,
-    ParticipationReviewDto? Review = null, bool CanReview = false);
+    ParticipationReviewDto? Review = null, bool CanReview = false,
+    LocationCheckStatus? CheckInLocationStatus = null, double? CheckInDistanceMeters = null,
+    double? CheckInAccuracyMeters = null, LocationCheckStatus? CheckOutLocationStatus = null,
+    double? CheckOutDistanceMeters = null, double? CheckOutAccuracyMeters = null);
 public sealed record StudentDashboard(decimal TotalRecognizedHours, int CompletedCount, int RegistrationCount,
     int UpcomingCount, IReadOnlyList<HistoryItem> Upcoming, decimal TotalRecognizedSessions,
     IReadOnlyList<HistoryItem>? CancelledActivities = null);
@@ -96,6 +99,7 @@ public interface IRegistrationRepository
     Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page, DateTimeOffset? checkedInAfter,
         CancellationToken ct);
     Task<LaborRegistration?> FindRegistrationAsync(Guid activityId, Guid id, CancellationToken ct);
+    Task<LaborRegistration?> FindActiveRegistrationAsync(Guid activityId, Guid studentId, CancellationToken ct);
     Task<Attendance?> FindAttendanceAsync(Guid registrationId, CancellationToken ct);
     Task<IReadOnlyList<LaborRegistration>> FindUnrecordedRegistrationsAsync(Guid activityId, CancellationToken ct);
     Task<IReadOnlyList<LaborRegistration>> FindPresentWithoutResultAsync(Guid activityId, CancellationToken ct);

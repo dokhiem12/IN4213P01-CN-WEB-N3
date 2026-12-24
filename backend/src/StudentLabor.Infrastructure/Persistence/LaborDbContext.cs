@@ -99,6 +99,11 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
                 """);
             table.HasCheckConstraint("ck_activities_class_priority",
                 """ ("PriorityClassName" IS NULL) = ("PriorityUntil" IS NULL) """);
+            table.HasCheckConstraint("ck_activities_gps", """
+                ("Latitude" IS NULL) = ("Longitude" IS NULL)
+                AND ("Latitude" IS NULL OR ("Latitude" BETWEEN -90 AND 90 AND "Longitude" BETWEEN -180 AND 180))
+                AND ("AllowedRadiusMeters" IS NULL OR ("Latitude" IS NOT NULL AND "AllowedRadiusMeters" > 0))
+                """);
         });
         activities.Property(x => x.Title).HasMaxLength(200);
         activities.Property(x => x.Description).HasMaxLength(4000);
@@ -193,9 +198,27 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
                 AND ("CheckedOutAt" IS NULL) = ("CheckedOutBy" IS NULL)
                 AND ("Status" = 'Present' OR ("CheckedInAt" IS NULL AND "CheckedOutAt" IS NULL))
                 """);
+            table.HasCheckConstraint("ck_attendance_checkin_gps", """
+                ("CheckInLatitude" IS NULL) = ("CheckInLongitude" IS NULL)
+                AND ("CheckInLatitude" IS NULL OR ("CheckInLatitude" BETWEEN -90 AND 90 AND "CheckInLongitude" BETWEEN -180 AND 180))
+                AND ("CheckInAccuracyMeters" IS NULL OR "CheckInAccuracyMeters" >= 0)
+                AND ("CheckInDistanceMeters" IS NULL OR "CheckInDistanceMeters" >= 0)
+                AND ("CheckInLocationStatus" IS NULL OR "CheckInLocationStatus" IN ('Verified','OutOfRange','Unavailable','NotConfigured'))
+                AND ("CheckedInAt" IS NOT NULL OR ("CheckInLatitude" IS NULL AND "CheckInLongitude" IS NULL AND "CheckInAccuracyMeters" IS NULL AND "CheckInDistanceMeters" IS NULL AND "CheckInLocationStatus" IS NULL))
+                """);
+            table.HasCheckConstraint("ck_attendance_checkout_gps", """
+                ("CheckOutLatitude" IS NULL) = ("CheckOutLongitude" IS NULL)
+                AND ("CheckOutLatitude" IS NULL OR ("CheckOutLatitude" BETWEEN -90 AND 90 AND "CheckOutLongitude" BETWEEN -180 AND 180))
+                AND ("CheckOutAccuracyMeters" IS NULL OR "CheckOutAccuracyMeters" >= 0)
+                AND ("CheckOutDistanceMeters" IS NULL OR "CheckOutDistanceMeters" >= 0)
+                AND ("CheckOutLocationStatus" IS NULL OR "CheckOutLocationStatus" IN ('Verified','OutOfRange','Unavailable','NotConfigured'))
+                AND ("CheckedOutAt" IS NOT NULL OR ("CheckOutLatitude" IS NULL AND "CheckOutLongitude" IS NULL AND "CheckOutAccuracyMeters" IS NULL AND "CheckOutDistanceMeters" IS NULL AND "CheckOutLocationStatus" IS NULL))
+                """);
         });
         attendance.HasKey(x => x.RegistrationId);
         attendance.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
+        attendance.Property(x => x.CheckInLocationStatus).HasConversion<string>().HasMaxLength(20);
+        attendance.Property(x => x.CheckOutLocationStatus).HasConversion<string>().HasMaxLength(20);
         attendance.HasOne<LaborRegistration>().WithOne().HasForeignKey<Attendance>(x => x.RegistrationId).OnDelete(DeleteBehavior.Restrict);
         attendance.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.MarkedBy).OnDelete(DeleteBehavior.Restrict);
         attendance.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CheckedInBy).OnDelete(DeleteBehavior.Restrict);
