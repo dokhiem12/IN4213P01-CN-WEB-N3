@@ -12,7 +12,9 @@ public sealed class RecommendationRepository(LaborDbContext db) : IRecommendatio
     {
         var activeRegistrations = RegistrationRepository.NotCancelled(db);
         var available = ActivityRepository.OpenForRegistration(db.Activities.AsNoTracking(), now);
-        var activities = ActivityRepository.ForParticipant(available, db.Students, studentId).Where(activity =>
+        var eligible = ActivityRepository.OutsidePriorityWindow(
+            ActivityRepository.ForParticipant(available, db.Students, studentId), db.Students, studentId, now);
+        var activities = eligible.Where(activity =>
             activity.StartAt >= from && activity.EndAt <= to &&
             !activeRegistrations.Any(r => r.StudentId == studentId && r.ActivityId == activity.Id) &&
             !db.Registrations.Any(r => r.StudentId == studentId && r.Status == RegistrationStatus.Registered &&

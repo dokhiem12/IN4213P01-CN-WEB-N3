@@ -18,6 +18,20 @@ export const workCategories = {
   CampusCleaning: "Vệ sinh khuôn viên, phòng ban",
   EventSupport: "Phục vụ sự kiện",
 };
+export const workIntensities = {
+  Light: "Nhẹ",
+  Heavy: "Nặng",
+  Mixed: "Hỗn hợp",
+};
+export const studentGenders = {
+  Male: "Nam",
+  Female: "Nữ",
+};
+export const genderEligibilities = {
+  All: "Tất cả sinh viên",
+  MaleOnly: "Chỉ nam",
+  FemaleOnly: "Chỉ nữ",
+};
 export const weatherConditions = {
   LightRain: "Mưa nhỏ",
   HeavyRain: "Mưa lớn",
@@ -58,10 +72,14 @@ export type Activity = {
   observedAt?: string;
   selfCancellationDeadline?: string | null;
   workCategory?: keyof typeof workCategories;
+  workIntensity?: keyof typeof workIntensities;
+  genderEligibility?: keyof typeof genderEligibilities;
   weather?: keyof typeof weatherConditions | null;
   weatherNote?: string | null;
   endedEarlyAt?: string | null;
   registrationBlockCode: string | null;
+  priorityClassName?: string | null;
+  priorityUntil?: string | null;
 };
 export type Student = {
   id: string;
@@ -73,7 +91,9 @@ export type Student = {
   cohort?: string | null;
   schoolEmail?: string | null;
   phone?: string | null;
+  gender?: keyof typeof studentGenders | null;
   totalRecognizedSessions: number;
+  isClassRepresentative?: boolean;
 };
 export type History = {
   id: string;
@@ -103,6 +123,10 @@ export type History = {
   studentCode?: string;
   fullName?: string;
   className?: string;
+};
+export type AdminStudentHistory = Page<History> & {
+  reviewCount: number;
+  averageRating: number | null;
 };
 export const completionStatuses = {
   NoPolicy: "Chưa cấu hình số buổi phải đạt",
@@ -175,6 +199,38 @@ export type AdminDashboard = {
   awaitingResultsCount?: number;
   awaitingCertificateCount?: number;
 };
+export type NotificationType =
+  | "AssignedToActivity"
+  | "ActivityCancelled"
+  | "ResultConfirmed"
+  | "FeedbackOrReviewReceived"
+  | "CertificateEligible"
+  | "PasswordResetRequested"
+  | "NewFeedbackReceived"
+  | "ActivityAwaitingResults"
+  | "StudentCertificateEligible"
+  | "ClassRequestSubmitted"
+  | "ClassRequestRevisionRequested"
+  | "ClassRequestRejected"
+  | "ClassRequestApproved"
+  | "ClassMemberCancelled"
+  | "ClassRepresentativeChanged";
+export type NotificationItem = {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  referenceType: string | null;
+  referenceId: string | null;
+  isRead: boolean;
+  createdAt: string;
+};
+export type NotificationPage = Page<NotificationItem> & {
+  unreadCount: number;
+};
+export type UnreadCount = {
+  unreadCount: number;
+};
 export type Pending = {
   id: string;
   state: string;
@@ -201,6 +257,7 @@ export const labels: Record<string, string> = {
   Draft: "Bản nháp",
   Open: "Đang mở",
   Closed: "Đã đóng",
+  AwaitingResults: "Đợt chờ xử lý kết quả",
   Completed: "Hoàn thành",
   Registered: "Đã đăng ký",
   Absent: "Vắng mặt",
@@ -220,6 +277,9 @@ export const labels: Record<string, string> = {
   ASSIGNMENT_ONLY: "Nhận theo danh sách",
   REMOVED_BY_ORGANIZER: "Đã bị loại khỏi đợt",
   PARTICIPANT_NOT_ELIGIBLE: "Không thuộc đối tượng tham gia",
+  GENDER_PROFILE_MISSING: "Chưa cập nhật giới tính",
+  GENDER_NOT_ELIGIBLE: "Không thuộc đối tượng giới tính",
+  CLASS_PRIORITY_WINDOW: "Đang ưu tiên lớp tổ chức",
 };
 export function time(value: string) {
   return new Intl.DateTimeFormat("vi-VN", {

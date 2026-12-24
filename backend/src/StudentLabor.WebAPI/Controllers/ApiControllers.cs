@@ -39,6 +39,9 @@ public sealed class AuthController(IdentityService service) : AuthenticatedContr
     }
     [HttpPost("login"), EnableRateLimiting("login")]
     public Task<LoginDto> Login(LoginInput input, CancellationToken ct) => service.LoginAsync(input, ct);
+    [HttpPost("change-password"), Authorize, EnableRateLimiting("change-password")]
+    public Task<LoginDto> ChangePassword(ChangePasswordInput input, CancellationToken ct) =>
+        service.ChangePasswordAsync(UserId, input, ct);
     [HttpGet("me"), Authorize]
     public Task<AccountDto> Me(CancellationToken ct) => service.MeAsync(UserId, ct);
     [HttpPost("logout"), Authorize]
@@ -63,12 +66,16 @@ public sealed class PasswordResetsController(PasswordResetService service) : Aut
 }
 
 [Authorize(Roles = "Admin"), Route("api/admin/students")]
-public sealed class StudentsAdminController(IdentityService service) : AuthenticatedController
+public sealed class StudentsAdminController(IdentityService service, RegistrationService registrations) : AuthenticatedController
 {
     [HttpGet]
     public Task<StudentLabor.Application.Page<StudentDto>> List(string? search, int page = 1, CancellationToken ct = default) =>
         service.ListAsync(search, page, ct);
     [HttpGet("{id:guid}")] public Task<StudentDto> Get(Guid id, CancellationToken ct) => service.FindAsync(id, ct);
+    [HttpGet("{id:guid}/registrations")]
+    public Task<AdminStudentHistory> Registrations(Guid id, RegistrationStatus? status,
+        int page = 1, bool reviewedOnly = false, CancellationToken ct = default) =>
+        registrations.AdminHistoryAsync(id, status, page, ct, reviewedOnly);
     [HttpPost] public Task<StudentDto> Create(StudentInput input, CancellationToken ct) => service.CreateAsync(input, ct);
     [HttpPut("{id:guid}")] public Task<StudentDto> Update(Guid id, StudentUpdate input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
     [HttpGet("{id:guid}/completion")]
@@ -188,11 +195,11 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
 public sealed record AttendanceInput(AttendanceStatus Status);
 
 [Authorize(Roles = "Student"), Route("api/activities")]
-public sealed class ActivitiesController(ActivityService activities, RegistrationService registrations) : AuthenticatedController
+public sealed class ActivitiesController(RegistrationService registrations) : AuthenticatedController
 {
     [HttpGet]
     public Task<StudentLabor.Application.Page<ActivityDto>> List([FromQuery] ActivityFilter filter, CancellationToken ct) =>
-        activities.ListAsync(filter, true, false, ct);
+        registrations.ListForStudentAsync(UserId, filter, ct);
     [HttpGet("{id:guid}")] public Task<ActivityDto> Get(Guid id, CancellationToken ct) => registrations.GetDetailsAsync(UserId, id, ct);
     [HttpPost("{id:guid}/registrations")] public Task<RegistrationDto> Register(Guid id, CancellationToken ct) => registrations.RegisterAsync(UserId, id, ct);
     [HttpPost("{id:guid}/registrations/{registrationId:guid}/cancel")]

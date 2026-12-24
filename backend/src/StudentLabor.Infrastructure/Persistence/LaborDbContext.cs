@@ -19,6 +19,10 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
     public DbSet<LaborReduction> Reductions => Set<LaborReduction>();
     public DbSet<CompletionCertificate> Certificates => Set<CompletionCertificate>();
     public DbSet<LaborReductionDecision> ReductionDecisions => Set<LaborReductionDecision>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<ClassRegistrationRequest> ClassRequests => Set<ClassRegistrationRequest>();
+    public DbSet<ClassRequestMember> ClassRequestMembers => Set<ClassRequestMember>();
+    public DbSet<ClassRequestEvent> ClassRequestEvents => Set<ClassRequestEvent>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -41,7 +45,8 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         signups.HasIndex(x => x.StudentCode).IsUnique().HasDatabaseName("ux_signups_code");
 
         var students = model.Entity<Student>();
-        students.ToTable("students");
+        students.ToTable("students", table =>
+            table.HasCheckConstraint("ck_students_gender", """ "Gender" IS NULL OR "Gender" IN ('Male','Female') """));
         students.Property(x => x.StudentCode).HasMaxLength(40);
         students.Property(x => x.FullName).HasMaxLength(150);
         students.Property(x => x.ClassName).HasMaxLength(100);
@@ -50,8 +55,12 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         students.Property(x => x.Cohort).HasMaxLength(40);
         students.Property(x => x.SchoolEmail).HasMaxLength(254);
         students.Property(x => x.Phone).HasMaxLength(24);
+        students.Property(x => x.Gender).HasConversion<string>().HasMaxLength(12);
         students.HasIndex(x => x.UserId).IsUnique();
         students.HasIndex(x => x.StudentCode).IsUnique().HasDatabaseName("ux_students_code");
+        // DEMO rule: at most one active class representative per class.
+        students.HasIndex(x => x.ClassName).IsUnique().HasFilter(""" "IsClassRepresentative" """)
+            .HasDatabaseName("ux_students_class_representative");
         students.HasOne<UserAccount>().WithOne().HasForeignKey<Student>(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
 
         var resets = model.Entity<PasswordResetRequest>();
@@ -85,17 +94,22 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
                 ELSE "CancelledAt" IS NULL AND "CancelledBy" IS NULL AND "CancellationReason" IS NULL END
                 """);
             table.HasCheckConstraint("ck_activities_work_category", """ "WorkCategory" IN ('CampusCleaning','EventSupport') """);
+            table.HasCheckConstraint("ck_activities_work_intensity", """ "WorkIntensity" IN ('Light','Heavy','Mixed') """);
+            table.HasCheckConstraint("ck_activities_gender_eligibility", """ "GenderEligibility" IN ('All','MaleOnly','FemaleOnly') """);
             table.HasCheckConstraint("ck_activities_weather", """
                 ("Weather" IS NULL OR "Weather" IN ('LightRain','HeavyRain'))
                 AND ("Weather" IS NOT NULL OR ("WeatherNote" IS NULL AND "EndedEarlyAt" IS NULL))
                 AND ("EndedEarlyAt" IS NULL OR ("EndedEarlyAt" >= "StartAt" AND "EndedEarlyAt" < "EndAt"))
                 """);
+            table.HasCheckConstraint("ck_activities_class_priority",
+                """ ("PriorityClassName" IS NULL) = ("PriorityUntil" IS NULL) """);
         });
         activities.Property(x => x.Title).HasMaxLength(200);
         activities.Property(x => x.Description).HasMaxLength(4000);
         activities.Property(x => x.Location).HasMaxLength(300);
         activities.Property(x => x.EligibleFaculty).HasMaxLength(120);
         activities.Property(x => x.EligibleClassName).HasMaxLength(100);
+        activities.Property(x => x.PriorityClassName).HasMaxLength(100);
         activities.Property(x => x.CompletionCriteria).HasMaxLength(4000);
         activities.Property(x => x.CancellationReason).HasMaxLength(1000);
         activities.Property(x => x.EnrollmentMode).HasConversion<string>().HasMaxLength(16)
@@ -103,6 +117,10 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         activities.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
         activities.Property(x => x.WorkCategory).HasConversion<string>().HasMaxLength(16)
             .HasDefaultValue(WorkCategory.CampusCleaning);
+        activities.Property(x => x.WorkIntensity).HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(WorkIntensity.Mixed).HasSentinel((WorkIntensity)(-1));
+        activities.Property(x => x.GenderEligibility).HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(GenderEligibility.All);
         activities.Property(x => x.Weather).HasConversion<string>().HasMaxLength(12);
         activities.Property(x => x.WeatherNote).HasMaxLength(500);
         activities.Property(x => x.CreditHours).HasPrecision(9, 2);
@@ -269,6 +287,69 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         decisions.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         decisions.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.DecidedBy).OnDelete(DeleteBehavior.Restrict);
 
+        var notifications = model.Entity<Notification>();
+        notifications.ToTable("notifications");
+        notifications.Property(x => x.Type).HasConversion<string>().HasMaxLength(40);
+        notifications.Property(x => x.Title).HasMaxLength(200);
+        notifications.Property(x => x.Message).HasMaxLength(1000);
+        notifications.Property(x => x.ReferenceType).HasMaxLength(40);
+        notifications.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAt })
+            .HasDatabaseName("ix_notifications_user_read_created");
+        notifications.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+
+        ConfigureClassRequests(model);
         ConfigureAi(model);
+    }
+
+    private static void ConfigureClassRequests(ModelBuilder model)
+    {
+        var requests = model.Entity<ClassRegistrationRequest>();
+        requests.ToTable("class_registration_requests", table =>
+        {
+            table.HasCheckConstraint("ck_class_requests_status",
+                """ "Status" IN ('Draft','Pending','NeedsRevision','Rejected','ActivityCreated') """);
+            table.HasCheckConstraint("ck_class_requests_session", """ "PreferredSession" IN ('Morning','Afternoon') """);
+            table.HasCheckConstraint("ck_class_requests_work",
+                """ "PreferredWork" IS NULL OR "PreferredWork" IN ('CampusCleaning','EventSupport') """);
+            table.HasCheckConstraint("ck_class_requests_activity",""" ("Status" = 'ActivityCreated') = ("ActivityId" IS NOT NULL) """);
+            table.HasCheckConstraint("ck_class_requests_supplement", """
+                ("Supplement" IS NULL OR "Supplement" IN ('None','SameClass','SameFaculty','WholeSchool','ClassPriorityThenSchool'))
+                AND (("Status" = 'ActivityCreated') = ("Supplement" IS NOT NULL))
+                """);
+            table.HasCheckConstraint("ck_class_requests_reason",
+                """ "Status" NOT IN ('NeedsRevision','Rejected') OR btrim(coalesce("DecisionReason", '')) <> '' """);
+        });
+        requests.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        requests.Property(x => x.PreferredSession).HasConversion<string>().HasMaxLength(12);
+        requests.Property(x => x.PreferredWork).HasConversion<string>().HasMaxLength(30);
+        requests.Property(x => x.Supplement).HasConversion<string>().HasMaxLength(30);
+        requests.Property(x => x.ClassName).HasMaxLength(100);
+        requests.Property(x => x.Faculty).HasMaxLength(120);
+        requests.Property(x => x.Title).HasMaxLength(200);
+        requests.Property(x => x.AvailabilityNote).HasMaxLength(500);
+        requests.Property(x => x.Note).HasMaxLength(1000);
+        requests.Property(x => x.DecisionReason).HasMaxLength(1000);
+        // One activity per request, even if two organizers approve at the same moment.
+        requests.HasIndex(x => x.ActivityId).IsUnique().HasFilter(""" "ActivityId" IS NOT NULL """)
+            .HasDatabaseName("ux_class_requests_activity");
+        requests.HasIndex(x => new { x.RepresentativeStudentId, x.UpdatedAt }).HasDatabaseName("ix_class_requests_representative");
+        requests.HasIndex(x => new { x.Status, x.SubmittedAt }).HasDatabaseName("ix_class_requests_status");
+        requests.HasOne<Student>().WithMany().HasForeignKey(x => x.RepresentativeStudentId).OnDelete(DeleteBehavior.Restrict);
+        requests.HasOne<LaborActivity>().WithMany().HasForeignKey(x => x.ActivityId).OnDelete(DeleteBehavior.Restrict);
+
+        var members = model.Entity<ClassRequestMember>();
+        members.ToTable("class_request_members");
+        members.HasKey(x => new { x.RequestId, x.StudentId });
+        members.Property(x => x.EnrollmentCode).HasMaxLength(40);
+        members.HasOne<ClassRegistrationRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Cascade);
+        members.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+
+        var events = model.Entity<ClassRequestEvent>();
+        events.ToTable("class_request_events");
+        events.Property(x => x.Action).HasConversion<string>().HasMaxLength(20);
+        events.Property(x => x.Reason).HasMaxLength(1000);
+        events.HasIndex(x => new { x.RequestId, x.At }).HasDatabaseName("ix_class_request_events_request");
+        events.HasOne<ClassRegistrationRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Cascade);
+        events.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.ActorUserId).OnDelete(DeleteBehavior.Restrict);
     }
 }

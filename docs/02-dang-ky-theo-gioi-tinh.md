@@ -1,0 +1,33 @@
+# 2. Đăng ký theo giới tính
+
+**Phương án đã thống nhất trong trao đổi · Chưa triển khai.** Admin chọn đối tượng được đăng ký cho từng đợt. Mức độ công việc và đối tượng tham gia là hai thông tin độc lập.
+
+> **Ba lựa chọn trên form tạo đợt** gồm Tất cả sinh viên, Chỉ nam và Chỉ nữ. Với người không đủ điều kiện, thẻ dùng nền xám nhẹ, giữ chữ dễ đọc, hiển thị ổ khóa và giải thích lý do. Sinh viên vẫn xem được chi tiết nhưng nút Đăng ký bị khóa.
+
+## Nhóm A · Quản lý hồ sơ sinh viên
+
+| Điều kiện | Cách xử lý |
+|---|---|
+| 01 · Nhập hồ sơ | Admin nhập giới tính khi tạo tài khoản sinh viên. Hệ thống không suy đoán từ họ tên. |
+| 02 · Sửa thông tin | Sinh viên liên hệ Admin khi dữ liệu sai. Sinh viên không tự thay đổi trường này. |
+| 03 · Thiếu dữ liệu | Sinh viên chỉ có thể đăng ký đợt chọn Tất cả nếu đáp ứng các điều kiện khác. Với đợt giới hạn, hiển thị hướng dẫn liên hệ Admin để cập nhật hồ sơ. |
+
+## Nhóm B · Cấu hình đợt lao động
+
+| Điều kiện | Cách xử lý |
+|---|---|
+| 04 · Chọn đối tượng | Admin mô tả nhiệm vụ, chọn mức độ nhẹ, nặng hoặc hỗn hợp và chọn riêng đối tượng tham gia. Chọn việc nặng không tự đặt điều kiện Chỉ nam. |
+| 05 · Khóa thay đổi | Khi đợt đã có người đăng ký, Admin không được thay đổi điều kiện giới tính. Máy chủ kiểm tra cả khi có yêu cầu sửa gửi trực tiếp qua API. |
+
+## Nhóm C · Áp dụng khi ghi danh
+
+| Điều kiện | Cách xử lý |
+|---|---|
+| 06 · Đăng ký theo lớp | Kiểm tra từng thành viên trước khi duyệt. Nếu danh sách không phù hợp, báo Admin điều chỉnh cấu hình trước khi có đăng ký hoặc trả lại lớp phó. Không âm thầm loại thành viên. |
+| 07 · Suất bổ sung | Người đăng ký vào suất còn trống hoặc vừa được trả vẫn phải đáp ứng điều kiện của đợt, kể cả sau khi mở rộng toàn trường. |
+| 08 · Trợ lý AI | Chỉ gợi ý đợt phù hợp. Khi xác nhận đăng ký, máy chủ kiểm tra lại cùng điều kiện như đăng ký cá nhân trên web. |
+| 09 · Gán thủ công | Admin phải tuân thủ điều kiện của đợt khi gán mã sinh viên. Hiển thị lý do với từng trường hợp bị chặn. |
+
+**Ví dụ DEMO.** Lớp phó gửi 40 người gồm 25 nam và 15 nữ. Nếu Admin dự kiến chọn Chỉ nam, hệ thống báo 15 người không đáp ứng điều kiện. Admin cần giải quyết chênh lệch trước khi duyệt.
+
+**Phạm vi áp dụng.** Mục 3.1 của đặc tả hiện hành chỉ đề cập việc ưu tiên nam khi khiêng bàn ghế. Chín điều kiện trên là phương án thiết kế của dự án. Nhóm cần đối chiếu quy định của trường trước khi áp dụng thực tế.

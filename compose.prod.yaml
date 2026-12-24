@@ -1,0 +1,82 @@
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-student_labor_demo}
+      POSTGRES_USER: ${POSTGRES_USER:-student_labor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - student-labor-prod-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-student_labor} -d ${POSTGRES_DB:-student_labor_demo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: ${BACKEND_IMAGE:-student-labor-backend:latest}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Program.cs chỉ cho phép chạy --migrate trong môi trường Development
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-student_labor_demo};Username=${POSTGRES_USER:-student_labor};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY}
+      Demo__RequiredSessions: ${REQUIRED_SESSIONS:-18}
+      Demo__Password: ${DEMO_PASSWORD:-}
+    command: ["--migrate"]
+
+  backend:
+    image: ${BACKEND_IMAGE:-student-labor-backend:latest}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_URLS: http://+:5080
+      AllowedHosts: ${ALLOWED_HOSTS:-*}
+      Cors__Origins__0: ${CORS_ORIGIN:-http://localhost:3000}
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-student_labor_demo};Username=${POSTGRES_USER:-student_labor};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY}
+      Demo__RequiredSessions: ${REQUIRED_SESSIONS:-18}
+      # Chỉ truyền các biến OpenAI có giá trị mặc định an toàn; không truyền chuỗi rỗng cho
+      # OpenAI__EmbeddingEndpoint / OpenAI__ModerationEndpoint vì OpenAiOptions.EndpointUri sẽ ném lỗi URI.
+      OpenAI__ApiKey: ${OPENAI_API_KEY:-}
+      OpenAI__Endpoint: ${OPENAI_ENDPOINT:-https://api.openai.com/v1}
+      OpenAI__ChatModel: ${OPENAI_CHAT_MODEL:-}
+      OpenAI__EmbeddingModel: ${OPENAI_EMBEDDING_MODEL:-}
+      OpenAI__EmbeddingDimensions: ${OPENAI_EMBEDDING_DIMENSIONS:-1536}
+      OpenAI__ModerationModel: ${OPENAI_MODERATION_MODEL:-}
+    volumes:
+      - student-labor-dataprotection:/home/appuser/.aspnet/DataProtection-Keys
+    ports:
+      - "${BACKEND_PORT:-5080}:5080"
+
+  frontend:
+    image: ${FRONTEND_IMAGE:-student-labor-frontend:latest}
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:5080}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+
+volumes:
+  student-labor-prod-data:
+  student-labor-dataprotection:

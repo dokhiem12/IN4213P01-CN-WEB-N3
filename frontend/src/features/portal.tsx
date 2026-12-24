@@ -1,7 +1,7 @@
 "use client";
 import { activityTitle, activityLocation, activityDescription, studentName, facultyName } from "@/lib/display-labels";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
@@ -24,6 +24,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   KeyRound,
+  Lock,
   LogOut,
   MessageSquare,
   MessagesSquare,
@@ -34,11 +35,19 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { CampusFooter } from "@/components/campus-footer";
+import {
+  AdminClassRequests,
+  AdminClassRequestView,
+  ClassRequestEditor,
+  StudentClassRequests,
+  StudentClassRequestView,
+} from "@/features/class-requests";
 import { DashboardArt } from "@/components/dashboard-art";
 import { CampusBrand } from "@/components/campus-brand";
 import { ProgressRing, progressPercent } from "@/components/progress-ring";
 import { ServiceArt } from "@/components/service-art";
 import { BackLink } from "@/components/ui/back-link";
+import { ChangePasswordCard } from "@/features/change-password";
 import { DateTimeInput } from "@/components/ui/date-time-input";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -53,7 +62,9 @@ import { LaborReportPanel } from "@/features/labor-report";
 import { ParticipationActions, type ParticipationAction } from "@/features/participation-actions";
 import { RosterAssignment } from "@/features/roster-assignment";
 import { ActivityCancellation } from "@/features/activity-cancellation";
-import { CertificatePrintView, CertificatesPanel, StudentCompletionCard, StudentCompletionPanel } from "@/features/completion";
+import { CertificatePrintView, CertificatesPanel, StudentCompletionCard } from "@/features/completion";
+import { NotificationBell } from "@/features/notifications";
+import { StudentDetail } from "@/features/student-detail";
 import { WeatherAction, WeatherUndo, WorkAreaPanel } from "@/features/field-operations";
 import { streamChat } from "@/lib/chat-stream";
 import { useData } from "@/lib/use-data";
@@ -63,12 +74,15 @@ import {
   ApiError,
   enrollmentModes,
   formatSessions,
+  genderEligibilities,
   laborCreditLabel,
   labels,
   activityTime,
+  studentGenders,
   time,
   weatherConditions,
   workCategories,
+  workIntensities,
   type Session,
   type Page,
   type Activity,
@@ -91,6 +105,7 @@ const navIcons: Record<string, LucideIcon> = {
   profile: UserRound,
   chat: MessageSquare,
   feedback: MessagesSquare,
+  "class-requests": Users,
 };
 export function Portal() {
   const { session, setSession } = useSession();
@@ -113,6 +128,7 @@ export function Portal() {
         ["students", "Sinh viên"],
         ["activities", "Đợt lao động"],
         ["certificates", "Giấy xác nhận"],
+        ["class-requests", "Yêu cầu theo lớp"],
         ["feedback", "Góp ý & phản hồi"],
         ["ai-usage", "Thống kê AI"],
         ["labor-report", "Báo cáo & thống kê"],
@@ -134,22 +150,10 @@ export function Portal() {
         <CampusBrand />
         <div className="nav-section">{role === "admin" ? "Quản lý" : "Không gian sinh viên"}</div>
         <nav aria-label="Điều hướng chính" className={role === "admin" ? "portal-nav-admin" : undefined}>
-          {links.map(([url, label]) => {
-            const Icon = navIcons[url] ?? LayoutDashboard;
-            const href = "/" + role + "/" + url;
-            const selected = path === href || path.startsWith(href + "/");
-            return (
-              <Link
-                className={selected ? "active" : undefined}
-                aria-current={selected ? "page" : undefined}
-                key={url}
-                href={href}
-              >
-                <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
-                {label}
-              </Link>
-            );
-          })}
+          {links.map(([url, label]) => (
+            <NavLink key={url} role={role} url={url} label={label} path={path} />
+          ))}
+          {role === "student" && <RepresentativeNavLink session={session} path={path} />}
         </nav>
         <p className="side-note"><Link href="/#hoi-dap"><BookOpen size={17}/> Hướng dẫn & hỏi đáp</Link></p>
       </aside>
@@ -159,6 +163,7 @@ export function Portal() {
               {new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date())}
             </span>
             <div className="topbar-right">
+            <NotificationBell session={session} />
             <span className="user">
               <span className="avatar" aria-hidden="true">
                 {session.account.username.slice(0, 1).toUpperCase()}
@@ -196,6 +201,23 @@ export function Portal() {
     </div>
   );
 }
+function NavLink({ role, url, label, path }: { role: string; url: string; label: string; path: string }) {
+  const Icon = navIcons[url] ?? LayoutDashboard;
+  const href = "/" + role + "/" + url;
+  const selected = path === href || path.startsWith(href + "/");
+  return (
+    <Link className={selected ? "active" : undefined} aria-current={selected ? "page" : undefined} href={href}>
+      <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+      {label}
+    </Link>
+  );
+}
+/** Class registration is a representative permission on a student account, so the entry follows that grant. */
+function RepresentativeNavLink({ session, path }: { session: Session; path: string }) {
+  const { data } = useData<{ isClassRepresentative: boolean }>("class-requests/status", session);
+  if (!data?.isClassRepresentative && !path.startsWith("/student/class-requests")) return null;
+  return <NavLink role="student" url="class-requests" label="Đăng ký theo lớp" path={path} />;
+}
 function Workspace({ path, session }: { path: string; session: Session }) {
   const parts = path.split("/").filter(Boolean);
   const admin = session.account.role === "Admin";
@@ -207,6 +229,14 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     return id ? <CertificatePrintView session={session} id={id} /> : <CertificatesPanel session={session} />;
   if (section === "recommendations" && !admin) return <Recommendations key={session.account.id} session={session} />;
   if (section === "chat") return <ChatPanel session={session} />;
+  if (section === "class-requests" && admin)
+    return id ? <AdminClassRequestView session={session} id={id} /> : <AdminClassRequests session={session} />;
+  if (section === "class-requests") {
+    if (!id) return <StudentClassRequests session={session} />;
+    if (id === "new") return <ClassRequestEditor session={session} />;
+    if (parts[3] === "edit") return <ClassRequestEditor session={session} id={id} />;
+    return <StudentClassRequestView session={session} id={id} />;
+  }
   if (section === "feedback") return <FeedbackPanel key={session.account.id} session={session} />;
   if (section === "dashboard") return <Dashboard session={session} />;
   if (section === "profile") return <Profile session={session} />;
@@ -214,12 +244,13 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     return <Registrations session={session} activityId={id} />;
   if (admin && section === "students" && id === "password-resets") return <PasswordResets session={session} />;
   if (admin && section === "students" && id === "signups") return <Students session={session} />;
-  if (section === "students")
-    return id ? (
-      <Editor session={session} kind="students" id={id} />
-    ) : (
-      <Students session={session} />
-    );
+  if (section === "students") {
+    if (!id) return <Students session={session} />;
+    if (id === "new" || parts[3] === "edit")
+      return <Editor session={session} kind="students" id={id} />;
+    if (admin) return <StudentDetail session={session} studentId={id} />;
+    return <p>Chọn một mục trong thanh điều hướng.</p>;
+  }
   if (section === "activities" && (id === "new" || parts[3] === "edit"))
     return <Editor session={session} kind="activities" id={id} />;
   if (section === "activities")
@@ -296,8 +327,17 @@ function ActivityCard({
   showAvailability: boolean;
 }) {
   const date = dateParts(activity.startAt);
+  const genderLocked = showAvailability &&
+    (activity.registrationBlockCode === "GENDER_PROFILE_MISSING" || activity.registrationBlockCode === "GENDER_NOT_ELIGIBLE");
+  const lockReason = activity.registrationBlockCode === "GENDER_PROFILE_MISSING"
+    ? "Hồ sơ của bạn chưa có thông tin giới tính. Vui lòng liên hệ Admin để cập nhật hồ sơ."
+    : activity.registrationBlockCode === "GENDER_NOT_ELIGIBLE"
+      ? (activity.genderEligibility === "MaleOnly"
+        ? "Đợt lao động này chỉ dành cho sinh viên nam."
+        : "Đợt lao động này chỉ dành cho sinh viên nữ.")
+      : null;
   return (
-    <article className="card activity-card">
+    <article className={"card activity-card" + (genderLocked ? " activity-card-locked" : "")}>
       <div className="activity-head">
         <ActivityBadge activity={activity} availability={showAvailability} />
         <span className="hours-chip">{laborCreditLabel(activity.creditSessions)}</span>
@@ -318,7 +358,22 @@ function ActivityCard({
           <MapPin size={14} strokeWidth={1.75} aria-hidden="true" />
           <span>{activityLocation(activity.location)}</span>
         </li>
+        {(activity.genderEligibility && activity.genderEligibility !== "All") || activity.workIntensity ? (
+          <li>
+            <Users size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>
+              {genderEligibilities[activity.genderEligibility ?? "All"]}
+              {activity.workIntensity ? ` · Mức độ: ${workIntensities[activity.workIntensity]}` : ""}
+            </span>
+          </li>
+        ) : null}
       </ul>
+      {lockReason && (
+        <p className="activity-lock-note" role="note">
+          <Lock size={14} aria-hidden="true" />
+          <span>{lockReason}</span>
+        </p>
+      )}
       <div className="activity-foot">
         <div
           className="meter"
@@ -356,18 +411,25 @@ function ActivityCard({
   );
 }
 function Activities({ session, admin }: { session: Session; admin: boolean }) {
+  const searchParams = useSearchParams();
+  const initialStatus = admin && searchParams.get("phase") === "AwaitingResults"
+    ? "AwaitingResults"
+    : (searchParams.get("status") ?? "");
   const [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
-    [status, setStatus] = useState(""),
+    [status, setStatus] = useState(initialStatus),
     [page, setPage] = useState(1);
   const base = admin ? "admin/activities" : "activities";
+  const statusQuery = status === "AwaitingResults"
+    ? "&phase=AwaitingResults"
+    : (status ? "&status=" + encodeURIComponent(status) : "");
   const { data, error } = useData<Page<Activity>>(
     base +
     "?search=" +
     encodeURIComponent(query) +
     "&page=" +
     page +
-    (status ? "&status=" + status : ""),
+    statusQuery,
     session,
   );
   return (
@@ -415,7 +477,7 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
             >
               <option value="" data-activity-status="">Mọi trạng thái</option>
               {(admin
-                ? ["Draft", "Open", "Closed", "Completed", "Cancelled"]
+                ? ["Draft", "Open", "Closed", "AwaitingResults", "Completed", "Cancelled"]
                 : ["Open", "Closed", "Completed", "Cancelled"]
               ).map((value) => (
                 <option key={value} value={value} data-activity-status={value}>{labels[value]}</option>
@@ -521,6 +583,18 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
                     <strong>{workCategories[data.workCategory]}</strong>
                   </div>
                 )}
+                {data.workIntensity && (
+                  <div className="detail-item">
+                    <span><Briefcase size={16} aria-hidden="true" /> Mức độ công việc</span>
+                    <strong>{workIntensities[data.workIntensity]}</strong>
+                  </div>
+                )}
+                {data.genderEligibility && (
+                  <div className="detail-item">
+                    <span><Users size={16} aria-hidden="true" /> Đối tượng giới tính</span>
+                    <strong>{genderEligibilities[data.genderEligibility]}</strong>
+                  </div>
+                )}
                 <div className="detail-item">
                   <span><MapPin size={16} aria-hidden="true" /> Địa điểm</span>
                   <strong>{activityLocation(data.location)}</strong>
@@ -547,6 +621,11 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
               )}
               {data.eligibleFaculty && <p className="detail-registration-count">Khoa {data.eligibleFaculty}</p>}
               {data.eligibleClassName && <p className="detail-registration-count">Lớp {data.eligibleClassName}</p>}
+              {data.priorityClassName && data.priorityUntil && (
+                <p className="detail-registration-count">
+                  Ưu tiên lớp {data.priorityClassName} đến {time(data.priorityUntil)}, sau đó mở cho toàn trường
+                </p>
+              )}
               {data.registrationDeadline && (
                 <p className="detail-registration-count">Hạn đăng ký {time(data.registrationDeadline)}</p>
               )}
@@ -582,7 +661,7 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
                     >
                       Điểm danh & kết quả
                     </Link>
-                    {data.status !== "Cancelled" && (
+                    {data.status !== "Cancelled" && data.status !== "Completed" && (
                       <Link className="btn" href={"/admin/activities/" + id + "/edit"}>
                         Sửa thông tin
                       </Link>
@@ -604,14 +683,30 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
                     )}
                   </>
                 ) : (
-                  <Button
-                    disabled={busy || !!data.registrationBlockCode}
-                    onClick={() => action("registrations")}
-                  >
-                    {data.registrationBlockCode
-                      ? labels[data.registrationBlockCode]
-                      : "Đăng ký tham gia"}
-                  </Button>
+                  <>
+                    <Button
+                      disabled={busy || !!data.registrationBlockCode}
+                      onClick={() => action("registrations")}
+                    >
+                      {data.registrationBlockCode && <Lock size={16} aria-hidden="true" />}
+                      {data.registrationBlockCode
+                        ? labels[data.registrationBlockCode]
+                        : "Đăng ký tham gia"}
+                    </Button>
+                    {(data.registrationBlockCode === "GENDER_PROFILE_MISSING" ||
+                      data.registrationBlockCode === "GENDER_NOT_ELIGIBLE") && (
+                      <p className="activity-lock-note" role="note">
+                        <Lock size={14} aria-hidden="true" />
+                        <span>
+                          {data.registrationBlockCode === "GENDER_PROFILE_MISSING"
+                            ? "Hồ sơ của bạn chưa có thông tin giới tính. Vui lòng liên hệ Admin để cập nhật hồ sơ."
+                            : data.genderEligibility === "MaleOnly"
+                              ? "Đợt lao động này chỉ dành cho sinh viên nam."
+                              : "Đợt lao động này chỉ dành cho sinh viên nữ."}
+                        </span>
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
               {failure && (
@@ -722,7 +817,7 @@ function Dashboard({ session }: { session: Session }) {
             <strong>{adminData.awaitingResultsCount} đợt đã kết thúc đang chờ xử lý kết quả.</strong>{" "}
             Hoàn tất điểm danh và công nhận để chốt đợt.{" "}
           </p>
-          <Link href="/admin/activities">Xem danh sách đợt <ArrowRight size={16} /></Link>
+          <Link href="/admin/activities?phase=AwaitingResults">Xem danh sách đợt <ArrowRight size={16} /></Link>
         </div>
       )}
       {admin && !!adminData?.awaitingCertificateCount && (
@@ -1040,45 +1135,63 @@ function Profile({ session }: { session: Session }) {
       <PageHeading title="Hồ sơ sinh viên" icon={UserRound} />
       <Feedback error={error} loading={!data} />
       {data && (
-        <div className="profile-layout">
-          <section className="card profile-card">
-            <div className="profile">
-              <span className="avatar large" aria-hidden="true">
-                {data.fullName.slice(0, 1).toUpperCase()}
-              </span>
-              <div>
-                <h2>{studentName(data.fullName)}</h2>
-                <span className="code-chip">{data.studentCode}</span>
+        <>
+          <div className="profile-layout">
+            <section className="card profile-card">
+              <div className="profile">
+                <span className="avatar large" aria-hidden="true">
+                  {data.fullName.slice(0, 1).toUpperCase()}
+                </span>
+                <div>
+                  <h2>{studentName(data.fullName)}</h2>
+                  <span className="code-chip">{data.studentCode}</span>
+                </div>
               </div>
-            </div>
-            <dl className="profile-details">
-              <div><dt>Lớp</dt><dd>{data.className}</dd></div>
-              <div><dt>Khoa</dt><dd>{facultyName(data.faculty)}</dd></div>
-                <div><dt>Ngành học</dt><dd>{data.major || "Chưa cập nhật"}</dd></div>
-                <div><dt>Khóa học</dt><dd>{data.cohort || "Chưa cập nhật"}</dd></div>
-                <div><dt>Email trường</dt><dd>{data.schoolEmail || "Chưa cập nhật"}</dd></div>
-                <div><dt>Số điện thoại</dt><dd>{data.phone || "Chưa cập nhật"}</dd></div>
-            </dl>
-          </section>
-          <section className="card profile-hours">
-            <Clock size={23} aria-hidden="true" />
-            <h2>Kết quả lao động</h2>
-            <strong className="hours">
-              {laborCreditLabel(data.totalRecognizedSessions)} đã công nhận
-            </strong>
-            <Link href="/student/registrations" className="panel-link">
-              Xem lịch sử lao động <ChevronRight size={15} aria-hidden="true" />
-            </Link>
-          </section>
-        </div>
+              <dl className="profile-details">
+                <div><dt>Lớp</dt><dd>{data.className}</dd></div>
+                <div><dt>Khoa</dt><dd>{facultyName(data.faculty)}</dd></div>
+                  <div><dt>Ngành học</dt><dd>{data.major || "Chưa cập nhật"}</dd></div>
+                  <div><dt>Khóa học</dt><dd>{data.cohort || "Chưa cập nhật"}</dd></div>
+                  <div><dt>Email trường</dt><dd>{data.schoolEmail || "Chưa cập nhật"}</dd></div>
+                  <div><dt>Số điện thoại</dt><dd>{data.phone || "Chưa cập nhật"}</dd></div>
+                  <div>
+                    <dt>Giới tính</dt>
+                    <dd>{data.gender ? studentGenders[data.gender] : "Chưa cập nhật (liên hệ Admin nếu cần bổ sung)"}</dd>
+                  </div>
+              </dl>
+            </section>
+            <section className="card profile-hours">
+              <Clock size={23} aria-hidden="true" />
+              <h2>Kết quả lao động</h2>
+              <strong className="hours">
+                {laborCreditLabel(data.totalRecognizedSessions)} đã công nhận
+              </strong>
+              <Link href="/student/registrations" className="panel-link">
+                Xem lịch sử lao động <ChevronRight size={15} aria-hidden="true" />
+              </Link>
+            </section>
+          </div>
+          <ChangePasswordCard />
+        </>
       )}
     </>
   );
 }
 function Students({ session }: { session: Session }) {
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery((prev) => {
+        if (prev !== search) setPage(1);
+        return search;
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   const { data, error } = useData<Page<Student>>(
-    "admin/students?page=" + page,
+    "admin/students?page=" + page + (query.trim() ? "&search=" + encodeURIComponent(query.trim()) : ""),
     session,
   );
   return (
@@ -1095,8 +1208,34 @@ function Students({ session }: { session: Session }) {
           </>
         }
       />
+      <div className="filter-card">
+        <form
+          className="filter"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setQuery(search);
+            setPage(1);
+          }}
+        >
+          <div className="input-icon">
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Tìm sinh viên"
+              placeholder="Tìm theo mã sinh viên, họ tên hoặc lớp"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <Button>Tìm kiếm</Button>
+        </form>
+      </div>
       <Feedback error={error} loading={!data} />
-      {data && data.items.length === 0 && <EmptyState icon={Users}>Chưa có sinh viên.</EmptyState>}
+      {data && data.items.length === 0 && (
+        <EmptyState icon={Users}>
+          {query.trim() ? "Không tìm thấy sinh viên phù hợp." : "Chưa có sinh viên."}
+        </EmptyState>
+      )}
       {data && data.items.length > 0 && (
         <div className="card scroll record-list">
           <table aria-label="Danh sách sinh viên" role="table">
@@ -1121,7 +1260,7 @@ function Students({ session }: { session: Session }) {
                       <span className="avatar sm" aria-hidden="true">
                         {x.fullName.slice(0, 1).toUpperCase()}
                       </span>
-                      <Link className="cell-title" href={"/admin/students/" + x.id + "/edit"}>{studentName(x.fullName)}</Link>
+                      <Link className="cell-title" href={"/admin/students/" + x.id}>{studentName(x.fullName)}</Link>
                     </span>
                   </td>
                   <td role="cell" data-label="Lớp / khoa">
@@ -1428,7 +1567,11 @@ function Registrations({
                     {x.activityCancellationReason && <div className="cell-sub">{x.activityCancellationReason}</div>}
                     {x.removalReason && <div className="cell-sub">Bị loại: {x.removalReason}</div>}
                     {x.workArea && <div className="cell-sub">Khu vực: {x.workArea}</div>}
-                    {x.isAreaLeader && <div className="cell-sub"><strong>Phụ trách khu vực</strong></div>}
+                    {x.isAreaLeader && (
+                      <div className="cell-sub">
+                        <span className="badge status-registered">Phụ trách khu vực</span>
+                      </div>
+                    )}
                   </td>
                   <td role="cell" data-label="Điểm danh">
                     {x.attendance ? (
@@ -1441,7 +1584,11 @@ function Registrations({
                       <span className="muted-cell">Chưa điểm danh</span>
                     )}
                     {x.checkedInAt && <div className="cell-sub">Check-in {time(x.checkedInAt)}</div>}
-                    {x.isLate && <div className="cell-sub">Đến muộn (sau 15 phút điểm danh)</div>}
+                    {x.isLate && (
+                      <div className="cell-sub">
+                        <span className="badge status-closed">Đến muộn</span>
+                      </div>
+                    )}
                     {x.checkedOutAt && <div className="cell-sub">Check-out {time(x.checkedOutAt)}</div>}
                   </td>
                   <td role="cell" data-label="Kết quả công nhận">
@@ -1548,6 +1695,9 @@ function Editor({
     registrationDeadline: "Áp dụng cho sinh viên tự đăng ký. Để trống để nhận đến trước giờ bắt đầu.",
     eligibleFaculty: "Nhập tên khoa như trong hồ sơ sinh viên.",
     eligibleClassName: "Nhập tên lớp như trong hồ sơ sinh viên.",
+    genderEligibility: !creating && Number(data?.registeredCount) > 0
+      ? "Đợt đã có người đăng ký nên không thể thay đổi điều kiện giới tính."
+      : "Mức độ công việc và đối tượng giới tính là hai lựa chọn độc lập.",
     startAt: "Tránh khung giờ dành cho thống kê và cấp giấy (mặc định 13:00–17:00 thứ Bảy).",
   };
   const router = useRouter();
@@ -1576,6 +1726,7 @@ function Editor({
             ["faculty", "Khoa"],
             ["major", "Ngành học (tùy chọn)"],
             ["cohort", "Khóa học (tùy chọn)"],
+            ["gender", "Giới tính (tùy chọn)"],
           ],
         },
         {
@@ -1594,6 +1745,7 @@ function Editor({
           fields: [
             ["title", "Tên công việc", true],
             ["workCategory", "Loại công việc"],
+            ["workIntensity", "Mức độ công việc"],
             ["description", "Mô tả công việc", true],
             ["completionCriteria", "Tiêu chí hoàn thành (tùy chọn)", true],
             ["location", "Địa điểm", true],
@@ -1615,6 +1767,7 @@ function Editor({
           note: "Để trống khoa và lớp để nhận sinh viên từ mọi khoa, lớp.",
           fields: [
             ["enrollmentMode", "Cách nhận danh sách", true],
+            ["genderEligibility", "Đối tượng giới tính", true],
             ["eligibleFaculty", "Khoa được tham gia (tùy chọn)"],
             ["eligibleClassName", "Lớp được tham gia (tùy chọn)"],
           ],
@@ -1625,10 +1778,14 @@ function Editor({
     setBusy(true);
     setFailure("");
     setFieldErrors({});
-    const values: Record<string, string | number | null> = Object.fromEntries(
+    const values: Record<string, string | number | boolean | null> = Object.fromEntries(
       new FormData(event.currentTarget),
     ) as Record<string, string>;
     try {
+      if (kind === "students" && values.gender === "") {
+        values.gender = null;
+        if (!creating) values.clearGender = true;
+      }
       if (kind === "activities") {
         values.capacity = Number(values.capacity);
         if ("creditSessions" in values) values.creditSessions = Number(values.creditSessions);
@@ -1720,15 +1877,40 @@ function Editor({
                       {date ? (
                         <DateTimeInput id={name} name={name} label={label} defaultValue={value}
                           optional={name === "registrationDeadline"} invalid={!!fieldErrors[name]?.length} />
-                      ) : name === "enrollmentMode" || name === "workCategory" ? (
-                        <select id={name} name={name}
-                          defaultValue={value || (name === "workCategory" ? "CampusCleaning" : "SelfRegistration")}
-                          aria-invalid={Boolean(fieldErrors[name]?.length)}
-                          aria-describedby={fieldErrors[name]?.length ? name + "-error" : undefined}>
-                          {Object.entries(name === "workCategory" ? workCategories : enrollmentModes).map(([mode, label]) => (
-                            <option key={mode} value={mode}>{label}</option>
-                          ))}
-                        </select>
+                      ) : name === "enrollmentMode" || name === "workCategory" || name === "workIntensity" || name === "genderEligibility" || name === "gender" ? (
+                        (() => {
+                          const options = name === "workCategory"
+                            ? workCategories
+                            : name === "workIntensity"
+                              ? workIntensities
+                              : name === "genderEligibility"
+                                ? genderEligibilities
+                                : name === "gender"
+                                  ? studentGenders
+                                  : enrollmentModes;
+                          const fallback = name === "workCategory"
+                            ? "CampusCleaning"
+                            : name === "workIntensity"
+                              ? "Mixed"
+                              : name === "genderEligibility"
+                                ? "All"
+                                : name === "gender"
+                                  ? ""
+                                  : "SelfRegistration";
+                          const lockedGender = name === "genderEligibility" && !creating && Number(data.registeredCount) > 0;
+                          return (
+                            <select id={name} name={name}
+                              defaultValue={value || fallback}
+                              disabled={lockedGender}
+                              aria-invalid={Boolean(fieldErrors[name]?.length)}
+                              aria-describedby={fieldErrors[name]?.length ? name + "-error" : undefined}>
+                              {name === "gender" && <option value="">Chưa cập nhật</option>}
+                              {Object.entries(options).map(([mode, label]) => (
+                                <option key={mode} value={mode}>{label}</option>
+                              ))}
+                            </select>
+                          );
+                        })()
                       ) : name === "description" || name === "completionCriteria" ? (
                         <textarea
                           id={name}
@@ -1789,7 +1971,6 @@ function Editor({
           </div>
         </form>
       )}
-      {kind === "students" && !creating && <StudentCompletionPanel session={session} studentId={id} />}
     </>
   );
 }
