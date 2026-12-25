@@ -12,8 +12,24 @@ internal static class DemoSeed
     private const string AdminLogin = "admin";
     private const string StudentLogin = "sinhvien1";
     private const string LegacyAdmin = "demo.admin";
+    // A correction slip needs a second organizer to approve it (docs/08, 8.3).
+    private const string SecondAdminLogin = "admin2";
     private const string LegacyStudent = "demo.student.a";
     private const string Location = "Cơ sở DEMO";
+    private static async Task EnsureSecondAdminAsync(IServiceProvider services, LaborDbContext db, string password,
+        CancellationToken ct)
+    {
+        if (password.Length is < 12 or > 256 || await db.Users.AnyAsync(x => x.Username == SecondAdminLogin, ct)) return;
+        var account = new UserAccount
+        {
+            Username = SecondAdminLogin, PasswordHash = "", Role = UserRole.Admin,
+            CreatedAt = services.GetRequiredService<TimeProvider>().GetUtcNow()
+        };
+        account.PasswordHash = services.GetRequiredService<IPasswordAdapter>().Hash(account, password);
+        db.Add(account);
+        await db.SaveChangesAsync(ct);
+    }
+
     private static readonly (string Title, int Sessions)[] ActivityCredits =
     [
         ("Vệ sinh khuôn viên trường", 2), ("Chăm sóc cây xanh", 1), ("Vệ sinh phòng học", 1),
@@ -60,10 +76,16 @@ internal static class DemoSeed
         if (await db.Users.AnyAsync(x => x.Username == LegacyAdmin && x.Role == UserRole.Admin, ct))
         {
             await RenameLegacyAccountsAsync(db, ct);
+            await EnsureSecondAdminAsync(services, db, password, ct);
             await transaction.CommitAsync(ct);
             return;
         }
-        if (await db.Users.AnyAsync(x => x.Username == AdminLogin && x.Role == UserRole.Admin, ct)) return;
+        if (await db.Users.AnyAsync(x => x.Username == AdminLogin && x.Role == UserRole.Admin, ct))
+        {
+            await EnsureSecondAdminAsync(services, db, password, ct);
+            await transaction.CommitAsync(ct);
+            return;
+        }
         if (await db.Users.AnyAsync(ct)) throw new InvalidOperationException("Seed requires an empty demo database.");
         if (password.Length is < 12 or > 256) throw new InvalidOperationException("Configure Demo:Password with 12–256 characters.");
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
@@ -76,6 +98,7 @@ internal static class DemoSeed
             return account;
         }
         var admin = Account(AdminLogin, UserRole.Admin);
+        Account(SecondAdminLogin, UserRole.Admin);
         Student CreateStudent(string username, string code, string name)
         {
             var user = Account(username, UserRole.Student);

@@ -31,6 +31,7 @@ function resolveNotificationHref(item: NotificationItem, role: "Admin" | "Studen
   switch (item.type) {
     case "AssignedToActivity":
     case "ActivityCancelled":
+    case "ActivityReminder":
       return item.referenceId
         ? `${isAdmin ? "/admin" : "/student"}/activities/${item.referenceId}`
         : isAdmin ? "/admin/activities" : "/student/activities";
@@ -44,6 +45,8 @@ function resolveNotificationHref(item: NotificationItem, role: "Admin" | "Studen
         : "/student/feedback";
     case "CertificateEligible":
       return "/student/dashboard";
+    case "ResultCorrected":
+      return "/student/registrations";
     case "PasswordResetRequested":
       return "/admin/students/password-resets";
     case "NewFeedbackReceived":

@@ -248,7 +248,9 @@ export type NotificationType =
   | "ClassRequestRejected"
   | "ClassRequestApproved"
   | "ClassMemberCancelled"
-  | "ClassRepresentativeChanged";
+  | "ClassRepresentativeChanged"
+  | "ActivityReminder"
+  | "ResultCorrected";
 export type NotificationItem = {
   id: string;
   type: NotificationType;
