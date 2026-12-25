@@ -80,6 +80,9 @@ export type Activity = {
   registrationBlockCode: string | null;
   priorityClassName?: string | null;
   priorityUntil?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  allowedRadiusMeters?: number | null;
 };
 export type Student = {
   id: string;
@@ -95,6 +98,29 @@ export type Student = {
   totalRecognizedSessions: number;
   isClassRepresentative?: boolean;
 };
+export type AttendanceVisitKind = "CheckIn" | "CheckOut";
+export type LocationCheckStatus = "Verified" | "OutOfRange" | "Unavailable" | "NotConfigured";
+export type QrTokenResponse = {
+  token: string;
+  mode: AttendanceVisitKind;
+  expiresAt: string;
+  rotateSeconds: number;
+};
+export type QrCheckInLocation = {
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracyMeters?: number | null;
+};
+export type QrCheckInResponse = {
+  activityId: string;
+  activityTitle: string;
+  mode: AttendanceVisitKind;
+  recordedAt: string;
+  isLate: boolean;
+  alreadyRecorded: boolean;
+  locationStatus?: LocationCheckStatus;
+  distanceMeters?: number | null;
+};
 export type History = {
   id: string;
   activityId: string;
@@ -102,6 +128,8 @@ export type History = {
   location: string;
   startAt: string;
   endAt: string;
+  /** Sessions the activity can credit; recognizedSessions holds what was actually recognized. */
+  creditSessions?: number | null;
   registeredAt: string;
   cancelledAt?: string | null;
   cancellationDeadline?: string | null;
@@ -115,6 +143,12 @@ export type History = {
   attendance: string | null;
   checkedInAt?: string | null;
   checkedOutAt?: string | null;
+  checkInLocationStatus?: LocationCheckStatus | null;
+  checkInDistanceMeters?: number | null;
+  checkInAccuracyMeters?: number | null;
+  checkOutLocationStatus?: LocationCheckStatus | null;
+  checkOutDistanceMeters?: number | null;
+  checkOutAccuracyMeters?: number | null;
   recognizedSessions: number | null;
   recognitionReason?: string | null;
   workArea?: string | null;
@@ -301,6 +335,17 @@ export function activityTime(start: string, end: string) {
 export function laborCreditLabel(sessions: number | null) {
   return sessions != null ? `${formatSessions(sessions)} buổi` : "Chưa có số buổi";
 }
+export function dateParts(value: string) {
+  const parts = new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "short",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).formatToParts(new Date(value));
+  return {
+    day: parts.find((p) => p.type === "day")?.value ?? "",
+    month: parts.find((p) => p.type === "month")?.value ?? "",
+  };
+}
 export function formatSessions(sessions: number) {
   return sessions.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
 }
@@ -323,6 +368,35 @@ export async function api<T>(
 ): Promise<T> {
   const response = await apiRequest(path, session, method, body);
   return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export function issueQrToken(
+  activityId: string,
+  mode: AttendanceVisitKind,
+  session: Session,
+): Promise<QrTokenResponse> {
+  return api<QrTokenResponse>(
+    `admin/activities/${activityId}/qr-token`,
+    session,
+    "POST",
+    { mode },
+  );
+}
+
+export function redeemQrCheckIn(
+  token: string,
+  session: Session,
+  location?: QrCheckInLocation,
+): Promise<QrCheckInResponse> {
+  const body: Record<string, unknown> = { token };
+  if (location?.latitude != null && location?.longitude != null) {
+    body.latitude = location.latitude;
+    body.longitude = location.longitude;
+    if (location.accuracyMeters != null) {
+      body.accuracyMeters = location.accuracyMeters;
+    }
+  }
+  return api<QrCheckInResponse>("activities/qr-check-in", session, "POST", body);
 }
 
 export async function apiRequest(

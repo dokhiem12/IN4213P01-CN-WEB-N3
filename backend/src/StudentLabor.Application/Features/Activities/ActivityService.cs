@@ -9,7 +9,8 @@ public sealed record ActivityInput(string? Title, string? Description, string? L
     DateTimeOffset? EndAt, int? CreditSessions, int Capacity, DateTimeOffset? RegistrationDeadline = null,
     EnrollmentMode? EnrollmentMode = null, string? EligibleFaculty = null, string? EligibleClassName = null,
     string? CompletionCriteria = null, WorkCategory? WorkCategory = null,
-    WorkIntensity? WorkIntensity = null, GenderEligibility? GenderEligibility = null);
+    WorkIntensity? WorkIntensity = null, GenderEligibility? GenderEligibility = null,
+    double? Latitude = null, double? Longitude = null, int? AllowedRadiusMeters = null);
 public sealed record ActivityFilter(string? Search = null, ActivityStatus? Status = null,
     DateOnly? From = null, DateOnly? To = null, int Page = 1, ActivityPhase? Phase = null);
 public sealed record LegacySessionCreditInput(int? CreditSessions);
@@ -24,7 +25,8 @@ public sealed record ActivityDto(Guid Id, string Title, string Description, stri
     ActivityPhase Phase = ActivityPhase.Draft, DateTimeOffset? SelfCancellationDeadline = null,
     WorkCategory WorkCategory = WorkCategory.CampusCleaning, WeatherCondition? Weather = null, string? WeatherNote = null,
     DateTimeOffset? EndedEarlyAt = null, string? PriorityClassName = null, DateTimeOffset? PriorityUntil = null,
-    WorkIntensity WorkIntensity = WorkIntensity.Mixed, GenderEligibility GenderEligibility = GenderEligibility.All);
+    WorkIntensity WorkIntensity = WorkIntensity.Mixed, GenderEligibility GenderEligibility = GenderEligibility.All,
+    double? Latitude = null, double? Longitude = null, int? AllowedRadiusMeters = null);
 /// <summary>Class that alone may self-register until the given time (activities created from a class request).</summary>
 public sealed record ClassPriorityWindow(string ClassName, DateTimeOffset Until);
 /// <summary>Viewer context for per-student eligibility badges on activity lists.</summary>
@@ -120,6 +122,9 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
                 Title = data.Title!,
                 Description = data.Description!,
                 Location = data.Location!,
+                Latitude = data.Latitude,
+                Longitude = data.Longitude,
+                AllowedRadiusMeters = data.AllowedRadiusMeters,
                 StartAt = data.StartAt!.Value,
                 EndAt = data.EndAt!.Value,
                 RegistrationDeadline = data.RegistrationDeadline,
@@ -162,7 +167,9 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
                     data.CompletionCriteria != activity.CompletionCriteria ||
                     (data.WorkCategory ?? activity.WorkCategory) != activity.WorkCategory ||
                     (data.WorkIntensity ?? activity.WorkIntensity) != activity.WorkIntensity ||
-                    (data.GenderEligibility ?? activity.GenderEligibility) != activity.GenderEligibility))
+                    (data.GenderEligibility ?? activity.GenderEligibility) != activity.GenderEligibility ||
+                    data.Latitude != activity.Latitude || data.Longitude != activity.Longitude ||
+                    data.AllowedRadiusMeters != activity.AllowedRadiusMeters))
                 throw new AppException("ACTIVITY_LOCKED", "Đợt đã bắt đầu: chỉ sửa được tên, mô tả và địa điểm.");
             var count = await repository.CountRegistrationsAsync(id, token);
             var hasRegistrations = await repository.HasRegistrationHistoryAsync(id, token);
@@ -178,6 +185,9 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             activity.Title = data.Title!;
             activity.Description = data.Description!;
             activity.Location = data.Location!;
+            activity.Latitude = data.Latitude;
+            activity.Longitude = data.Longitude;
+            activity.AllowedRadiusMeters = data.AllowedRadiusMeters;
             activity.StartAt = data.StartAt!.Value;
             activity.EndAt = data.EndAt!.Value;
             activity.RegistrationDeadline = data.RegistrationDeadline;
@@ -320,7 +330,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             activity.WorkCategory, activity.Weather, activity.WeatherNote, activity.EndedEarlyAt,
             activity.PriorityUntil > now ? activity.PriorityClassName : null,
             activity.PriorityUntil > now ? activity.PriorityUntil : null,
-            activity.WorkIntensity, activity.GenderEligibility);
+            activity.WorkIntensity, activity.GenderEligibility,
+            activity.Latitude, activity.Longitude, activity.AllowedRadiusMeters);
     }
 
     private static ActivityInput Validate(ActivityInput input, DateTimeOffset now, LaborSchedulePolicy schedule,
@@ -363,6 +374,31 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         if (input.CreditSessions is null && legacyHours is not null && input.StartAt < input.EndAt &&
             legacyHours > (decimal)(input.EndAt!.Value - input.StartAt!.Value).Ticks / TimeSpan.TicksPerHour)
             validation.Add("endAt", "Thời lượng phải đủ cho số giờ công nhận đã lưu của đợt cũ.");
+
+        int? resolvedRadius = input.AllowedRadiusMeters;
+        var hasLat = input.Latitude.HasValue;
+        var hasLng = input.Longitude.HasValue;
+        if (hasLat != hasLng)
+        {
+            validation.Add(hasLat ? "longitude" : "latitude", "Nhập đầy đủ cả vĩ độ và kinh độ, hoặc để trống cả hai.");
+        }
+        else if (hasLat && hasLng)
+        {
+            var lat = input.Latitude!.Value;
+            var lng = input.Longitude!.Value;
+            if (!double.IsFinite(lat) || lat is < -90 or > 90)
+                validation.Add("latitude", "Vĩ độ phải nằm trong khoảng -90 đến 90.");
+            if (!double.IsFinite(lng) || lng is < -180 or > 180)
+                validation.Add("longitude", "Kinh độ phải nằm trong khoảng -180 đến 180.");
+            resolvedRadius ??= 200;
+            if (resolvedRadius is < 20 or > 5000)
+                validation.Add("allowedRadiusMeters", "Bán kính cho phép phải từ 20 đến 5.000 mét.");
+        }
+        else if (input.AllowedRadiusMeters.HasValue)
+        {
+            validation.Add("allowedRadiusMeters", "Cần nhập tọa độ trước khi cấu hình bán kính cho phép.");
+        }
+
         validation.Check();
         return input with
         {
@@ -374,7 +410,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             RegistrationDeadline = input.RegistrationDeadline?.ToUniversalTime(),
             EligibleFaculty = string.IsNullOrEmpty(faculty) ? null : faculty,
             EligibleClassName = string.IsNullOrEmpty(className) ? null : className,
-            CompletionCriteria = string.IsNullOrEmpty(criteria) ? null : criteria
+            CompletionCriteria = string.IsNullOrEmpty(criteria) ? null : criteria,
+            AllowedRadiusMeters = hasLat && hasLng ? resolvedRadius : null
         };
     }
 

@@ -5,6 +5,7 @@ using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Domain;
+using StudentLabor.Infrastructure.Authentication;
 
 namespace StudentLabor.Tests.Unit;
 
@@ -22,6 +23,7 @@ internal sealed class ApplicationScenario
     public ActivityService Activities { get; }
     public RegistrationService Registrations { get; }
     public ParticipationService Participation { get; }
+    public QrAttendanceService QrAttendance { get; }
     public CompletionService Completion { get; }
     public AiActions Actions => new(Store, Registrations, Store, Clock, Settings);
     public KnowledgeService Knowledge => new(Provider, Store, Settings);
@@ -35,6 +37,8 @@ internal sealed class ApplicationScenario
         Completion = new(Store, Store, Identity, Store, Clock, new(demoRequiredSessions));
         Registrations = new(Activities, Store, Store, Store, Identity, Store, Clock, Completion);
         Participation = new(Activities, Store, Store, Store, Clock);
+        QrAttendance = new(Activities, Store, Identity, Store,
+            new QrTokenSigner("unit-test-jwt-signing-key-32-bytes-minimum-value"), Clock);
     }
 }
 
@@ -149,6 +153,9 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     public Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page, DateTimeOffset? checkedInAfter, CancellationToken ct) => throw Unused();
     public Task<LaborRegistration?> FindRegistrationAsync(Guid activityId, Guid id, CancellationToken ct) =>
         Task.FromResult(Registrations.SingleOrDefault(x => x.ActivityId == activityId && x.Id == id));
+    public Task<LaborRegistration?> FindActiveRegistrationAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
+        Task.FromResult(Registrations.SingleOrDefault(x => x.ActivityId == activityId && x.StudentId == studentId &&
+            x.Status != RegistrationStatus.Cancelled));
     public Task<Attendance?> FindAttendanceAsync(Guid id, CancellationToken ct) => Task.FromResult(Attendances.SingleOrDefault(x => x.RegistrationId == id));
     public Task<bool> WasRemovedAsync(Guid activityId, Guid studentId, CancellationToken ct) =>
         Task.FromResult(Registrations.LastOrDefault(x => x.ActivityId == activityId && x.StudentId == studentId)?.RemovedBy != null);

@@ -11,12 +11,15 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  List,
   ListFilter,
   Clock,
   ClipboardList,
   FileText,
   MapPin,
   Plus,
+  QrCode,
+  ScanLine,
   Send,
   Search,
   UserPlus,
@@ -45,7 +48,6 @@ import {
 import { DashboardArt } from "@/components/dashboard-art";
 import { CampusBrand } from "@/components/campus-brand";
 import { ProgressRing, progressPercent } from "@/components/progress-ring";
-import { ServiceArt } from "@/components/service-art";
 import { BackLink } from "@/components/ui/back-link";
 import { ChangePasswordCard } from "@/features/change-password";
 import { DateTimeInput } from "@/components/ui/date-time-input";
@@ -62,8 +64,13 @@ import { LaborReportPanel } from "@/features/labor-report";
 import { ParticipationActions, type ParticipationAction } from "@/features/participation-actions";
 import { RosterAssignment } from "@/features/roster-assignment";
 import { ActivityCancellation } from "@/features/activity-cancellation";
-import { CertificatePrintView, CertificatesPanel, StudentCompletionCard } from "@/features/completion";
+import { CertificatePrintView, CertificatesPanel } from "@/features/completion";
+import { StudentOverview } from "@/features/student-overview";
+import { ActivityWeek } from "@/features/activity-week";
+import { weekStart } from "@/features/activity-week-data";
+import { registrationPrompt } from "@/lib/registration";
 import { NotificationBell } from "@/features/notifications";
+import { AdminQrModal, StudentQrScannerModal } from "@/features/qr-attendance";
 import { StudentDetail } from "@/features/student-detail";
 import { WeatherAction, WeatherUndo, WorkAreaPanel } from "@/features/field-operations";
 import { streamChat } from "@/lib/chat-stream";
@@ -72,6 +79,7 @@ import {
   activityPhases,
   api,
   ApiError,
+  dateParts,
   enrollmentModes,
   formatSessions,
   genderEligibilities,
@@ -88,8 +96,8 @@ import {
   type Activity,
   type Student,
   type History,
+  type LocationCheckStatus,
   type Chat,
-  type StudentDashboard,
   type AdminDashboard,
 } from "@/lib/api";
 
@@ -238,7 +246,8 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     return <StudentClassRequestView session={session} id={id} />;
   }
   if (section === "feedback") return <FeedbackPanel key={session.account.id} session={session} />;
-  if (section === "dashboard") return <Dashboard session={session} />;
+  if (section === "dashboard")
+    return admin ? <AdminOverview session={session} /> : <StudentOverview key={session.account.id} session={session} />;
   if (section === "profile") return <Profile session={session} />;
   if (section === "registrations" || parts[3] === "registrations")
     return <Registrations session={session} activityId={id} />;
@@ -412,11 +421,14 @@ function ActivityCard({
 }
 function Activities({ session, admin }: { session: Session; admin: boolean }) {
   const searchParams = useSearchParams();
+  const weekly = !admin && searchParams.get("view") === "week";
+  const start = weekStart(searchParams.get("from"));
+  const initialQuery = weekly ? searchParams.get("search") ?? "" : "";
   const initialStatus = admin && searchParams.get("phase") === "AwaitingResults"
     ? "AwaitingResults"
     : (searchParams.get("status") ?? "");
-  const [search, setSearch] = useState(""),
-    [query, setQuery] = useState(""),
+  const [search, setSearch] = useState(initialQuery),
+    [query, setQuery] = useState(initialQuery),
     [status, setStatus] = useState(initialStatus),
     [page, setPage] = useState(1);
   const base = admin ? "admin/activities" : "activities";
@@ -424,7 +436,7 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
     ? "&phase=AwaitingResults"
     : (status ? "&status=" + encodeURIComponent(status) : "");
   const { data, error } = useData<Page<Activity>>(
-    base +
+    weekly ? null : base +
     "?search=" +
     encodeURIComponent(query) +
     "&page=" +
@@ -432,6 +444,16 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
     statusQuery,
     session,
   );
+  function changeView(showWeek: boolean, from = start, term = query, state = status) {
+    const params = new URLSearchParams();
+    if (showWeek) {
+      params.set("view", "week");
+      params.set("from", from);
+      if (term) params.set("search", term);
+    }
+    if (state) params.set("status", state);
+    window.history.replaceState(null, "", "/student/activities" + (params.size ? "?" + params : ""));
+  }
   return (
     <>
       <PageHeading
@@ -439,11 +461,20 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
         title="Đợt lao động"
         description={admin ? "Quản lý lịch, sức chứa và trạng thái các đợt lao động." : "Tra cứu lịch, địa điểm và số chỗ hiện tại."}
         icon={Briefcase}
-        actions={admin && (
+        actions={admin ? (
           <Link className="btn create-activity" href="/admin/activities/new">
             <span aria-hidden="true"><Plus size={18} strokeWidth={2.5} /></span>
             Tạo đợt
           </Link>
+        ) : (
+          <div className="activity-view-switch" role="group" aria-label="Cách xem đợt lao động">
+            <button type="button" aria-pressed={!weekly} onClick={() => changeView(false)}>
+              <List size={16} aria-hidden="true" /> Danh sách
+            </button>
+            <button type="button" aria-pressed={weekly} onClick={() => changeView(true)}>
+              <CalendarDays size={16} aria-hidden="true" /> Lịch tuần
+            </button>
+          </div>
         )}
       />
       <div className="filter-card">
@@ -452,6 +483,7 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
           onSubmit={(e) => {
             e.preventDefault();
             setQuery(search);
+            if (weekly) changeView(true, start, search);
             setPage(1);
           }}
         >
@@ -472,6 +504,7 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
               value={status}
               onChange={(event) => {
                 setStatus(event.target.value);
+                if (weekly) changeView(true, start, query, event.target.value);
                 setPage(1);
               }}
             >
@@ -488,26 +521,35 @@ function Activities({ session, admin }: { session: Session; admin: boolean }) {
           <Button>Tìm kiếm</Button>
         </form>
       </div>
-      <Feedback error={error} loading={!data} />
-      <div className="grid">
-        {data?.items.map((x) => (
-          <ActivityCard
-            key={x.id}
-            activity={x}
-            showAvailability={!admin}
-            base={admin ? "/admin/activities" : "/student/activities"}
-          />
-        ))}
-      </div>
-      {data && !data.items.length && <EmptyState icon={Search}>Chưa có đợt phù hợp.</EmptyState>}
-      {data && (page > 1 || data.hasMore) && (
-        <Pagination page={page} hasMore={data.hasMore} onChange={setPage} />
+      {weekly ? (
+        <ActivityWeek session={session} start={start} query={query} status={status}
+          onNavigate={day => changeView(true, day)} />
+      ) : (
+        <>
+          <Feedback error={error} loading={!data} />
+          <div className="grid">
+            {data?.items.map((x) => (
+              <ActivityCard
+                key={x.id}
+                activity={x}
+                showAvailability={!admin}
+                base={admin ? "/admin/activities" : "/student/activities"}
+              />
+            ))}
+          </div>
+          {data && !data.items.length && <EmptyState icon={Search}>Chưa có đợt phù hợp.</EmptyState>}
+          {data && (page > 1 || data.hasMore) && (
+            <Pagination page={page} hasMore={data.hasMore} onChange={setPage} />
+          )}
+        </>
       )}
     </>
   );
 }
 function ActivityDetail({ session, id }: { session: Session; id: string }) {
   const admin = session.account.role === "Admin";
+  const params = useSearchParams();
+  const fromWeek = !admin && params.get("view") === "week";
   const base = admin ? "admin/activities" : "activities";
   const { data, error, reload } = useData<Activity>(base + "/" + id, session);
   const description = data && activityDescription(data.description);
@@ -542,8 +584,8 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
   }
   return (
     <>
-      <BackLink href={admin ? "/admin/activities" : "/student/activities"}>
-        Về danh sách đợt lao động
+      <BackLink href={admin ? "/admin/activities" : "/student/activities" + (fromWeek ? "?" + params : "")}>
+        {fromWeek ? "Về lịch tuần" : "Về danh sách đợt lao động"}
       </BackLink>
       <Feedback error={error} loading={!data} />
       {data && (
@@ -728,103 +770,58 @@ function ActivityDetail({ session, id }: { session: Session; id: string }) {
     </>
   );
 }
-// The backend enforces the 24-hour rule; this text only warns the student before they commit.
-function registrationPrompt(activity: Activity | null | undefined) {
-  const deadline = activity?.selfCancellationDeadline;
-  if (deadline && activity?.observedAt && new Date(deadline) <= new Date(activity.observedAt))
-    return "Đợt bắt đầu trong vòng 24 giờ nên sau khi đăng ký bạn sẽ không thể tự hủy. Vẫn đăng ký?";
-  return deadline
-    ? `Xác nhận đăng ký đợt lao động này? Bạn có thể tự hủy đến ${time(deadline)}.`
-    : "Xác nhận đăng ký đợt lao động này?";
-}
-function dateParts(value: string) {
-  const parts = new Intl.DateTimeFormat("vi-VN", {
-    day: "2-digit",
-    month: "short",
-    timeZone: "Asia/Ho_Chi_Minh",
-  }).formatToParts(new Date(value));
-  return {
-    day: parts.find((p) => p.type === "day")?.value ?? "",
-    month: parts.find((p) => p.type === "month")?.value ?? "",
-  };
-}
-function Dashboard({ session }: { session: Session }) {
-  const admin = session.account.role === "Admin";
-  const adminResponse = useData<AdminDashboard>(admin ? "admin/dashboard" : null, session);
-  const studentResponse = useData<StudentDashboard>(admin ? null : "students/me/dashboard", session);
-  const adminData = adminResponse.data;
-  const studentData = studentResponse.data;
-  const { data, error } = admin ? adminResponse : studentResponse;
+function AdminOverview({ session }: { session: Session }) {
+  const { data, error } = useData<AdminDashboard>("admin/dashboard", session);
   const completionRate = data ? progressPercent(data.completedCount, data.registrationCount) : 0;
-  const metrics: [string, number | undefined, LucideIcon, string][] = admin
-    ? [
-      ["Sinh viên", adminData?.studentCount, Users, "Hồ sơ đang quản lý"],
-      ["Đợt lao động", adminData?.activityCount, Briefcase, "Tổng số đợt đã tạo"],
-      ["Lượt đăng ký", data?.registrationCount, FileText, "Tổng lượt tham gia"],
-      [
-        "Lượt hoàn thành",
-        data?.completedCount,
-        CheckCircle2,
-        data?.registrationCount
-          ? `Đạt ${completionRate}% lượt đăng ký`
-          : "Chưa có lượt đăng ký",
-      ],
-    ]
-    : [
-      ["Buổi đã công nhận", studentData?.totalRecognizedSessions, Clock, "Tổng số buổi hợp lệ"],
-      ["Đợt đã đăng ký", data?.registrationCount, FileText, "Tổng số đợt tham gia"],
-      ["Đã hoàn thành", data?.completedCount, CheckCircle2, data?.registrationCount ? completionRate + "% số đợt đã đăng ký" : "Đã xác nhận kết quả"],
-      ["Sắp tham gia", studentData?.upcomingCount, CalendarDays, "Lịch trong thời gian tới"],
-    ];
-  const recentStages = adminData?.recentActivities.map(stage) ?? [];
+  const metrics: [string, number | undefined, LucideIcon, string][] = [
+    ["Sinh viên", data?.studentCount, Users, "Hồ sơ đang quản lý"],
+    ["Đợt lao động", data?.activityCount, Briefcase, "Tổng số đợt đã tạo"],
+    ["Lượt đăng ký", data?.registrationCount, FileText, "Tổng lượt tham gia"],
+    [
+      "Lượt hoàn thành",
+      data?.completedCount,
+      CheckCircle2,
+      data?.registrationCount
+        ? `Đạt ${completionRate}% lượt đăng ký`
+        : "Chưa có lượt đăng ký",
+    ],
+  ];
+  const recentStages = data?.recentActivities.map(stage) ?? [];
   const recentStatuses = Array.from(new Set(recentStages.map(item => item.title)), label => ({
     label,
     count: recentStages.filter(item => item.title === label).length,
   }));
   return (
     <>
-      <div className={"dashboard-cover " + (admin ? "dashboard-heading-admin" : "dashboard-heading-student")}>
-        <DashboardArt admin={admin} />
+      <div className="dashboard-cover dashboard-heading-admin">
+        <DashboardArt />
         <h1>Tổng quan</h1>
-        <p>{admin ? "Quản lý các đợt lao động và theo dõi kết quả." : "Theo dõi lịch tham gia và số buổi bạn đã tích lũy."}</p>
+        <p>Quản lý các đợt lao động và theo dõi kết quả.</p>
         <div className="row">
-          {admin ? (
-            <>
-              <Link className="btn primary" href="/admin/activities/new">
-                <Plus size={17} aria-hidden="true" /> Tạo đợt
-              </Link>
-              <Link className="btn" href="/admin/students/new">
-                <UserPlus size={16} aria-hidden="true" /> Thêm sinh viên
-              </Link>
-            </>
-          ) : (
-            <>
-              <Link className="btn primary" href="/student/activities">
-                <Briefcase size={16} aria-hidden="true" /> Tìm đợt lao động
-              </Link>
-              <Link className="btn" href="/student/chat">
-                <MessageSquare size={16} aria-hidden="true" /> Hỏi Trợ lý AI
-              </Link>
-            </>
-          )}
+          <Link className="btn primary" href="/admin/activities/new">
+            <Plus size={17} aria-hidden="true" /> Tạo đợt
+          </Link>
+          <Link className="btn" href="/admin/students/new">
+            <UserPlus size={16} aria-hidden="true" /> Thêm sinh viên
+          </Link>
         </div>
       </div>
       <Feedback error={error} loading={!data} />
-      {admin && !!adminData?.awaitingResultsCount && (
+      {!!data?.awaitingResultsCount && (
         <div className="dashboard-task" role="status">
           <ClipboardList aria-hidden="true" />
           <p>
-            <strong>{adminData.awaitingResultsCount} đợt đã kết thúc đang chờ xử lý kết quả.</strong>{" "}
+            <strong>{data.awaitingResultsCount} đợt đã kết thúc đang chờ xử lý kết quả.</strong>{" "}
             Hoàn tất điểm danh và công nhận để chốt đợt.{" "}
           </p>
           <Link href="/admin/activities?phase=AwaitingResults">Xem danh sách đợt <ArrowRight size={16} /></Link>
         </div>
       )}
-      {admin && !!adminData?.awaitingCertificateCount && (
+      {!!data?.awaitingCertificateCount && (
         <div className="dashboard-task" role="status">
           <GraduationCap aria-hidden="true" />
           <p>
-            <strong>{adminData.awaitingCertificateCount} sinh viên đã đủ buổi, đang chờ cấp giấy xác nhận.</strong>{" "}
+            <strong>{data.awaitingCertificateCount} sinh viên đã đủ buổi, đang chờ cấp giấy xác nhận.</strong>{" "}
           </p>
           <Link href="/admin/certificates">Xem danh sách giấy xác nhận <ArrowRight size={16} /></Link>
         </div>
@@ -845,284 +842,170 @@ function Dashboard({ session }: { session: Session }) {
               </div>
             ))}
           </div>
-          {studentData?.cancelledActivities && studentData.cancelledActivities.length > 0 && (
-            <section className="card activity-cancellation-notices" aria-labelledby="activity-cancellation-notice-title">
-              <h2 id="activity-cancellation-notice-title">Thông báo hủy đợt</h2>
-              <ul className="roster-outcomes">
-                {studentData.cancelledActivities.map(item => (
-                  <li key={item.id}>
-                    <Link href={"/student/activities/" + item.activityId}>{activityTitle(item.title)}</Link>
-                    <span>{item.activityCancellationReason}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {admin ? (
-            <div className="dash-grid">
-              <div className="dash-main">
-                <section className="card">
-                  <div className="panel-head">
-                    <h2>Đợt được tạo gần đây</h2>
-                    <Link className="panel-link" href="/admin/activities">
-                      Xem tất cả
-                      <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
-                    </Link>
-                  </div>
-                  {adminData?.recentActivities.length ? (
-                    <ul className="recent-list">
-                      {adminData.recentActivities.map((x) => {
-                        const pct = Math.min(
+          <div className="dash-grid">
+            <div className="dash-main">
+              <section className="card">
+                <div className="panel-head">
+                  <h2>Đợt được tạo gần đây</h2>
+                  <Link className="panel-link" href="/admin/activities">
+                    Xem tất cả
+                    <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
+                  </Link>
+                </div>
+                {data?.recentActivities.length ? (
+                  <ul className="recent-list">
+                    {data.recentActivities.map((x) => {
+                      const pct = Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          ((x.capacity - x.remainingSlots) /
+                            Math.max(1, x.capacity)) *
                           100,
-                          Math.max(
-                            0,
-                            ((x.capacity - x.remainingSlots) /
-                              Math.max(1, x.capacity)) *
-                            100,
-                          ),
-                        );
-                        return (
-                          <li className="recent-item" key={x.id}>
-                            <div className="recent-info">
-                              <div className="recent-title-row">
-                                <Link href={"/admin/activities/" + x.id}>
-                                  {activityTitle(x.title)}
-                                </Link>
-                                <ActivityBadge activity={x} />
-                                <span className="hours-chip">
-                                  {laborCreditLabel(x.creditSessions)}
-                                </span>
-                              </div>
-                              <div className="recent-meta">
-                                <span>
-                                  <CalendarDays
-                                    size={13}
-                                    strokeWidth={1.75}
-                                    aria-hidden="true"
-                                  />
-                                  {activityTime(x.startAt, x.endAt)}
-                                </span>
-                                <span>
-                                  <MapPin
-                                    size={13}
-                                    strokeWidth={1.75}
-                                    aria-hidden="true"
-                                  />
-                                  {activityLocation(x.location)}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="recent-slots">
-                              <small>
-                                {x.capacity - x.remainingSlots}/{x.capacity} chỗ
-                              </small>
-                              <div className="meter" aria-hidden="true">
-                                <span style={{ width: pct + "%" }} />
-                              </div>
-                            </div>
-                            <div className="row">
-                              <Link
-                                className="btn sm"
-                                href={
-                                  "/admin/activities/" + x.id + "/registrations"
-                                }
-                              >
-                                Điểm danh
-                              </Link>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    <p>Chưa có đợt lao động nào được tạo.</p>
-                  )}
-                </section>
-              </div>
-              <div className="dash-side">
-                <section className="card">
-                  <div className="panel-head">
-                    <h2>Tỷ lệ hoàn thành</h2>
-                  </div>
-                  <ProgressRing value={data.completedCount} total={data.registrationCount}>
-                    <strong>{data.completedCount} / {data.registrationCount}</strong>
-                    <small>lượt đăng ký đã hoàn thành</small>
-                  </ProgressRing>
-                  {recentStatuses.length > 0 && <p className="stat-sub">Giai đoạn của các đợt gần đây</p>}
-                  <div className="status-breakdown">
-                    {recentStatuses.map((item) => (
-                      <div className="breakdown-item" key={item.label}>
-                        <span>{item.label}</span>
-                        <strong>{item.count}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-                <section className="card">
-                  <div className="panel-head">
-                    <h2>Thao tác nhanh</h2>
-                  </div>
-                  <ul className="quick-links">
-                    <li>
-                      <Link href="/admin/activities/new">
-                        <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Tạo đợt lao động mới</span>
-                        <ChevronRight
-                          size={15}
-                          className="quick-arrow"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </li>
-                    <li>
-                      <Link href="/admin/students/new">
-                        <UserPlus
-                          size={16}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>Thêm sinh viên mới</span>
-                        <ChevronRight
-                          size={15}
-                          className="quick-arrow"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </li>
-                    <li>
-                      <Link href="/admin/activities">
-                        <Briefcase
-                          size={16}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>Quản lý đợt &amp; điểm danh</span>
-                        <ChevronRight
-                          size={15}
-                          className="quick-arrow"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </li>
-                    <li>
-                      <Link href="/admin/ai-usage">
-                        <UsageIcon
-                          size={16}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span>Xem thống kê sử dụng AI</span>
-                        <ChevronRight
-                          size={15}
-                          className="quick-arrow"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </li>
-                  </ul>
-                </section>
-              </div>
-            </div>
-          ) : (
-            <div className="dash-grid">
-              <div className="dash-main">
-                <section className="card">
-                  <div className="panel-head">
-                    <h2>Lịch sắp tới</h2>
-                    <Link className="panel-link" href="/student/registrations">
-                      Lao động của tôi
-                      <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
-                    </Link>
-                  </div>
-                  {studentData?.upcoming.length ? (
-                    <ul className="upcoming-list">
-                      {studentData.upcoming.map((x) => {
-                        const d = dateParts(x.startAt);
-                        return (
-                          <li className="upcoming-item" key={x.id}>
-                            <div className="date-tile" aria-hidden="true">
-                              <span>{d.month}</span>
-                              <strong>{d.day}</strong>
-                            </div>
-                            <div className="upcoming-info">
-                              <Link
-                                className="cell-title"
-                                href={"/student/activities/" + x.activityId}
-                              >
+                        ),
+                      );
+                      return (
+                        <li className="recent-item" key={x.id}>
+                          <div className="recent-info">
+                            <div className="recent-title-row">
+                              <Link href={"/admin/activities/" + x.id}>
                                 {activityTitle(x.title)}
                               </Link>
-                              <div className="cell-meta">
-                                <span>
-                                  <Clock
-                                    size={13}
-                                    strokeWidth={1.75}
-                                    aria-hidden="true"
-                                  />
-                                  {activityTime(x.startAt, x.endAt)}
-                                </span>
-                                <span>
-                                  <MapPin
-                                    size={13}
-                                    strokeWidth={1.75}
-                                    aria-hidden="true"
-                                  />
-                                  {activityLocation(x.location)}
-                                </span>
-                              </div>
+                              <ActivityBadge activity={x} />
+                              <span className="hours-chip">
+                                {laborCreditLabel(x.creditSessions)}
+                              </span>
                             </div>
+                            <div className="recent-meta">
+                              <span>
+                                <CalendarDays
+                                  size={13}
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                                {activityTime(x.startAt, x.endAt)}
+                              </span>
+                              <span>
+                                <MapPin
+                                  size={13}
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                                {activityLocation(x.location)}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="recent-slots">
+                            <small>
+                              {x.capacity - x.remainingSlots}/{x.capacity} chỗ
+                            </small>
+                            <div className="meter" aria-hidden="true">
+                              <span style={{ width: pct + "%" }} />
+                            </div>
+                          </div>
+                          <div className="row">
                             <Link
                               className="btn sm"
-                              href={"/student/activities/" + x.activityId}
+                              href={
+                                "/admin/activities/" + x.id + "/registrations"
+                              }
                             >
-                              Chi tiết
+                              Điểm danh
                             </Link>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    <div className="schedule-empty">
-                      <ServiceArt kind="registrations" />
-                      <p>Bạn chưa có lịch sắp tham gia.</p>
-                      <Link href="/student/activities" className="panel-link">Xem danh sách đợt <ArrowRight size={16}/></Link>
-                    </div>
-                  )}
-                </section>
-                <Link className="dash-banner" href="/student/recommendations">
-                  <span className="dash-banner-icon"><Sparkles size={21} aria-hidden="true" /></span>
-                  <span>
-                    <strong>Gợi ý đợt phù hợp</strong>
-                    <span className="dash-banner-description">Tìm hoạt động theo thời gian rảnh của bạn.</span>
-                  </span>
-                  <ArrowRight className="dash-banner-arrow" size={20} aria-hidden="true" />
-                </Link>
-              </div>
-              <div className="dash-side">
-                <StudentCompletionCard session={session} />
-                <section className="card">
-                  <div className="panel-head">
-                    <h2>Truy cập nhanh</h2>
-                  </div>
-                  <ul className="quick-links">
-                    <li>
-                      <Link href="/student/registrations">
-                        <ClipboardList size={16} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Xem lịch sử lao động</span>
-                        <ChevronRight size={15} className="quick-arrow" aria-hidden="true" />
-                      </Link>
-                    </li>
-                    <li>
-                      <Link href="/student/profile">
-                        <UserRound size={16} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Xem hồ sơ sinh viên</span>
-                        <ChevronRight size={15} className="quick-arrow" aria-hidden="true" />
-                      </Link>
-                    </li>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
-                </section>
-              </div>
+                ) : (
+                  <p>Chưa có đợt lao động nào được tạo.</p>
+                )}
+              </section>
             </div>
-          )}
+            <div className="dash-side">
+              <section className="card">
+                <div className="panel-head">
+                  <h2>Tỷ lệ hoàn thành</h2>
+                </div>
+                <ProgressRing value={data.completedCount} total={data.registrationCount}>
+                  <strong>{data.completedCount} / {data.registrationCount}</strong>
+                  <small>lượt đăng ký đã hoàn thành</small>
+                </ProgressRing>
+                {recentStatuses.length > 0 && <p className="stat-sub">Giai đoạn của các đợt gần đây</p>}
+                <div className="status-breakdown">
+                  {recentStatuses.map((item) => (
+                    <div className="breakdown-item" key={item.label}>
+                      <span>{item.label}</span>
+                      <strong>{item.count}</strong>
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <section className="card">
+                <div className="panel-head">
+                  <h2>Thao tác nhanh</h2>
+                </div>
+                <ul className="quick-links">
+                  <li>
+                    <Link href="/admin/activities/new">
+                      <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+                      <span>Tạo đợt lao động mới</span>
+                      <ChevronRight
+                        size={15}
+                        className="quick-arrow"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/admin/students/new">
+                      <UserPlus
+                        size={16}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Thêm sinh viên mới</span>
+                      <ChevronRight
+                        size={15}
+                        className="quick-arrow"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/admin/activities">
+                      <Briefcase
+                        size={16}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Quản lý đợt &amp; điểm danh</span>
+                      <ChevronRight
+                        size={15}
+                        className="quick-arrow"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/admin/ai-usage">
+                      <UsageIcon
+                        size={16}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Xem thống kê sử dụng AI</span>
+                      <ChevronRight
+                        size={15}
+                        className="quick-arrow"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                </ul>
+              </section>
+            </div>
+          </div>
         </>
       )}
     </>
@@ -1310,6 +1193,8 @@ function Registrations({
     [selected, setSelected] = useState<string[]>([]),
     [lateOnly, setLateOnly] = useState(false);
   const [review, setReview] = useState<History | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const base = "admin/activities/" + activityId + "/registrations";
   const { data, error, reload } = useData<Page<History>>(
     (activityId ? base : "students/me/registrations") + "?page=" + page + (activityId && lateOnly ? "&late=true" : ""),
@@ -1440,23 +1325,53 @@ function Registrations({
           : "Theo dõi điểm danh, số buổi được công nhận và đánh giá của cán bộ theo từng đợt."}
         icon={ClipboardList}
         actions={activityId ? (
-          ended && !locked && (
+          started && !locked && (
             <>
-              <Button variant="outline" disabled={busy} onClick={() => void markUnrecordedAbsent()}>
-                Ghi vắng người chưa điểm danh
+              <Button variant="outline" disabled={busy} onClick={() => setQrOpen(true)}>
+                <QrCode size={15} strokeWidth={1.75} aria-hidden="true" />
+                Mở QR điểm danh
               </Button>
-              <Button disabled={busy} onClick={() => void confirmPresent()}>
-                Công nhận đủ cho người có mặt
-              </Button>
+              {ended && (
+                <>
+                  <Button variant="outline" disabled={busy} onClick={() => void markUnrecordedAbsent()}>
+                    Ghi vắng người chưa điểm danh
+                  </Button>
+                  <Button disabled={busy} onClick={() => void confirmPresent()}>
+                    Công nhận đủ cho người có mặt
+                  </Button>
+                </>
+              )}
             </>
           )
         ) : (
-          <Link className="btn primary" href="/student/activities">
-            <Briefcase size={15} strokeWidth={1.75} aria-hidden="true" />
-            Tìm đợt lao động
-          </Link>
+          <>
+            <Button variant="outline" onClick={() => setScannerOpen(true)}>
+              <ScanLine size={15} strokeWidth={1.75} aria-hidden="true" />
+              Quét QR điểm danh
+            </Button>
+            <Link className="btn primary" href="/student/activities">
+              <Briefcase size={15} strokeWidth={1.75} aria-hidden="true" />
+              Tìm đợt lao động
+            </Link>
+          </>
         )}
       />
+      {activityId && activity && qrOpen && (
+        <AdminQrModal
+          session={session}
+          activityId={activityId}
+          title={activity.title}
+          onRefresh={reload}
+          onClose={() => setQrOpen(false)}
+        />
+      )}
+      {!activityId && scannerOpen && (
+        <StudentQrScannerModal
+          session={session}
+          onClose={() => setScannerOpen(false)}
+          onSuccess={() => reload()}
+        />
+      )}
       <Feedback error={error} loading={!data} />
       {failure && <p className="error" role="alert">{failure}</p>}
       {message && <p className="success" role="status">{message}</p>}
@@ -1589,7 +1504,17 @@ function Registrations({
                         <span className="badge status-closed">Đến muộn</span>
                       </div>
                     )}
+                    <LocationWarningBadge
+                      status={x.checkInLocationStatus}
+                      distanceMeters={x.checkInDistanceMeters}
+                      accuracyMeters={x.checkInAccuracyMeters}
+                    />
                     {x.checkedOutAt && <div className="cell-sub">Check-out {time(x.checkedOutAt)}</div>}
+                    <LocationWarningBadge
+                      status={x.checkOutLocationStatus}
+                      distanceMeters={x.checkOutDistanceMeters}
+                      accuracyMeters={x.checkOutAccuracyMeters}
+                    />
                   </td>
                   <td role="cell" data-label="Kết quả công nhận">
                     {x.recognizedSessions != null ? (
@@ -1647,6 +1572,43 @@ function Registrations({
     </>
   );
 }
+function LocationWarningBadge({
+  status,
+  distanceMeters,
+  accuracyMeters,
+}: {
+  status?: LocationCheckStatus | null;
+  distanceMeters?: number | null;
+  accuracyMeters?: number | null;
+}) {
+  if (!status || status === "NotConfigured") return null;
+  const dist = distanceMeters != null ? Math.round(distanceMeters) : null;
+  const acc = accuracyMeters != null ? Math.round(accuracyMeters) : null;
+  if (status === "OutOfRange") {
+    return (
+      <div className="cell-sub">
+        <span className="badge status-closed">
+          Ngoài vùng{dist != null ? ` (cách ${dist}m${acc != null ? `, ±${acc}m` : ""})` : ""}
+        </span>
+      </div>
+    );
+  }
+  if (status === "Unavailable") {
+    return (
+      <div className="cell-sub">
+        <span className="badge status-draft">Không có GPS</span>
+      </div>
+    );
+  }
+  return (
+    <div className="cell-sub">
+      <span className="badge status-registered">
+        Đúng vị trí{dist != null ? ` (cách ${dist}m)` : ""}
+      </span>
+    </div>
+  );
+}
+
 function Editor({
   session,
   kind,
@@ -1662,6 +1624,9 @@ function Editor({
     creating ? "auth/me" : endpoint,
     session,
   );
+  const formRef = useRef<HTMLFormElement>(null);
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [gpsNote, setGpsNote] = useState("");
   const [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
@@ -1688,6 +1653,9 @@ function Editor({
     location: "vd. Sân trường khu A",
     capacity: "vd. 30",
     creditSessions: "vd. 2",
+    latitude: "vd. 10.029934",
+    longitude: "vd. 105.770615",
+    allowedRadiusMeters: "vd. 200",
   };
   const hints: Record<string, string> = {
     initialPassword: "Mật khẩu ban đầu dài 12–256 ký tự.",
@@ -1699,6 +1667,7 @@ function Editor({
       ? "Đợt đã có người đăng ký nên không thể thay đổi điều kiện giới tính."
       : "Mức độ công việc và đối tượng giới tính là hai lựa chọn độc lập.",
     startAt: "Tránh khung giờ dành cho thống kê và cấp giấy (mặc định 13:00–17:00 thứ Bảy).",
+    allowedRadiusMeters: "Từ 20 đến 5.000 mét (mặc định 200m nếu có tọa độ). Chỉ cảnh báo, không chặn điểm danh.",
   };
   const router = useRouter();
   const sections: { title: string; note: string; fields: [string, string, boolean?][] }[] =
@@ -1772,7 +1741,64 @@ function Editor({
             ["eligibleClassName", "Lớp được tham gia (tùy chọn)"],
           ],
         },
+        {
+          title: "Vị trí GPS điểm danh (tùy chọn)",
+          note: "Bỏ trống nếu không kiểm tra vị trí khi quét QR. Khi có tọa độ, sinh viên quét ngoài bán kính chỉ bị gắn cảnh báo (không chặn).",
+          fields: [
+            ["latitude", "Vĩ độ (Latitude)"],
+            ["longitude", "Kinh độ (Longitude)"],
+            ["allowedRadiusMeters", "Bán kính cho phép (mét)"],
+          ],
+        },
       ];
+  function setGpsInputs(lat: string, lng: string, radius?: string) {
+    const form = formRef.current;
+    if (!form) return;
+    const latInput = form.elements.namedItem("latitude") as HTMLInputElement | null;
+    const lngInput = form.elements.namedItem("longitude") as HTMLInputElement | null;
+    const radiusInput = form.elements.namedItem("allowedRadiusMeters") as HTMLInputElement | null;
+    if (latInput) latInput.value = lat;
+    if (lngInput) lngInput.value = lng;
+    if (radiusInput && radius !== undefined) radiusInput.value = radius;
+  }
+  function captureCurrentGps() {
+    if (typeof window === "undefined" || !navigator.geolocation) {
+      setGpsNote("Trình duyệt không hỗ trợ lấy vị trí GPS.");
+      return;
+    }
+    setGpsBusy(true);
+    setGpsNote("Đang lấy tọa độ hiện tại…");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const form = formRef.current;
+        const radiusInput = form?.elements.namedItem("allowedRadiusMeters") as HTMLInputElement | null;
+        const nextRadius = radiusInput && radiusInput.value.trim() ? undefined : "200";
+        setGpsInputs(
+          position.coords.latitude.toFixed(6),
+          position.coords.longitude.toFixed(6),
+          nextRadius,
+        );
+        const accuracy = Number.isFinite(position.coords.accuracy)
+          ? ` (sai số ±${Math.round(position.coords.accuracy)}m)`
+          : "";
+        setGpsNote(`Đã điền tọa độ hiện tại${accuracy}.`);
+        setGpsBusy(false);
+      },
+      (geoError) => {
+        setGpsNote(
+          geoError.code === geoError.PERMISSION_DENIED
+            ? "Bạn đã từ chối quyền vị trí. Hãy cấp quyền hoặc nhập tọa độ thủ công."
+            : "Không lấy được tọa độ hiện tại. Hãy thử lại hoặc nhập thủ công.",
+        );
+        setGpsBusy(false);
+      },
+      { enableHighAccuracy: true, timeout: 8_000, maximumAge: 10_000 },
+    );
+  }
+  function clearGpsCoordinates() {
+    setGpsInputs("", "", "");
+    setGpsNote("Đã xóa tọa độ GPS.");
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -1801,6 +1827,21 @@ function Editor({
         if (deadline && !Number.isFinite(deadline.getTime()))
           throw new Error("Vui lòng nhập hạn đăng ký hợp lệ.");
         values.registrationDeadline = deadline?.toISOString() ?? null;
+        const parseOptionalNumber = (raw: unknown) => {
+          const text = String(raw ?? "").trim();
+          if (!text) return null;
+          const parsed = Number(text);
+          return Number.isFinite(parsed) ? parsed : Number.NaN;
+        };
+        values.latitude = parseOptionalNumber(values.latitude);
+        values.longitude = parseOptionalNumber(values.longitude);
+        values.allowedRadiusMeters = parseOptionalNumber(values.allowedRadiusMeters);
+        if (
+          Number.isNaN(values.latitude) ||
+          Number.isNaN(values.longitude) ||
+          Number.isNaN(values.allowedRadiusMeters)
+        )
+          throw new Error("Vui lòng nhập tọa độ và bán kính GPS hợp lệ.");
       }
       await api(endpoint, session, creating ? "POST" : "PUT", values);
       router.push("/admin/" + kind);
@@ -1852,17 +1893,32 @@ function Editor({
         </p>
       )}
       {data && (
-        <form className="card form-card" onSubmit={submit}>
+        <form ref={formRef} className="card form-card" onSubmit={submit}>
           {sections.map((section) => (
             <div className="form-section" key={section.title}>
               <div className="form-section-head">
                 <h2>{section.title}</h2>
                 <p>{section.note}</p>
               </div>
+              {kind === "activities" && section.title.startsWith("Vị trí GPS") && (
+                <div className="gps-editor-toolbar">
+                  <Button type="button" variant="outline" className="sm" disabled={busy || gpsBusy}
+                    onClick={captureCurrentGps}>
+                    <MapPin size={15} aria-hidden="true" />
+                    {gpsBusy ? "Đang lấy tọa độ…" : "Lấy tọa độ hiện tại"}
+                  </Button>
+                  <Button type="button" variant="outline" className="sm" disabled={busy || gpsBusy}
+                    onClick={clearGpsCoordinates}>
+                    Xóa tọa độ
+                  </Button>
+                  {gpsNote && <span className="gps-editor-note" role="status">{gpsNote}</span>}
+                </div>
+              )}
               <div className="form-grid">
                 {section.fields.map(([name, label, full]) => {
                   const date = name.endsWith("At") || name === "registrationDeadline";
-                  const numeric = name === "capacity" || name === "creditSessions";
+                  const numeric = name === "capacity" || name === "creditSessions" || name === "allowedRadiusMeters";
+                  const coordinate = name === "latitude" || name === "longitude";
                   let value = creating ? "" : String(data[name] ?? "");
                   if (date && value)
                     value = new Date(new Date(value).getTime() + 7 * 3600000)
@@ -1926,15 +1982,15 @@ function Editor({
                         <input
                           id={name}
                           name={name}
-                          required={!["registrationDeadline", "eligibleFaculty", "eligibleClassName", "major", "cohort", "schoolEmail", "phone"].includes(name)}
+                          required={!["registrationDeadline", "eligibleFaculty", "eligibleClassName", "major", "cohort", "schoolEmail", "phone", "latitude", "longitude", "allowedRadiusMeters"].includes(name)}
                           placeholder={placeholders[name]}
                           defaultValue={value}
-                          type={numeric ? "number" : name === "initialPassword" ? "password"
+                          type={numeric || coordinate ? "number" : name === "initialPassword" ? "password"
                             : name === "schoolEmail" ? "email" : name === "phone" ? "tel" : "text"}
-                          min={numeric ? 1 : undefined}
-                          max={numeric ? 2147483647 : undefined}
-                          step={numeric ? "1" : undefined}
-                          minLength={name === "initialPassword" ? 12 : 1}
+                          min={name === "latitude" ? -90 : name === "longitude" ? -180 : name === "allowedRadiusMeters" ? 20 : numeric ? 1 : undefined}
+                          max={name === "latitude" ? 90 : name === "longitude" ? 180 : name === "allowedRadiusMeters" ? 5000 : numeric ? 2147483647 : undefined}
+                          step={coordinate ? "any" : numeric ? "1" : undefined}
+                          minLength={name === "initialPassword" ? 12 : coordinate || numeric ? undefined : 1}
                           maxLength={maximumLengths[name]}
                           aria-invalid={Boolean(fieldErrors[name]?.length)}
                           aria-describedby={fieldErrors[name]?.length ? name + "-error" : undefined}

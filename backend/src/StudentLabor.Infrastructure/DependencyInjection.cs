@@ -26,6 +26,7 @@ public static class DependencyInjection
         services.AddDbContext<LaborDbContext>(options => options.UseNpgsql(config.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("Configure ConnectionStrings:DefaultConnection."), pg => pg.UseVector()));
         services.Configure<JwtOptions>(config.GetSection("Jwt"));
+        services.Configure<QrAttendanceOptions>(config.GetSection("QrAttendance"));
         services.Configure<OpenAiOptions>(config.GetSection("OpenAI"));
         var ai = config.GetSection("OpenAI").Get<OpenAiOptions>() ?? new();
         ai.EndpointUri();
@@ -42,6 +43,7 @@ public static class DependencyInjection
             policy.RequestTimeoutSeconds, policy.MaxToolRounds, policy.MaxInputCharacters,
             policy.MaxContextTokens, ai.MaxOutputTokens, policy.ReservedContextTokens));
         services.AddSingleton<IPasswordAdapter, PasswordAdapter>();
+        services.AddSingleton<IQrTokenSigner, QrTokenSigner>();
         services.AddScoped<ITokenIssuer, TokenIssuer>();
         services.AddScoped<ITransaction, PostgresTransaction>();
         services.AddScoped<IIdentityRepository, IdentityRepository>();
@@ -91,6 +93,7 @@ public static class DependencyInjection
         services.AddScoped<ClassRequestService>();
         services.AddScoped<RegistrationService>();
         services.AddScoped<ParticipationService>();
+        services.AddScoped<QrAttendanceService>();
         services.AddScoped<AiActions>();
         services.AddScoped<AiToolDispatcher>();
         services.AddScoped<KnowledgeService>();

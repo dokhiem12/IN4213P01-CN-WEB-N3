@@ -573,3 +573,35 @@ test("Real API: class representative request, approval with class priority, then
   await expect(representative.getByRole("row").filter({ hasText: "DEMO001" })).toContainText("Đã ghi danh");
   await expect(representative.getByText(outsider.fullName)).toHaveCount(0);
 });
+
+test("Weekly view registers a selected activity and refreshes overlaps from the real API", async ({ page, request }) => {
+  const admin = await page.context().newPage();
+  const headers = bearer(await login(admin, "admin"));
+  const base = apiUrl + "/api/admin/activities";
+  const prefix = "Lịch tuần DEMO " + suffix;
+  for (const [start, end] of [["07", "09"], ["08", "10"], ["10", "11"]]) {
+    const created = await request.post(base, { headers, data: {
+      title: prefix + " " + start, description: "TEST DEMO", location: "Khu A DEMO", creditSessions: 2, capacity: 5,
+      startAt: `2030-03-04T${start}:00:00+07:00`, endAt: `2030-03-04T${end}:00:00+07:00`,
+    } });
+    expect(created.ok()).toBeTruthy();
+    expect((await request.post(base + "/" + (await created.json()).id + "/open", { headers })).ok()).toBeTruthy();
+  }
+  await login(page, "sinhvien1");
+  await page.clock.setFixedTime(new Date("2030-03-03T17:30:00Z"));
+  await navigate(page, "Đợt lao động");
+  await page.getByLabel("Tìm tên đợt").fill(prefix);
+  await page.getByRole("button", { name: "Tìm kiếm" }).click();
+  await page.getByRole("button", { name: "Lịch tuần" }).click();
+  await expect(page.locator(".week-summary")).toContainText("đăng ký 3 đợt");
+  await page.getByRole("button", { name: "+1 đợt khác" }).click();
+  await page.getByRole("dialog").getByRole("button").filter({ hasText: prefix + " 08" }).click();
+  await expect(page.locator(".week-selected h3")).toHaveText(prefix + " 08");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Đăng ký đợt này" }).click();
+  await expect(page.locator(".activity-week .success")).toContainText(prefix + " 08");
+  await expect(page.locator(".week-event").filter({ hasText: prefix + " 07" })).toContainText("Trùng lịch");
+  await expect(page.locator(".week-event").filter({ hasText: prefix + " 08" })).toContainText("Đã đăng ký");
+  await expect(page.locator(".week-summary")).toContainText("đăng ký 1 đợt");
+  await expect(page.locator(".week-selected h3")).toHaveText(prefix + " 10");
+});

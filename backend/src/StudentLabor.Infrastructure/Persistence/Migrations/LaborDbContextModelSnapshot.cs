@@ -29,6 +29,38 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("RegistrationId")
                         .HasColumnType("uuid");
 
+                    b.Property<double?>("CheckInAccuracyMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("CheckInDistanceMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("CheckInLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("CheckInLocationStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<double?>("CheckInLongitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("CheckOutAccuracyMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("CheckOutDistanceMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("CheckOutLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("CheckOutLocationStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<double?>("CheckOutLongitude")
+                        .HasColumnType("double precision");
+
                     b.Property<DateTimeOffset?>("CheckedInAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -62,6 +94,10 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.ToTable("attendance", null, t =>
                         {
+                            t.HasCheckConstraint("ck_attendance_checkin_gps", "(\"CheckInLatitude\" IS NULL) = (\"CheckInLongitude\" IS NULL)\nAND (\"CheckInLatitude\" IS NULL OR (\"CheckInLatitude\" BETWEEN -90 AND 90 AND \"CheckInLongitude\" BETWEEN -180 AND 180))\nAND (\"CheckInAccuracyMeters\" IS NULL OR \"CheckInAccuracyMeters\" >= 0)\nAND (\"CheckInDistanceMeters\" IS NULL OR \"CheckInDistanceMeters\" >= 0)\nAND (\"CheckInLocationStatus\" IS NULL OR \"CheckInLocationStatus\" IN ('Verified','OutOfRange','Unavailable','NotConfigured'))\nAND (\"CheckedInAt\" IS NOT NULL OR (\"CheckInLatitude\" IS NULL AND \"CheckInLongitude\" IS NULL AND \"CheckInAccuracyMeters\" IS NULL AND \"CheckInDistanceMeters\" IS NULL AND \"CheckInLocationStatus\" IS NULL))");
+
+                            t.HasCheckConstraint("ck_attendance_checkout_gps", "(\"CheckOutLatitude\" IS NULL) = (\"CheckOutLongitude\" IS NULL)\nAND (\"CheckOutLatitude\" IS NULL OR (\"CheckOutLatitude\" BETWEEN -90 AND 90 AND \"CheckOutLongitude\" BETWEEN -180 AND 180))\nAND (\"CheckOutAccuracyMeters\" IS NULL OR \"CheckOutAccuracyMeters\" >= 0)\nAND (\"CheckOutDistanceMeters\" IS NULL OR \"CheckOutDistanceMeters\" >= 0)\nAND (\"CheckOutLocationStatus\" IS NULL OR \"CheckOutLocationStatus\" IN ('Verified','OutOfRange','Unavailable','NotConfigured'))\nAND (\"CheckedOutAt\" IS NOT NULL OR (\"CheckOutLatitude\" IS NULL AND \"CheckOutLongitude\" IS NULL AND \"CheckOutAccuracyMeters\" IS NULL AND \"CheckOutDistanceMeters\" IS NULL AND \"CheckOutLocationStatus\" IS NULL))");
+
                             t.HasCheckConstraint("ck_attendance_status", " \"Status\" IN ('Present','Absent') ");
 
                             t.HasCheckConstraint("ck_attendance_visit_order", " \"CheckedInAt\" IS NULL OR \"CheckedOutAt\" IS NULL OR \"CheckedInAt\" <= \"CheckedOutAt\" ");
@@ -372,6 +408,9 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("AllowedRadiusMeters")
+                        .HasColumnType("integer");
+
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -435,10 +474,16 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasDefaultValue("All");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
                     b.Property<string>("Location")
                         .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
 
                     b.Property<string>("PriorityClassName")
                         .HasMaxLength(100)
@@ -509,6 +554,8 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_activities_enrollment_mode", " \"EnrollmentMode\" IN ('SelfRegistration','Assigned','Mixed') ");
 
                             t.HasCheckConstraint("ck_activities_gender_eligibility", " \"GenderEligibility\" IN ('All','MaleOnly','FemaleOnly') ");
+
+                            t.HasCheckConstraint("ck_activities_gps", "(\"Latitude\" IS NULL) = (\"Longitude\" IS NULL)\nAND (\"Latitude\" IS NULL OR (\"Latitude\" BETWEEN -90 AND 90 AND \"Longitude\" BETWEEN -180 AND 180))\nAND (\"AllowedRadiusMeters\" IS NULL OR (\"Latitude\" IS NOT NULL AND \"AllowedRadiusMeters\" > 0))");
 
                             t.HasCheckConstraint("ck_activities_registration_deadline", " \"RegistrationDeadline\" IS NULL OR \"RegistrationDeadline\" <= \"StartAt\" ");
 

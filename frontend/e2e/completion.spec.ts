@@ -22,13 +22,104 @@ test("Student dashboard shows progress and the certificate pickup step", async (
       totalRecognizedSessions: 18, completedCount: 6, registrationCount: 6, upcomingCount: 0, upcoming: [],
       cancelledActivities: [],
     };
+    if (path === "students/me/registrations") return {
+      items: Array.from({ length: 6 }, (_, i) => ({
+        id: "reg-" + i, activityId: "activity-" + i, title: "Chăm sóc cây DEMO " + i,
+        startAt: `2029-12-1${i}T01:00:00Z`, recognizedSessions: 3,
+      })),
+    };
   });
   await login(page);
+  await expect(page.locator(".garden-intro")).toContainText("06/01/2030");
+  await expect(page.locator(".garden-intro h2")).toHaveText("Bạn đã tích lũy 18 buổi lao động");
+  const journal = page.getByRole("region", { name: "Nhật ký lao động" });
+  await expect(journal.getByRole("link", { name: /Chăm sóc cây DEMO/ })).toHaveCount(6);
+  await expect(journal.locator('.activity-cover[data-topic="gardening"]')).toHaveCount(6);
+  const entries = journal.getByRole("listitem");
+  await expect(entries).toHaveCount(6);
+  await expect(entries.getByText("3 buổi", { exact: true })).toHaveCount(6);
+  await expect(entries.first()).toContainText("10/12");
+  for (const width of [1536, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const rows = await entries.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+    for (const [i, row] of rows.entries()) {
+      expect(row.left).toBe(rows[0].left);
+      if (i > 0) expect(row.top).toBeGreaterThanOrEqual(rows[i - 1].bottom);
+    }
+  }
+  await expect(journal.getByRole("link", { name: "Chăm sóc cây DEMO 5" })).toHaveAttribute("href", "/student/activities/activity-5");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Tiến độ lao động" }) });
   await expect(card).toContainText("18/18 buổi");
   await expect(card).toContainText("Đã cấp giấy, chờ nhận");
   await expect(card).toContainText("DEMO-LD-20300105-SV001");
   expect(errors).toEqual([]);
+});
+
+test("Journal matches activity names, then location, with a campus fallback", async ({ page }) => {
+  const examples = [
+    ["Vệ sinh khu vực chung", "Khu A", "cleaning"],
+    ["Vệ sinh sân trường", "Khu B", "courtyard"],
+    ["Chăm sóc vườn cây", "Khu C", "gardening"],
+    ["Vệ sinh thư viện", "Khu D", "library"],
+    ["Dọn khu sinh hoạt chung", "Khu E", "lounge"],
+    ["VE SINH GIANG-ĐUONG", "Khu F", "classroom"],
+    ["Chuẩn bị sân khấu", "Khu G", "event"],
+    ["Vận chuyển bàn ghế", "Khu H", "moving"],
+    ["Thu gom rác sân trường", "Khu I", "recycling"],
+    ["Hỗ trợ khoa", "THU VIEN", "library"],
+    ["Hỗ trợ khoa", "Khu K", "campus"],
+  ];
+  for (const batch of [examples.slice(0, 6), examples.slice(6)]) {
+    const items = batch.map(([title, location], i) => ({
+      id: "reg-" + i, activityId: "activity-" + i, title: title + " (DEMO)", location,
+      startAt: `2029-12-1${i}T01:00:00Z`, recognizedSessions: i === 0 ? 0.5 : 1,
+    }));
+    await mock(page, "Student", async path => {
+      if (path === "students/me/dashboard") return {
+        totalRecognizedSessions: items.length - 0.5, completedCount: items.length,
+        registrationCount: items.length, upcomingCount: 0, upcoming: [],
+      };
+      if (path === "students/me/registrations") return { items };
+    });
+    const imageResponse = page.waitForResponse(response => response.url().endsWith("/activity-journal.webp"));
+    await login(page);
+    expect((await imageResponse).ok()).toBeTruthy();
+    const journal = page.getByRole("region", { name: "Nhật ký lao động" });
+    await expect(journal.locator(".activity-cover")).toHaveCount(batch.length);
+    await expect(journal).toContainText("0,5 buổi");
+    for (const [index, [, , topic]] of batch.entries()) {
+      const cover = journal.locator(".activity-cover").nth(index);
+      await expect(cover).toHaveAttribute("data-topic", topic);
+      await expect(cover).toBeVisible();
+      const image = await cover.evaluate(el => getComputedStyle(el, el.dataset.topic === "campus" ? null : "::before").backgroundImage);
+      expect(image).toContain(topic === "campus" ? "garden-campus.webp" : "activity-journal.webp");
+    }
+    await page.unrouteAll();
+  }
+});
+
+test("Student garden separates partial credit and planned sessions", async ({ page }) => {
+  await mock(page, "Student", async path => {
+    if (path === "students/me/completion") return {
+      totalRecognizedSessions: 1.5, completedCount: 1, requiredSessions: 12, remainingSessions: 10.5,
+      standardRequiredSessions: 18, isReduced: true, status: "InProgress", certificate: null,
+    };
+    if (path === "students/me/dashboard") return {
+      totalRecognizedSessions: 1.5, completedCount: 1, registrationCount: 2, upcomingCount: 1,
+      upcoming: [{ id: "reg-1", activityId: "activity-1", title: "Đợt DEMO", location: "Khu A DEMO",
+        startAt: "2030-02-01T01:00:00Z", endAt: "2030-02-01T04:00:00Z", creditSessions: 3 }],
+    };
+  });
+  await login(page);
+  await expect(page.locator(".garden-tree-grown")).toHaveCount(1);
+  await expect(page.locator(".garden-tree-young")).toHaveCount(1);
+  await expect(page.locator(".garden-tree-planned")).toHaveCount(3);
+  await expect(page.locator(".garden-tree-empty")).toHaveCount(7);
+  await expect(page.locator(".garden-stats")).toContainText("1,5");
+  await expect(page.locator(".garden-intro h2")).toHaveText("Bạn đã tích lũy 1,5 buổi lao động");
+  await expect(page.locator(".garden-intro p")).toContainText("cần thêm 10,5 buổi");
+  await expect(page.locator(".progress-summary")).toContainText("1,5/12 buổi");
 });
 
 test("Admin issues a certificate from the eligible list and records the pickup", async ({ page }) => {
