@@ -65,7 +65,7 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
             db.Add(admin);
             await db.SaveChangesAsync();
         }
-        AdminId = await Use<LaborDbContext, Guid>(db => db.Users.Where(x => x.Role == UserRole.Admin).Select(x => x.Id).SingleAsync());
+        AdminId = await Use<LaborDbContext, Guid>(db => db.Users.Where(x => x.Role == UserRole.Admin && x.Username == "admin").Select(x => x.Id).SingleAsync());
         Console.WriteLine("PostgreSQL test evidence: " + database);
     }
 

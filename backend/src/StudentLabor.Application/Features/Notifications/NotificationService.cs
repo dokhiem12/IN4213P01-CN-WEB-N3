@@ -78,6 +78,13 @@ public sealed class NotificationService(INotificationRepository repository, Time
         await NotifyUsersAsync(adminIds, type, title, message, referenceType, referenceId, ct);
     }
 
+    public async Task NotifyOtherAdminsAsync(Guid actorId, NotificationType type, string title, string message,
+        string? referenceType, Guid? referenceId, CancellationToken ct)
+    {
+        var adminIds = await repository.ListAdminUserIdsAsync(ct);
+        await NotifyUsersAsync(adminIds.Where(x => x != actorId), type, title, message, referenceType, referenceId, ct);
+    }
+
     public Task<IReadOnlyList<Guid>> ListActivityParticipantUserIdsAsync(Guid activityId, CancellationToken ct) =>
         repository.ListActivityParticipantUserIdsAsync(activityId, ct);
 

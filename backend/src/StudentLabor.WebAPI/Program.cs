@@ -19,6 +19,8 @@ var signingKey = builder.Configuration["Jwt:SigningKey"] ?? "";
 if (Encoding.UTF8.GetByteCount(signingKey) < 32)
     throw new InvalidOperationException("Jwt:SigningKey must contain at least 32 UTF-8 bytes.");
 builder.Services.AddInfrastructure(builder.Configuration);
+if (!args.Any(x => x is "--migrate" or "--seed" or "--ingest" or "--encrypt-dev-keys"))
+    builder.Services.AddHostedService<StudentLabor.WebAPI.ReminderWorker>();
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));

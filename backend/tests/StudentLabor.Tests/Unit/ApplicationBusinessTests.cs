@@ -89,7 +89,8 @@ public sealed class ApplicationBusinessTests
         s.Store.Activity.Status = ActivityStatus.Closed;
         var first = await s.Participation.ConfirmAsync(Guid.NewGuid(), s.Store.Activity.Id, registration.Id, default);
         var second = await s.Participation.ConfirmAsync(Guid.NewGuid(), s.Store.Activity.Id, registration.Id, default);
-        Assert.Equal(first, second);
+        Assert.True(second.Unchanged);
+        Assert.Equal(first, second with { Unchanged = false });
         Assert.Equal(3, first.TotalRecognizedSessions);
         Assert.Single(s.Store.Results);
         var locked = await Assert.ThrowsAsync<AppException>(() => s.Participation.MarkAsync(Guid.NewGuid(), s.Store.Activity.Id, registration.Id, AttendanceStatus.Absent, default));

@@ -6,6 +6,7 @@ using StudentLabor.Application.Features.Identity;
 using StudentLabor.Domain;
 using Page = StudentLabor.Application.Page<StudentLabor.Application.Features.ClassRequests.ClassRequestSummary>;
 
+using StudentLabor.WebAPI;
 namespace StudentLabor.WebAPI.Controllers;
 
 /// <summary>Class representative side. The role is read from the database on each call, never from the token.</summary>
@@ -49,14 +50,17 @@ public sealed class ClassRequestsAdminController(ClassRequestService service) : 
     public Task<ClassRequestDetail> Get(Guid id, CancellationToken ct) => service.GetAsync(id, ct);
 
     [HttpPost("{id:guid}/approve")]
+    [Audit("Đăng ký", "Duyệt yêu cầu theo lớp", "class-request")]
     public Task<ClassRequestApproval> Approve(Guid id, ClassRequestApprovalInput input, CancellationToken ct) =>
         service.ApproveAsync(UserId, id, input, ct);
 
     [HttpPost("{id:guid}/request-revision")]
+    [Audit("Đăng ký", "Trả lại yêu cầu theo lớp", "class-request")]
     public Task<ClassRequestDetail> RequestRevision(Guid id, ClassRequestDecisionInput input, CancellationToken ct) =>
         service.RequestRevisionAsync(UserId, id, input, ct);
 
     [HttpPost("{id:guid}/reject")]
+    [Audit("Đăng ký", "Từ chối yêu cầu theo lớp", "class-request")]
     public Task<ClassRequestDetail> Reject(Guid id, ClassRequestDecisionInput input, CancellationToken ct) =>
         service.RejectAsync(UserId, id, input, ct);
 }
@@ -65,6 +69,7 @@ public sealed class ClassRequestsAdminController(ClassRequestService service) : 
 public sealed class ClassRepresentativesAdminController(ClassRequestService service) : AuthenticatedController
 {
     [HttpPut("{id:guid}/class-representative")]
+    [Audit("Sinh viên", "Cấp/thu quyền lớp phó", "student")]
     public Task<StudentDto> Set(Guid id, RepresentativeInput input, CancellationToken ct) =>
         service.SetRepresentativeAsync(id, input, ct);
 }
