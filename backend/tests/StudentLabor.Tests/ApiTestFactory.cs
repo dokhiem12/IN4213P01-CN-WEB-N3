@@ -20,8 +20,18 @@ using Xunit;
 
 namespace StudentLabor.Tests;
 
-public sealed class ApiTestFactory(PostgresTestDatabase database, bool useRealAi = false) : WebApplicationFactory<Program>
+public sealed class ApiTestFactory : WebApplicationFactory<Program>
 {
+    private readonly PostgresTestDatabase database;
+    private readonly bool useRealAi;
+
+    public ApiTestFactory(PostgresTestDatabase database, bool useRealAi = false)
+    {
+        this.database = database;
+        this.useRealAi = useRealAi;
+        // Bearer-token API tests share clients across users; cookie-session tests opt in explicitly.
+        ClientOptions.HandleCookies = false;
+    }
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -105,7 +115,7 @@ public sealed class ApiTestFixture : IAsyncLifetime
     {
         await Database.InitializeAsync();
         Factory = new(Database);
-        Client = Factory.CreateClient();
+        Client = Factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
     }
     public async Task DisposeAsync()
     {

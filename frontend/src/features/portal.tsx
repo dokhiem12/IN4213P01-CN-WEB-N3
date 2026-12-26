@@ -146,6 +146,11 @@ export function Portal() {
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [mobileMenuOpen]);
+  useEffect(() => {
+    if (!loading && session && path === "/login") {
+      router.replace("/" + session.account.role.toLowerCase() + "/dashboard");
+    }
+  }, [loading, path, router, session]);
   if (loading) {
     return (
       <div className="session-loading" role="status" aria-live="polite">
@@ -154,6 +159,13 @@ export function Portal() {
     );
   }
   if (!session) return <Home loginOpen />;
+  if (path === "/login") {
+    return (
+      <div className="session-loading" role="status" aria-live="polite">
+        Đang chuyển về Tổng quan…
+      </div>
+    );
+  }
   const role = session.account.role.toLowerCase();
   const links =
     role === "admin"

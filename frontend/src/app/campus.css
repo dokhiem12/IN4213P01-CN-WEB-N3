@@ -197,17 +197,11 @@ header.topbar { height:72px }
 }
 @media (max-width:760px) {
   .shell { grid-template-columns:minmax(0,1fr) }
-  .portal-sidebar { padding:12px 12px 8px; overflow:visible; border-bottom:1px solid var(--border) }
-  .portal-sidebar .campus-brand { margin:0 3px 10px; font-size:16px }
+  .portal-sidebar .campus-brand { margin:0; font-size:16px }
   .portal-sidebar .campus-brand svg { width:30px; height:30px }
-  .nav-section, .portal-date { display:none }
-  .portal-sidebar nav, .portal-sidebar .portal-nav-admin {
-    grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px;
-  }
-  .portal-sidebar nav a { padding:6px; gap:5px; min-height:40px; font-size:12px }
-  .portal-sidebar nav svg { width:16px }
+  .portal-date { display:none }
   header.topbar { height:56px }
-  .topbar-right { width:100%; justify-content:space-between }
+  .topbar-right { width:auto; justify-content:flex-end }
   .topbar-right .btn { flex:none }
   .user { font-size:12px; gap:8px }
   .user .avatar { width:32px; height:32px }
@@ -230,7 +224,6 @@ header.topbar { height:72px }
   .campus-brand { font-size:14px }
   .campus-brand svg { width:28px }
   .stat-icon { display:none }
-  .portal-sidebar nav a { font-size:11px }
   .dashboard-cover .btn svg { display:none }
 }
 

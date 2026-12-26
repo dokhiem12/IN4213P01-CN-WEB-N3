@@ -87,12 +87,12 @@ public sealed class MissingAiConfigurationTests
 public sealed class LoginRateLimitTests(ApiTestFixture fixture) : IClassFixture<ApiTestFixture>
 {
     [Fact]
-    public async Task T29_LoginLimitRejectsTheThirteenthAttempt()
+    public async Task T29_LoginLimitRejectsExcessiveFailuresPerAccount()
     {
-        for (var index = 0; index < 13; index++)
+        for (var index = 0; index < 6; index++)
         {
             using var response = await fixture.Client.PostAsJsonAsync("/api/auth/login", new { username = "nonexistent.demo", password = "Wrong-test-password" });
-            Assert.Equal(index < 12 ? HttpStatusCode.Unauthorized : HttpStatusCode.TooManyRequests, response.StatusCode);
+            Assert.Equal(index < 5 ? HttpStatusCode.Unauthorized : HttpStatusCode.TooManyRequests, response.StatusCode);
         }
     }
 }
@@ -139,13 +139,13 @@ internal static class HttpAcceptance
 public sealed class GlobalRateLimitTests(ApiTestFixture fixture) : IClassFixture<ApiTestFixture>
 {
     [Fact]
-    public async Task T29_GlobalLimitRejectsTheSixHundredAndFirstRequest()
+    public async Task T29_GlobalLimitRejectsAnonymousRequestsOverIpQuota()
     {
-        for (var index = 0; index < 601; index++)
+        for (var index = 0; index < 301; index++)
         {
             var protectedRoute = index % 2 == 1;
             using var response = await fixture.Client.GetAsync(protectedRoute ? "/api/admin/students" : "/health");
-            Assert.Equal(index >= 600 ? HttpStatusCode.TooManyRequests : protectedRoute ? HttpStatusCode.Unauthorized : HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(index >= 300 ? HttpStatusCode.TooManyRequests : protectedRoute ? HttpStatusCode.Unauthorized : HttpStatusCode.OK, response.StatusCode);
         }
     }
 }

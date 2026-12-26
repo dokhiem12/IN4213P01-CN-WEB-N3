@@ -85,9 +85,6 @@ builder.Services.AddAuthorization();
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3000"])
     .AllowAnyHeader().AllowAnyMethod().AllowCredentials().WithExposedHeaders("Retry-After", "X-CSRF-Token")));
-var authenticatedLimit = builder.Configuration.GetValue("RateLimiting:AuthenticatedPermitLimit", 120);
-var anonymousLimit = builder.Configuration.GetValue("RateLimiting:AnonymousPermitLimit", 60);
-var loginIpLimit = builder.Configuration.GetValue("RateLimiting:LoginIpPermitLimit", 120);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
@@ -100,10 +97,15 @@ builder.Services.AddRateLimiter(options =>
     };
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
+        var config = context.RequestServices.GetRequiredService<IConfiguration>();
         var userId = context.User.FindFirstValue("sub");
         if (!string.IsNullOrEmpty(userId))
+        {
+            var authenticatedLimit = config.GetValue("RateLimiting:AuthenticatedPermitLimit", 120);
             return RateLimitPartition.GetFixedWindowLimiter("user:" + userId,
                 _ => new() { PermitLimit = authenticatedLimit, Window = TimeSpan.FromMinutes(1) });
+        }
+        var anonymousLimit = config.GetValue("RateLimiting:AnonymousPermitLimit", 300);
         var ip = context.Connection.RemoteIpAddress?.ToString() ?? "local";
         return RateLimitPartition.GetFixedWindowLimiter("anon:" + ip,
             _ => new() { PermitLimit = anonymousLimit, Window = TimeSpan.FromMinutes(1) });
@@ -115,8 +117,13 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("change-password", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirstValue("sub") ?? context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
-    options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
-        _ => new() { PermitLimit = loginIpLimit, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("login", context =>
+    {
+        var loginIpLimit = context.RequestServices.GetRequiredService<IConfiguration>()
+            .GetValue("RateLimiting:LoginIpPermitLimit", 120);
+        return RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+            _ => new() { PermitLimit = loginIpLimit, Window = TimeSpan.FromMinutes(1) });
+    });
     options.AddPolicy("chat", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirstValue("sub") ?? "anonymous",
         _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("qr-check-in", context => RateLimitPartition.GetFixedWindowLimiter(

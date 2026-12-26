@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using StudentLabor.Application;
@@ -13,6 +15,11 @@ namespace StudentLabor.Tests;
 [Trait("Category", "Postgres")]
 public sealed class AccessAndActivityOrderingTests(ApiTestFixture fixture) : IClassFixture<ApiTestFixture>
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     [Fact]
     public async Task SessionCookiePersistsAcrossRequestsAndEnforcesCsrfAndLogout()
     {
@@ -35,7 +42,7 @@ public sealed class AccessAndActivityOrderingTests(ApiTestFixture fixture) : ICl
         // Simulates F5 reload: cookie-only GET /api/auth/me without Authorization header.
         var me = await client.GetAsync("/api/auth/me");
         me.EnsureSuccessStatusCode();
-        var account = await me.Content.ReadFromJsonAsync<AccountDto>();
+        var account = await me.Content.ReadFromJsonAsync<AccountDto>(JsonOptions);
         Assert.Equal("sinhvien1", account!.Username);
         Assert.Equal(UserRole.Student, account.Role);
 
@@ -69,6 +76,10 @@ public sealed class AccessAndActivityOrderingTests(ApiTestFixture fixture) : ICl
 
         foreach (var username in usernames)
         {
+            // Simulate each student loading the app (anonymous GET /api/auth/me) before logging in from the same Wi-Fi IP.
+            var probe = await fixture.Client.GetAsync("/api/auth/me");
+            Assert.Equal(HttpStatusCode.Unauthorized, probe.StatusCode);
+
             var response = await fixture.Client.PostAsJsonAsync("/api/auth/login", new { username, password });
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }
@@ -140,7 +151,7 @@ public sealed class AccessAndActivityOrderingTests(ApiTestFixture fixture) : ICl
         req.Headers.Authorization = new("Bearer", student.AccessToken);
         var res = await fixture.Client.SendAsync(req);
         res.EnsureSuccessStatusCode();
-        var page = (await res.Content.ReadFromJsonAsync<Page<ActivityDto>>())!;
+        var page = (await res.Content.ReadFromJsonAsync<Page<ActivityDto>>(JsonOptions))!;
 
         Assert.Equal(["ORDER-OPEN-LATER", "ORDER-FULL-SOON"], page.Items.Select(x => x.Title).ToArray());
     }

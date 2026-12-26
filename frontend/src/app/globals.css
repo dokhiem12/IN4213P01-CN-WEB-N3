@@ -2103,7 +2103,7 @@ main .profile-hours .panel-link:hover {
 @media (max-width: 760px) {
   .shell {
     grid-template-columns: 1fr;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
   .mobile-menu-btn {
     display: inline-flex;
