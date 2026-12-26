@@ -37,8 +37,14 @@ public sealed class AuditRepository(LaborDbContext db) : IAuditRepository
                                              join s in db.Students on r.StudentId equals s.Id
                                              join a in db.Activities on r.ActivityId equals a.Id
                                              where r.Id == log.TargetId
-                                             select s.StudentCode + " · " + a.Title).FirstOrDefault()
-                                          : null,
+                                             select s.StudentCode + " · " + s.FullName + " · " + a.Title).FirstOrDefault()
+                                          : log.TargetType == "correction"
+                                              ? (from c in db.Corrections
+                                                 join s in db.Students on c.StudentId equals s.Id
+                                                 join a in db.Activities on c.ActivityId equals a.Id
+                                                 where c.Id == log.TargetId
+                                                 select s.StudentCode + " · " + s.FullName + " · " + a.Title).FirstOrDefault()
+                                              : null,
                               log.Reason))
             .Skip(Page<AuditRow>.Offset(page)).Take(Page<AuditRow>.Size + 1).ToListAsync(ct);
         return Page<AuditRow>.From(rows, page);

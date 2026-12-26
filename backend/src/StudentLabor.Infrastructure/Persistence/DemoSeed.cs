@@ -19,7 +19,16 @@ internal static class DemoSeed
     private static async Task EnsureSecondAdminAsync(IServiceProvider services, LaborDbContext db, string password,
         CancellationToken ct)
     {
-        if (password.Length is < 12 or > 256 || await db.Users.AnyAsync(x => x.Username == SecondAdminLogin, ct)) return;
+        var existing = await db.Users.Where(x => x.Username == SecondAdminLogin).Select(x => (UserRole?)x.Role)
+            .SingleOrDefaultAsync(ct);
+        if (existing == UserRole.Admin) return;
+        if (existing is not null)
+            throw new InvalidOperationException(
+                $"Cannot create the second admin: '{SecondAdminLogin}' is already used by a non-admin account.");
+        if (password.Length is < 12 or > 256)
+            throw new InvalidOperationException(
+                $"Cannot create the second admin '{SecondAdminLogin}': configure Demo:Password with 12–256 characters " +
+                "and run --seed again. No accounts were changed.");
         var account = new UserAccount
         {
             Username = SecondAdminLogin, PasswordHash = "", Role = UserRole.Admin,

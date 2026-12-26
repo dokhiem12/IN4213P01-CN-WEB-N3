@@ -1,3 +1,4 @@
+using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Domain;
 
 namespace StudentLabor.Application.Features.Audit;
@@ -6,6 +7,12 @@ public sealed record AuditFilter(Guid? ActorId = null, string? Category = null, 
 public sealed record AuditRow(Guid Id, DateTimeOffset At, Guid ActorId, string Actor, string Category, string Action,
     string TargetType, Guid? TargetId, string? Target, string? Reason);
 public sealed record AuditActor(Guid Id, string Username);
+
+/// <summary>Result of an audited action that may succeed without changing anything (repeated request).</summary>
+public interface IUnchangedResult
+{
+    bool Unchanged { get; }
+}
 
 public interface IAuditRepository
 {
@@ -16,6 +23,14 @@ public interface IAuditRepository
 
 public sealed class AuditService(IAuditRepository repository, TimeProvider clock)
 {
+    /// <summary>False when the action succeeded but did nothing, so no entry must be written.</summary>
+    public static bool ChangedSomething(object? result) => result switch
+    {
+        IUnchangedResult unchanged => !unchanged.Unchanged,
+        IEnumerable<AssignmentOutcome> outcomes => outcomes.Any(x => x.RegistrationId is not null),
+        _ => true
+    };
+
     /// <summary>Must run inside the transaction of the action being recorded.</summary>
     public Task RecordAsync(Guid actorId, string category, string action, string targetType, Guid? targetId,
         string? reason, CancellationToken ct)

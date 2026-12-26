@@ -250,7 +250,8 @@ export type NotificationType =
   | "ClassMemberCancelled"
   | "ClassRepresentativeChanged"
   | "ActivityReminder"
-  | "ResultCorrected";
+  | "ResultCorrected"
+  | "CorrectionSubmitted";
 export type NotificationItem = {
   id: string;
   type: NotificationType;

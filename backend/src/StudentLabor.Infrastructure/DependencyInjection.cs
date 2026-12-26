@@ -83,7 +83,7 @@ public static class DependencyInjection
         services.AddScoped<IReminderRepository, ReminderRepository>();
         services.AddScoped<ReminderService>();
         services.AddSingleton(sp => new ReminderPolicy(
-            Math.Clamp(sp.GetRequiredService<IConfiguration>().GetValue<int?>("Reminders:LeadHours") ?? 24, 1, 168)));
+            Math.Clamp(sp.GetRequiredService<IConfiguration>().GetValue<int?>("Reminders:LeadHours") ?? 48, 1, 168)));
         services.AddSingleton(sp => ReadSchedulePolicy(sp.GetRequiredService<IConfiguration>()));
         services.AddScoped<ActivityService>();
         services.AddSingleton(sp =>

@@ -45,6 +45,8 @@ function resolveNotificationHref(item: NotificationItem, role: "Admin" | "Studen
         : "/student/feedback";
     case "CertificateEligible":
       return "/student/dashboard";
+    case "CorrectionSubmitted":
+      return "/admin/corrections";
     case "ResultCorrected":
       return "/student/registrations";
     case "PasswordResetRequested":

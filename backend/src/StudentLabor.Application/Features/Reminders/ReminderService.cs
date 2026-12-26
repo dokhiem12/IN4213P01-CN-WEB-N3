@@ -3,8 +3,11 @@ using StudentLabor.Domain;
 
 namespace StudentLabor.Application.Features.Reminders;
 
-/// <summary>DEMO lead time awaiting group approval (docs/08, 8.1).</summary>
-public sealed record ReminderPolicy(int LeadHours = 24);
+/// <summary>
+/// DEMO lead time (docs/08, 8.1): two days, so a reminded student still has a day to cancel before
+/// the 24-hour self-cancellation deadline.
+/// </summary>
+public sealed record ReminderPolicy(int LeadHours = 48);
 
 public sealed record ReminderCandidate(Guid UserId, Guid ActivityId, string Title, string Location, DateTimeOffset StartAt);
 

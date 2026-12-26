@@ -61,7 +61,7 @@ export function CorrectionDialog({ session, activityId, registrationId, studentL
           </select>
         </label></p>
         <p><label>Số buổi đúng{" "}
-          <input type="number" min={0} max={maxSessions} step={1} required disabled={attendance === "Absent"}
+          <input type="number" min={0} max={maxSessions} step={0.01} required disabled={attendance === "Absent"}
             value={attendance === "Absent" ? "0" : sessions} onChange={(e) => setSessions(e.target.value)} />
         </label></p>
         <p><label>Lý do{" "}

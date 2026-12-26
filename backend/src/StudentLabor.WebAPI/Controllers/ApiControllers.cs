@@ -186,9 +186,11 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
     [Audit("Kết quả", "Hoàn tác ghi nhận mưa", "activity")]
     public Task<WeatherUndoDto> UndoWeather(Guid id, CancellationToken ct) => participation.UndoWeatherAsync(id, ct);
     [HttpPut("{id:guid}/registrations/{registrationId:guid}/area-leader")]
+    [Audit("Đăng ký", "Chọn/bỏ trưởng khu vực", "registration")]
     public Task<AreaLeaderDto> SetAreaLeader(Guid id, Guid registrationId, AreaLeaderInput input, CancellationToken ct) =>
         participation.SetAreaLeaderAsync(id, registrationId, input, ct);
     [HttpPut("{id:guid}/registrations/work-area")]
+    [Audit("Đăng ký", "Chia khu vực", "activity")]
     public Task<WorkAreaDto> AssignWorkArea(Guid id, WorkAreaInput input, CancellationToken ct) =>
         participation.AssignWorkAreaAsync(id, input, ct);
     [HttpPost("{id:guid}/work-areas/inspect")]

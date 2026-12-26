@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using StudentLabor.Application.Features.Activities;
+using StudentLabor.Application.Features.Audit;
 using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Notifications;
@@ -15,7 +17,12 @@ public sealed record CorrectionDecisionInput(string? Reason);
 public sealed record CorrectionDto(Guid Id, Guid ActivityId, string ActivityTitle, Guid RegistrationId, string StudentCode,
     string FullName, AttendanceStatus NewAttendance, decimal OldSessions, decimal NewSessions, string Reason,
     CorrectionStatus Status, Guid CreatedBy, string CreatedByName, DateTimeOffset CreatedAt, string? DecidedByName,
-    DateTimeOffset? DecidedAt, string? DecisionReason);
+    DateTimeOffset? DecidedAt, string? DecisionReason) : IUnchangedResult
+{
+    /// <summary>True when the slip was already approved and nothing was written.</summary>
+    [JsonIgnore]
+    public bool Unchanged { get; init; }
+}
 
 /// <summary>Current effective state of one registration: the latest approved slip wins over the original result.</summary>
 public sealed record CorrectionTarget(LaborActivity Activity, LaborRegistration Registration,
@@ -51,8 +58,8 @@ public sealed class CorrectionService(ICorrectionRepository repository, IComplet
         var reason = validation.Required(input.Reason, 500, "reason");
         if (input.Attendance is not { } attendance || !Enum.IsDefined(attendance))
             validation.Add("attendance", "Chọn kết quả điểm danh đúng.");
-        if (input.Sessions is not { } sessions || sessions < 0 || sessions != Math.Floor(sessions))
-            validation.Add("sessions", "Nhập số buổi là số nguyên từ 0.");
+        if (input.Sessions is not { } sessions || sessions < 0 || decimal.Round(sessions, 2) != sessions)
+            validation.Add("sessions", "Nhập số buổi từ 0, tối đa hai chữ số thập phân.");
         else if (input.Attendance == AttendanceStatus.Absent && sessions != 0)
             validation.Add("sessions", "Vắng mặt thì số buổi phải bằng 0.");
         validation.Check();
@@ -87,7 +94,13 @@ public sealed class CorrectionService(ICorrectionRepository repository, IComplet
             };
             await repository.AddAsync(correction, token);
             await repository.FlushAsync(token);
-            return await repository.DescribeAsync(correction.Id, token);
+            var created = await repository.DescribeAsync(correction.Id, token);
+            if (notifications is not null)
+                await notifications.NotifyOtherAdminsAsync(adminId, NotificationType.CorrectionSubmitted,
+                    "Có phiếu điều chỉnh chờ duyệt",
+                    $"{created.CreatedByName} lập phiếu cho {created.StudentCode} · {created.FullName}, đợt \"{created.ActivityTitle}\".",
+                    "correction", correction.Id, token);
+            return created;
         }, ct);
     }
 
@@ -96,7 +109,8 @@ public sealed class CorrectionService(ICorrectionRepository repository, IComplet
         {
             var correction = await LockAndFindAsync(correctionId, token);
             if (correction.CreatedBy == adminId) throw SelfDecision();
-            if (correction.Status == CorrectionStatus.Approved) return await repository.DescribeAsync(correctionId, token);
+            if (correction.Status == CorrectionStatus.Approved)
+                return await repository.DescribeAsync(correctionId, token) with { Unchanged = true };
             EnsurePending(correction);
             var target = await RequireTargetAsync(correction.ActivityId, correction.RegistrationId, token);
             var delta = correction.NewSessions - target.Sessions;

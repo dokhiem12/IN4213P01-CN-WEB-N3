@@ -26,6 +26,8 @@ public sealed class AuditAttribute(string category, string action, string target
             var executed = await next();
             if (executed.Exception is { } error && !executed.ExceptionHandled)
                 ExceptionDispatchInfo.Capture(error).Throw();
+            if (executed.Result is ObjectResult response && !AuditService.ChangedSomething(response.Value))
+                return true;
 
             var target = RouteId(context, "registrationId") ?? RouteId(context, "id")
                 ?? (executed.Result is ObjectResult { Value: { } value } ? Read(value, "Id") as Guid? : null);
