@@ -39,6 +39,24 @@ public sealed class AuthController(IdentityService service) : AuthenticatedContr
         await resets.ResetAsync(input, ct);
         return NoContent();
     }
+    [HttpPost("password-recovery/email/request"), EnableRateLimiting("otp-email")]
+    public async Task<IActionResult> RequestEmailOtp(EmailOtpRequestInput input,
+        [FromServices] EmailPasswordRecoveryService recovery, CancellationToken ct)
+    {
+        await recovery.RequestOtpAsync(input, ct);
+        return Accepted();
+    }
+    [HttpPost("password-recovery/email/verify"), EnableRateLimiting("otp-email")]
+    public Task<EmailOtpVerifyDto> VerifyEmailOtp(EmailOtpVerifyInput input,
+        [FromServices] EmailPasswordRecoveryService recovery, CancellationToken ct) =>
+        recovery.VerifyOtpAsync(input, ct);
+    [HttpPost("password-recovery/email/complete"), EnableRateLimiting("otp-email")]
+    public async Task<IActionResult> CompleteEmailOtp(EmailOtpCompleteInput input,
+        [FromServices] EmailPasswordRecoveryService recovery, CancellationToken ct)
+    {
+        await recovery.CompleteResetAsync(input, ct);
+        return NoContent();
+    }
     [HttpPost("login"), EnableRateLimiting("login")]
     public Task<LoginDto> Login(LoginInput input, CancellationToken ct) => service.LoginAsync(input, ct);
     [HttpPost("change-password"), Authorize, EnableRateLimiting("change-password")]
@@ -82,6 +100,12 @@ public sealed class StudentsAdminController(IdentityService service, Registratio
         registrations.AdminHistoryAsync(id, status, page, ct, reviewedOnly);
     [HttpPost] [Audit("Sinh viên", "Tạo hồ sơ", "student")] public Task<StudentDto> Create(StudentInput input, CancellationToken ct) => service.CreateAsync(input, ct);
     [HttpPut("{id:guid}")] [Audit("Sinh viên", "Sửa hồ sơ", "student")] public Task<StudentDto> Update(Guid id, StudentUpdate input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
+    [HttpPost("{id:guid}/verify-school-email")]
+    public Task<StudentDto> VerifySchoolEmail(Guid id, CancellationToken ct) =>
+        service.VerifySchoolEmailAsync(id, UserId, ct);
+    [HttpDelete("{id:guid}/verify-school-email")]
+    public Task<StudentDto> UnverifySchoolEmail(Guid id, CancellationToken ct) =>
+        service.UnverifySchoolEmailAsync(id, ct);
     [HttpGet("{id:guid}/completion")]
     public Task<LaborProgress> Completion(Guid id, [FromServices] CompletionService completion, CancellationToken ct) =>
         completion.ForStudentAsync(id, ct);

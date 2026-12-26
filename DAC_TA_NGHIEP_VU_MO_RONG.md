@@ -70,16 +70,16 @@ Công tác lao động sinh viên do **Phòng Thiết bị và Xây dựng cơ b
 
 ### 2.2. Tài khoản do trường cấp và hồ sơ sinh viên
 
-- Cán bộ tạo tài khoản sinh viên kèm hồ sơ, tên đăng nhập và mật khẩu ban đầu từ 12 đến 256 ký tự. Sinh viên chưa có tài khoản liên hệ cán bộ phụ trách. Cổng không nhận đăng ký tài khoản công khai.
-- Mã sinh viên cố định sau khi tạo. Cán bộ có thể sửa họ tên, lớp, khoa và các trường tùy chọn gồm ngành học, khóa học, email trường, số điện thoại. Thông tin liên hệ chỉ hiển thị trong hồ sơ của chính sinh viên và trang chi tiết dành cho cán bộ.
+- Cán bộ tạo tài khoản sinh viên kèm hồ sơ, tên đăng nhập và mật khẩu ban đầu từ 6 đến 256 ký tự (áp dụng chung cho cấp tài khoản, đổi mật khẩu và đặt lại mật khẩu; không chấp nhận chuỗi toàn khoảng trắng, mật khẩu quá phổ biến hoặc trùng mã sinh viên/tên đăng nhập). Sinh viên chưa có tài khoản liên hệ cán bộ phụ trách. Cổng không nhận đăng ký tài khoản công khai.
+- Mã sinh viên cố định sau khi tạo. Cán bộ có thể sửa họ tên, lớp, khoa và các trường tùy chọn gồm ngành học, khóa học, email trường (`SchoolEmail`), số điện thoại. Cán bộ đối chiếu và xác minh email trường (`SchoolEmailVerifiedAt`, `SchoolEmailVerifiedBy`) trước khi bật khôi phục mật khẩu qua OTP email; sửa hoặc xóa email trường sẽ tự bỏ trạng thái xác minh và thu hồi OTP/phiên đặt lại cũ. Thông tin liên hệ chỉ hiển thị trong hồ sơ của chính sinh viên và trang chi tiết dành cho cán bộ.
 - Khi xem hồ sơ, cán bộ thấy tên đăng nhập, ngày cấp tài khoản, lần cập nhật hồ sơ gần nhất, số đợt đã hoàn thành và số buổi đã công nhận.
 
 ### 2.3. Quên mật khẩu sinh viên (DEMO)
 
-1. Sinh viên chọn **Quên mật khẩu?**, nhập mã sinh viên và gửi yêu cầu. Hệ thống trả cùng thông báo cho mọi mã đúng định dạng. Mỗi sinh viên chỉ có một yêu cầu tại một thời điểm.
-2. Cán bộ vào **Sinh viên → Khôi phục mật khẩu**, đối chiếu hồ sơ và xác minh danh tính qua kênh chính thức của trường. Cán bộ có thể hủy yêu cầu hoặc cấp mã và chuyển riêng cho sinh viên. Hệ thống chưa gửi email hay SMS tự động.
-3. Sinh viên nhập mã sinh viên, mã khôi phục và mật khẩu mới từ 12 đến 256 ký tự. Mã chỉ dùng một lần trong 15 phút từ lúc cấp. Cán bộ có thể cấp lại sau khi mã hết hạn. Hủy yêu cầu làm mất hiệu lực mã đã cấp.
-4. Đặt lại thành công sẽ kết thúc các phiên đăng nhập trước đó. Sinh viên đăng nhập lại bằng tên tài khoản đã được cấp và mật khẩu mới.
+1. **Kênh chính — OTP qua email trường đã xác minh**: Sinh viên chọn **Quên mật khẩu?**, nhập mã sinh viên để nhận mã OTP 6 chữ số (dùng một lần, hiệu lực 5 phút, tối đa 5 lần nhập sai, chờ 60 giây giữa hai lần gửi, tối đa 5 lần gửi/giờ) gửi tới `SchoolEmail` đã được cán bộ xác minh và thuộc tên miền trường cấu hình. Hệ thống trả cùng thông báo công khai cho mọi mã đúng định dạng và không tạo thông báo cho cán bộ. Xác thực OTP thành công cấp quyền đặt lại mật khẩu dùng một lần trong 5 phút để tạo mật khẩu mới (6–256 ký tự).
+2. **Kênh dự phòng — Hỗ trợ qua cán bộ (N02)**: Khi sinh viên chưa có email trường, email chưa xác minh, mất quyền truy cập hộp thư hoặc dịch vụ thư gián đoạn, sinh viên chọn **Tôi không truy cập được email trường** / **Nhờ cán bộ hỗ trợ** để gửi yêu cầu. Mỗi sinh viên chỉ có một yêu cầu đang mở và gửi lặp không tạo thêm thông báo trùng cho cán bộ.
+3. Cán bộ vào **Sinh viên → Khôi phục mật khẩu**, đối chiếu hồ sơ và xác minh danh tính qua kênh chính thức của trường để cấp mã dự phòng 32 ký tự (hiệu lực 15 phút, dùng một lần; tự thu hồi OTP email đang hoạt động nếu có) hoặc hủy yêu cầu.
+4. Sinh viên nhập mã sinh viên, mã khôi phục và mật khẩu mới từ 6 đến 256 ký tự tại **Tôi đã có mã của cán bộ**. Đặt lại thành công qua bất kỳ kênh nào cũng tăng `SessionVersion` để kết thúc các phiên đăng nhập trước đó và thu hồi toàn bộ yêu cầu/mã còn tồn tại. Sinh viên đăng nhập lại bằng tên tài khoản đã được cấp và mật khẩu mới. Hệ thống không gửi SMS tự động.
 
 ## 3. Đợt lao động
 

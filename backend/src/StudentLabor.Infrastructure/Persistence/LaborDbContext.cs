@@ -8,6 +8,7 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
     public DbSet<UserAccount> Users => Set<UserAccount>();
     public DbSet<StudentSignup> Signups => Set<StudentSignup>();
     public DbSet<PasswordResetRequest> PasswordResets => Set<PasswordResetRequest>();
+    public DbSet<EmailPasswordResetOtp> EmailPasswordResetOtps => Set<EmailPasswordResetOtp>();
     public DbSet<StudentFeedback> Feedback => Set<StudentFeedback>();
     public DbSet<ParticipationReview> ParticipationReviews => Set<ParticipationReview>();
     public DbSet<Student> Students => Set<Student>();
@@ -50,7 +51,13 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
 
         var students = model.Entity<Student>();
         students.ToTable("students", table =>
-            table.HasCheckConstraint("ck_students_gender", """ "Gender" IS NULL OR "Gender" IN ('Male','Female') """));
+        {
+            table.HasCheckConstraint("ck_students_gender", """ "Gender" IS NULL OR "Gender" IN ('Male','Female') """);
+            table.HasCheckConstraint("ck_students_school_email_verified", """
+                ("SchoolEmailVerifiedAt" IS NULL) = ("SchoolEmailVerifiedBy" IS NULL)
+                AND ("SchoolEmailVerifiedAt" IS NULL OR "SchoolEmail" IS NOT NULL)
+                """);
+        });
         students.Property(x => x.StudentCode).HasMaxLength(40);
         students.Property(x => x.FullName).HasMaxLength(150);
         students.Property(x => x.ClassName).HasMaxLength(100);
@@ -62,10 +69,12 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         students.Property(x => x.Gender).HasConversion<string>().HasMaxLength(12);
         students.HasIndex(x => x.UserId).IsUnique();
         students.HasIndex(x => x.StudentCode).IsUnique().HasDatabaseName("ux_students_code");
+        students.HasIndex(x => x.SchoolEmail).HasDatabaseName("ix_students_school_email");
         // DEMO rule: at most one active class representative per class.
         students.HasIndex(x => x.ClassName).IsUnique().HasFilter(""" "IsClassRepresentative" """)
             .HasDatabaseName("ux_students_class_representative");
         students.HasOne<UserAccount>().WithOne().HasForeignKey<Student>(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        students.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.SchoolEmailVerifiedBy).OnDelete(DeleteBehavior.Restrict);
 
         var faculties = model.Entity<AcademicFaculty>();
         faculties.ToTable("faculties", table =>
@@ -90,6 +99,20 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         resets.HasIndex(x => x.StudentId).IsUnique();
         resets.HasOne<Student>().WithOne().HasForeignKey<PasswordResetRequest>(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         resets.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.IssuedBy).OnDelete(DeleteBehavior.Restrict);
+
+        var emailOtps = model.Entity<EmailPasswordResetOtp>();
+        emailOtps.ToTable("email_password_reset_otps", table =>
+        {
+            table.HasCheckConstraint("ck_email_otps_counts", """ "FailedAttempts" >= 0 AND "SendCount" >= 0 AND "Version" >= 0 """);
+        });
+        emailOtps.Property(x => x.TargetEmail).HasMaxLength(254);
+        emailOtps.Property(x => x.OtpHash).HasMaxLength(64);
+        emailOtps.Property(x => x.ResetTokenHash).HasMaxLength(64);
+        emailOtps.Property(x => x.Version).IsConcurrencyToken();
+        emailOtps.HasIndex(x => x.StudentId).IsUnique().HasDatabaseName("ux_email_otps_student");
+        emailOtps.HasIndex(x => x.ResetTokenHash).IsUnique().HasFilter(""" "ResetTokenHash" IS NOT NULL """)
+            .HasDatabaseName("ux_email_otps_reset_token");
+        emailOtps.HasOne<Student>().WithOne().HasForeignKey<EmailPasswordResetOtp>(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
 
         var activities = model.Entity<LaborActivity>();
         activities.ToTable("labor_activities", table =>

@@ -483,8 +483,9 @@ test("School issues an account, updates the student profile and verifies passwor
   await guest.goto("/login");
   await expect(guest.getByRole("button", { name: "Đăng ký ngay" })).toHaveCount(0);
   await guest.getByRole("button", { name: "Quên mật khẩu?" }).click();
+  await guest.getByRole("button", { name: "Tôi không truy cập được email trường" }).click();
   await guest.getByLabel("Mã sinh viên").fill("DEMO003");
-  await guest.getByRole("button", { name: "Gửi yêu cầu" }).click();
+  await guest.getByRole("button", { name: "Gửi yêu cầu hỗ trợ" }).click();
   await expect(guest.getByRole("status")).toContainText("Đã nhận yêu cầu");
   await page.getByRole("link", { name: "Khôi phục mật khẩu" }).click();
   page.once("dialog", dialog => dialog.accept());
@@ -497,8 +498,8 @@ test("School issues an account, updates the student profile and verifies passwor
   await guest.getByLabel("Mật khẩu mới", { exact: true }).fill(newPassword);
   await guest.getByLabel("Nhập lại mật khẩu mới").fill(newPassword);
   await guest.getByRole("button", { name: "Đặt lại mật khẩu" }).click();
-  await expect(guest.getByRole("status")).toContainText("Đã đặt lại mật khẩu");
-  await guest.getByRole("button", { name: "Về đăng nhập" }).click();
+  await expect(guest.getByRole("status")).toContainText("Đặt lại mật khẩu thành công");
+  await guest.getByRole("button", { name: "Đăng nhập ngay" }).click();
   await login(guest, "demo.student.c", newPassword);
   await navigate(guest, "Hồ sơ");
   await expect(guest.getByText("school@example.edu")).toBeVisible();
