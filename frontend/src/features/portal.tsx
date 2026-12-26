@@ -56,6 +56,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useSession } from "@/features/auth-context";
 import { PasswordResets } from "@/features/password-resets";
+import { CorrectionDialog, Corrections } from "@/features/corrections";
+import { AuditLog } from "@/features/audit-log";
 import { FeedbackPanel, ParticipationReview, ReviewDialog } from "@/features/feedback";
 import { Home } from "@/features/home";
 import { Recommendations } from "@/features/recommendations";
@@ -112,6 +114,8 @@ const navIcons: Record<string, LucideIcon> = {
   chat: MessageSquare,
   feedback: MessagesSquare,
   "class-requests": Users,
+  corrections: ClipboardList,
+  "audit-logs": FileText,
 };
 export function Portal() {
   const { session, setSession } = useSession();
@@ -137,6 +141,8 @@ export function Portal() {
         ["class-requests", "Yêu cầu theo lớp"],
         ["feedback", "Góp ý & phản hồi"],
         ["ai-usage", "Thống kê AI"],
+        ["corrections", "Phiếu điều chỉnh"],
+        ["audit-logs", "Nhật ký"],
       ]
       : [
         ["dashboard", "Tổng quan"],
@@ -241,6 +247,8 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     if (parts[3] === "edit") return <ClassRequestEditor session={session} id={id} />;
     return <StudentClassRequestView session={session} id={id} />;
   }
+  if (section === "corrections" && admin) return <Corrections session={session} />;
+  if (section === "audit-logs" && admin) return <AuditLog session={session} />;
   if (section === "feedback") return <FeedbackPanel key={session.account.id} session={session} />;
   if (section === "dashboard")
     return admin ? <AdminOverview session={session} /> : <StudentOverview key={session.account.id} session={session} />;
@@ -1190,6 +1198,7 @@ function Registrations({
     [lateOnly, setLateOnly] = useState(false);
   const [review, setReview] = useState<History | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
+  const [correcting, setCorrecting] = useState<History | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const base = "admin/activities/" + activityId + "/registrations";
   const { data, error, reload } = useData<Page<History>>(
@@ -1538,6 +1547,12 @@ function Registrations({
                       <ParticipationActions record={x} busy={busy} started={started}
                         update={(action) => update(x.id, action)} />
                     )}
+                    {activityId && activity?.status === "Completed" && activity.creditSessions != null &&
+                      (x.status === "Completed" || x.status === "Absent") && (
+                      <Button variant="outline" className="sm" onClick={() => setCorrecting(x)}>
+                        Lập phiếu điều chỉnh
+                      </Button>
+                    )}
                     {activityId && activity && session.account.role === "Admin" && x.canReview && (
                       <Button variant="outline" className="sm" onClick={() => setReview(x)}>
                         <Star size={15} aria-hidden="true" /> Đánh giá
@@ -1564,6 +1579,12 @@ function Registrations({
       )}
       {data && (page > 1 || data.hasMore) && (
         <Pagination page={page} hasMore={data.hasMore} onChange={setPage} />
+      )}
+      {correcting && activityId && activity?.creditSessions != null && (
+        <CorrectionDialog session={session} activityId={activityId} registrationId={correcting.id}
+          studentLabel={correcting.studentCode + " · " + correcting.fullName} maxSessions={activity.creditSessions}
+          onClose={() => setCorrecting(null)}
+          onSaved={() => { setCorrecting(null); fieldDone("Đã gửi phiếu, chờ cán bộ khác duyệt."); }} />
       )}
     </>
   );

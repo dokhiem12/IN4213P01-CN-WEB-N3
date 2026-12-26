@@ -21,6 +21,8 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
     public DbSet<CompletionCertificate> Certificates => Set<CompletionCertificate>();
     public DbSet<LaborReductionDecision> ReductionDecisions => Set<LaborReductionDecision>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<AttendanceCorrection> Corrections => Set<AttendanceCorrection>();
     public DbSet<ClassRegistrationRequest> ClassRequests => Set<ClassRegistrationRequest>();
     public DbSet<ClassRequestMember> ClassRequestMembers => Set<ClassRequestMember>();
     public DbSet<ClassRequestEvent> ClassRequestEvents => Set<ClassRequestEvent>();
@@ -272,7 +274,7 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         var credits = model.Entity<SessionCreditEntry>();
         credits.ToTable("session_credit_entries", table =>
         {
-            table.HasCheckConstraint("ck_session_credit_source", """ "SourceKind" IN ('ActivityResult') """);
+            table.HasCheckConstraint("ck_session_credit_source", """ "SourceKind" IN ('ActivityResult', 'Adjustment') """);
             table.HasCheckConstraint("ck_session_credit_activity_result",
                 """ "SourceKind" <> 'ActivityResult' OR "Sessions" >= 0 """);
         });
@@ -342,6 +344,33 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         notifications.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAt })
             .HasDatabaseName("ix_notifications_user_read_created");
         notifications.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+
+        notifications.HasIndex(x => new { x.UserId, x.Type, x.ReferenceId }, "ux_notifications_reminder").IsUnique()
+            .HasFilter(""" "Type" = 'ActivityReminder' """);
+
+        var audit = model.Entity<AuditLog>();
+        audit.ToTable("audit_logs");
+        audit.Property(x => x.Category).HasMaxLength(40);
+        audit.Property(x => x.Action).HasMaxLength(80);
+        audit.Property(x => x.TargetType).HasMaxLength(40);
+        audit.Property(x => x.Reason).HasMaxLength(1000);
+        audit.HasIndex(x => x.At);
+        audit.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.Restrict);
+
+        var corrections = model.Entity<AttendanceCorrection>();
+        corrections.ToTable("attendance_corrections", table => table.HasCheckConstraint("ck_correction_two_people",
+            """ "Status" NOT IN ('Approved', 'Rejected') OR "DecidedBy" <> "CreatedBy" """));
+        corrections.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+        corrections.Property(x => x.NewAttendance).HasConversion<string>().HasMaxLength(16);
+        corrections.Property(x => x.OldSessions).HasPrecision(12, 2);
+        corrections.Property(x => x.NewSessions).HasPrecision(12, 2);
+        corrections.Property(x => x.Reason).HasMaxLength(500);
+        corrections.Property(x => x.DecisionReason).HasMaxLength(500);
+        corrections.HasIndex(x => x.RegistrationId, "ux_corrections_pending").IsUnique()
+            .HasFilter(""" "Status" = 'Pending' """);
+        corrections.HasIndex(x => new { x.RegistrationId, x.Status, x.DecidedAt });
+        corrections.HasOne<LaborRegistration>().WithMany().HasForeignKey(x => x.RegistrationId).OnDelete(DeleteBehavior.Restrict);
+        corrections.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.Restrict);
 
         ConfigureClassRequests(model);
         ConfigureAi(model);

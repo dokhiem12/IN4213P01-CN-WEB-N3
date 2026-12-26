@@ -13,7 +13,7 @@ public enum AttendanceStatus { Present, Absent }
 public enum AttendanceVisitKind { CheckIn, CheckOut }
 public enum LocationCheckStatus { Verified, OutOfRange, Unavailable, NotConfigured }
 /// <summary>Origin of a session credit. Adjustments and external activities are added with their own workflows.</summary>
-public enum CreditSourceKind { ActivityResult }
+public enum CreditSourceKind { ActivityResult, Adjustment }
 /// <summary>Work scope of the current process: campus/room cleaning or event support.</summary>
 public enum WorkCategory { CampusCleaning, EventSupport }
 /// <summary>Physical workload level, independent from gender eligibility.</summary>

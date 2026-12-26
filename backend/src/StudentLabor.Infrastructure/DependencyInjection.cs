@@ -3,6 +3,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.AI;
+using StudentLabor.Application.Features.Audit;
+using StudentLabor.Application.Features.Corrections;
+using StudentLabor.Application.Features.Reminders;
 using StudentLabor.Application.Features.ClassRequests;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Completion;
@@ -89,6 +92,16 @@ public static class DependencyInjection
         services.AddScoped<FeedbackService>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<NotificationService>();
+        services.AddScoped<IAuditRepository, AuditRepository>();
+        services.AddScoped<AuditService>();
+        services.AddScoped<ICorrectionRepository, CorrectionRepository>();
+        services.AddScoped<CorrectionService>();
+        services.AddSingleton(sp => new CorrectionPolicy(
+            Math.Clamp(sp.GetRequiredService<IConfiguration>().GetValue<int?>("Corrections:DeadlineDays") ?? 30, 1, 365)));
+        services.AddScoped<IReminderRepository, ReminderRepository>();
+        services.AddScoped<ReminderService>();
+        services.AddSingleton(sp => new ReminderPolicy(
+            Math.Clamp(sp.GetRequiredService<IConfiguration>().GetValue<int?>("Reminders:LeadHours") ?? 48, 1, 168)));
         services.AddSingleton(sp => ReadSchedulePolicy(sp.GetRequiredService<IConfiguration>()));
         services.AddScoped<ActivityService>();
         services.AddSingleton(sp =>

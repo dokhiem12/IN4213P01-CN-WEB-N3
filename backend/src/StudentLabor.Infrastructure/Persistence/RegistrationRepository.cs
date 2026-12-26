@@ -95,13 +95,16 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                           from result in results.DefaultIfEmpty()
                           join review in db.ParticipationReviews on registration.Id equals review.RegistrationId into reviews
                           from review in reviews.DefaultIfEmpty()
+                          join fix in EffectiveCorrections() on registration.Id equals fix.RegistrationId into fixes
+                          from fix in fixes.DefaultIfEmpty()
                           where registration.ActivityId == activityId &&
                               (checkedInAfter == null || attendance.CheckedInAt > checkedInAfter)
                           orderby registration.RegisteredAt, registration.Id
                           select new ActivityRegistration(registration.Id, student.StudentCode, student.FullName, student.ClassName,
-                              registration.RegisteredAt, registration.Status, (AttendanceStatus?)attendance.Status,
-                              result.RecognizedHours, result.RecognizedSessions, registration.CancelledAt,
-                              attendance.CheckedInAt, attendance.CheckedOutAt, result.RecognitionReason,
+                              registration.RegisteredAt, registration.Status,
+                              fix != null ? (AttendanceStatus?)fix.NewAttendance : (AttendanceStatus?)attendance.Status,
+                              result.RecognizedHours, fix != null ? (decimal?)fix.NewSessions : result.RecognizedSessions, registration.CancelledAt,
+                              attendance.CheckedInAt, attendance.CheckedOutAt, fix != null ? "Điều chỉnh: " + fix.Reason : result.RecognitionReason,
                               registration.AssignedBy != null, registration.RemovalReason, registration.WorkArea, false,
                               registration.IsAreaLeader, review == null ? null :
                                   new ParticipationReviewDto(review.Rating, review.Comment, review.ReviewedAt), false,
@@ -203,14 +206,17 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
     public async Task<LaborTotals> GetTotalsAsync(Guid studentId, CancellationToken ct)
     {
         var sessions = await db.SessionCredits.Where(x => x.StudentId == studentId).SumAsync(x => (decimal?)x.Sessions, ct) ?? 0m;
-        var totals = await (from registration in db.Registrations
-                            join result in db.Results on registration.Id equals result.RegistrationId
-                            where registration.StudentId == studentId && registration.Status == RegistrationStatus.Completed
-                            group result by registration.StudentId into matches
-                            select new LaborTotals(matches.Sum(x => x.RecognizedSessions == null ? x.RecognizedHours : null) ?? 0,
-                                matches.Count(x => x.RecognizedSessions == null || x.RecognizedSessions > 0), 0m))
-            .SingleOrDefaultAsync(ct);
-        return (totals ?? new LaborTotals(0, 0, 0)) with { TotalRecognizedSessions = sessions };
+        var completed = db.Registrations.Where(x => x.StudentId == studentId && x.Status == RegistrationStatus.Completed);
+        var hours = await (from registration in completed
+                           join result in db.Results on registration.Id equals result.RegistrationId
+                           where result.RecognizedSessions == null
+                           select result.RecognizedHours).SumAsync(ct) ?? 0;
+        var fixes = EffectiveCorrections();
+        var count = await completed.CountAsync(x =>
+            fixes.Any(c => c.RegistrationId == x.Id && c.NewSessions > 0) ||
+            (!fixes.Any(c => c.RegistrationId == x.Id) && db.Results.Any(r =>
+                r.RegistrationId == x.Id && (r.RecognizedSessions == null || r.RecognizedSessions > 0))), ct);
+        return new LaborTotals(hours, count, sessions);
     }
 
     public async Task<StudentDashboard> StudentDashboardAsync(Guid studentId, DateTimeOffset now, CancellationToken ct)
@@ -231,10 +237,11 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         var students = await db.Students.CountAsync(ct);
         var activities = await db.Activities.CountAsync(ct);
         var registrations = await NotCancelled(db).CountAsync(ct);
-        var completed = await (from registration in db.Registrations
-                               join result in db.Results on registration.Id equals result.RegistrationId
-                               where registration.Status == RegistrationStatus.Completed && result.RecognizedSessions != 0
-                               select result.RegistrationId).CountAsync(ct);
+        var fixes = EffectiveCorrections();
+        var completed = await db.Registrations.CountAsync(x => x.Status == RegistrationStatus.Completed && (
+            fixes.Any(c => c.RegistrationId == x.Id && c.NewSessions > 0) ||
+            (!fixes.Any(c => c.RegistrationId == x.Id) && db.Results.Any(r =>
+                r.RegistrationId == x.Id && r.RecognizedSessions != 0))), ct);
         var recent = await ActivityRepository.WithCounts(db.Activities.AsNoTracking()
             .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Take(6), db).ToListAsync(ct);
         // Same rule as LaborActivity.PhaseAt: published, not finalized and already ended.
@@ -243,6 +250,10 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         return new(students, activities, registrations, completed,
             recent.Select(x => ActivityService.Describe(x.Activity, x.Count, now)).ToArray(), awaitingResults);
     }
+
+    private IQueryable<AttendanceCorrection> EffectiveCorrections() =>
+        db.Corrections.Where(x => x.Status == CorrectionStatus.Approved && !db.Corrections.Any(n =>
+            n.RegistrationId == x.RegistrationId && n.Status == CorrectionStatus.Approved && n.DecidedAt > x.DecidedAt));
 
     private IQueryable<HistoryItem> History(Guid studentId) =>
         from registration in db.Registrations
@@ -253,6 +264,8 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         from result in results.DefaultIfEmpty()
         join review in db.ParticipationReviews on registration.Id equals review.RegistrationId into reviews
         from review in reviews.DefaultIfEmpty()
+        join fix in EffectiveCorrections() on registration.Id equals fix.RegistrationId into fixes
+        from fix in fixes.DefaultIfEmpty()
         where registration.StudentId == studentId
         select new HistoryItem
         {
@@ -272,12 +285,12 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
             IsAreaLeader = registration.IsAreaLeader,
             Status = registration.Status,
             Review = review == null ? null : new ParticipationReviewDto(review.Rating, review.Comment, review.ReviewedAt),
-            Attendance = (AttendanceStatus?)attendance.Status,
+            Attendance = fix != null ? (AttendanceStatus?)fix.NewAttendance : (AttendanceStatus?)attendance.Status,
             CheckedInAt = attendance.CheckedInAt,
             CheckedOutAt = attendance.CheckedOutAt,
             RecognizedHours = result.RecognizedHours,
-            RecognizedSessions = result.RecognizedSessions,
-            RecognitionReason = result.RecognitionReason
+            RecognizedSessions = fix != null ? (decimal?)fix.NewSessions : result.RecognizedSessions,
+            RecognitionReason = fix != null ? "Điều chỉnh: " + fix.Reason : result.RecognitionReason
         };
 
     internal static IQueryable<LaborRegistration> NotCancelled(LaborDbContext db) =>

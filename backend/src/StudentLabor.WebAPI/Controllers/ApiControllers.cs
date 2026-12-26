@@ -14,6 +14,7 @@ using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Application.Features.AI;
 using StudentLabor.Application.Features.Recommendations;
 using StudentLabor.Domain;
+using StudentLabor.WebAPI;
 namespace StudentLabor.WebAPI.Controllers;
 
 [ApiController]
@@ -73,9 +74,11 @@ public sealed class PasswordResetsController(PasswordResetService service) : Aut
         service.ListAsync(page, ct);
 
     [HttpPost("{id:guid}/issue")]
+    [Audit("Sinh viên", "Cấp mã khôi phục", "password-reset")]
     public Task<IssuedCode> Issue(Guid id, CancellationToken ct) => service.IssueAsync(UserId, id, ct);
 
     [HttpDelete("{id:guid}")]
+    [Audit("Sinh viên", "Hủy yêu cầu khôi phục", "password-reset")]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken ct)
     {
         await service.CancelAsync(id, ct);
@@ -94,8 +97,8 @@ public sealed class StudentsAdminController(IdentityService service, Registratio
     public Task<AdminStudentHistory> Registrations(Guid id, RegistrationStatus? status,
         int page = 1, bool reviewedOnly = false, CancellationToken ct = default) =>
         registrations.AdminHistoryAsync(id, status, page, ct, reviewedOnly);
-    [HttpPost] public Task<StudentDto> Create(StudentInput input, CancellationToken ct) => service.CreateAsync(input, ct);
-    [HttpPut("{id:guid}")] public Task<StudentDto> Update(Guid id, StudentUpdate input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
+    [HttpPost] [Audit("Sinh viên", "Tạo hồ sơ", "student")] public Task<StudentDto> Create(StudentInput input, CancellationToken ct) => service.CreateAsync(input, ct);
+    [HttpPut("{id:guid}")] [Audit("Sinh viên", "Sửa hồ sơ", "student")] public Task<StudentDto> Update(Guid id, StudentUpdate input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
     [HttpPost("{id:guid}/verify-school-email")]
     public Task<StudentDto> VerifySchoolEmail(Guid id, CancellationToken ct) =>
         service.VerifySchoolEmailAsync(id, UserId, ct);
@@ -106,15 +109,18 @@ public sealed class StudentsAdminController(IdentityService service, Registratio
     public Task<LaborProgress> Completion(Guid id, [FromServices] CompletionService completion, CancellationToken ct) =>
         completion.ForStudentAsync(id, ct);
     [HttpPut("{id:guid}/labor-reduction")]
+    [Audit("Sinh viên", "Đặt mức giảm lao động", "student")]
     public Task<LaborProgress> SetReduction(Guid id, ReductionInput input, [FromServices] CompletionService completion,
         CancellationToken ct) => completion.SetReductionAsync(UserId, id, input, ct);
     [HttpDelete("{id:guid}/labor-reduction")]
+    [Audit("Sinh viên", "Bỏ mức giảm lao động", "student")]
     public Task<LaborProgress> RemoveReduction(Guid id, [FromServices] CompletionService completion, CancellationToken ct) =>
         completion.RemoveReductionAsync(UserId, id, ct);
     [HttpGet("{id:guid}/labor-reduction/history")]
     public Task<IReadOnlyList<ReductionDecisionDto>> ReductionHistory(Guid id, [FromServices] CompletionService completion,
         CancellationToken ct) => completion.ReductionHistoryAsync(id, ct);
     [HttpPost("{id:guid}/certificate")]
+    [Audit("Giấy xác nhận", "Cấp giấy", "student")]
     public Task<CertificateDto> IssueCertificate(Guid id, [FromServices] CompletionService completion, CancellationToken ct) =>
         completion.IssueCertificateAsync(UserId, id, ct);
 }
@@ -127,8 +133,10 @@ public sealed class CertificatesAdminController(CompletionService service) : Aut
     [HttpGet("{id:guid}")]
     public Task<CertificatePrintDto> Get(Guid id, CancellationToken ct) => service.GetCertificateForPrintAsync(id, ct);
     [HttpPost("{id:guid}/collect")]
+    [Audit("Giấy xác nhận", "Ghi nhận đã nhận", "certificate")]
     public Task<CertificateDto> Collect(Guid id, CancellationToken ct) => service.CollectCertificateAsync(UserId, id, ct);
     [HttpPost("{id:guid}/revoke")]
+    [Audit("Giấy xác nhận", "Thu hồi giấy", "certificate")]
     public Task<CertificateDto> Revoke(Guid id, RevokeCertificateInput input, CancellationToken ct) =>
         service.RevokeCertificateAsync(UserId, id, input, ct);
 }
@@ -152,15 +160,16 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
     public Task<StudentLabor.Application.Page<ActivityDto>> List([FromQuery] ActivityFilter filter, CancellationToken ct) =>
         service.ListAsync(filter, false, false, ct);
     [HttpGet("{id:guid}")] public Task<ActivityDto> Get(Guid id, CancellationToken ct) => service.GetAsync(id, false, ct);
-    [HttpPost] public Task<ActivityDto> Create(ActivityInput input, CancellationToken ct) => service.CreateAsync(UserId, input, ct);
-    [HttpPut("{id:guid}")] public Task<ActivityDto> Update(Guid id, ActivityInput input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
+    [HttpPost] [Audit("Đợt lao động", "Tạo đợt", "activity")] public Task<ActivityDto> Create(ActivityInput input, CancellationToken ct) => service.CreateAsync(UserId, input, ct);
+    [HttpPut("{id:guid}")] [Audit("Đợt lao động", "Sửa đợt", "activity")] public Task<ActivityDto> Update(Guid id, ActivityInput input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
     [HttpPut("{id:guid}/session-credit")]
+    [Audit("Đợt lao động", "Cài số buổi đợt cũ", "activity")]
     public Task<ActivityDto> ConfigureLegacySessions(Guid id, LegacySessionCreditInput input, CancellationToken ct) =>
         service.ConfigureLegacySessionsAsync(id, input, ct);
-    [HttpPost("{id:guid}/open")] public Task<ActivityDto> Open(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Open, ct);
-    [HttpPost("{id:guid}/close")] public Task<ActivityDto> Close(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Closed, ct);
-    [HttpPost("{id:guid}/complete")] public Task<ActivityDto> Complete(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Completed, ct);
-    [HttpPost("{id:guid}/cancel")] public Task<ActivityDto> Cancel(Guid id, CancelActivityInput input, CancellationToken ct) =>
+    [HttpPost("{id:guid}/open")] [Audit("Đợt lao động", "Mở đăng ký", "activity")] public Task<ActivityDto> Open(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Open, ct);
+    [HttpPost("{id:guid}/close")] [Audit("Đợt lao động", "Đóng đăng ký", "activity")] public Task<ActivityDto> Close(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Closed, ct);
+    [HttpPost("{id:guid}/complete")] [Audit("Đợt lao động", "Hoàn tất đợt", "activity")] public Task<ActivityDto> Complete(Guid id, CancellationToken ct) => service.TransitionAsync(id, ActivityStatus.Completed, ct);
+    [HttpPost("{id:guid}/cancel")] [Audit("Đợt lao động", "Hủy đợt", "activity")] public Task<ActivityDto> Cancel(Guid id, CancelActivityInput input, CancellationToken ct) =>
         service.CancelAsync(UserId, id, input, ct);
     [HttpGet("{id:guid}/registrations")]
     public Task<StudentLabor.Application.Page<ActivityRegistration>> Registrations(Guid id, int page = 1, bool late = false,
@@ -173,45 +182,59 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
         return NoContent();
     }
     [HttpPost("{id:guid}/registrations/assign")]
+    [Audit("Đăng ký", "Gán danh sách", "activity")]
     public Task<IReadOnlyList<AssignmentOutcome>> Assign(Guid id, AssignRegistrationsInput input, CancellationToken ct) =>
         registrations.AssignAsync(UserId, id, input, ct);
     [HttpPut("{id:guid}/registrations/{registrationId:guid}/attendance")]
+    [Audit("Kết quả", "Điểm danh", "registration")]
     public Task<AttendanceDto> Mark(Guid id, Guid registrationId, AttendanceInput input, CancellationToken ct) =>
         participation.MarkAsync(UserId, id, registrationId, input.Status, ct);
     [HttpPost("{id:guid}/registrations/{registrationId:guid}/remove")]
+    [Audit("Đăng ký", "Loại sinh viên", "registration")]
     public Task<RegistrationDto> Remove(Guid id, Guid registrationId, RemoveRegistrationInput input, CancellationToken ct) =>
         registrations.RemoveAsync(UserId, id, registrationId, input, ct);
     [HttpPost("{id:guid}/registrations/{registrationId:guid}/attendance/reset")]
+    [Audit("Kết quả", "Đặt lại điểm danh", "registration")]
     public Task<AttendanceDto?> ResetAttendance(Guid id, Guid registrationId,
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] AttendanceResetInput? input, CancellationToken ct) =>
         participation.ResetAsync(UserId, id, registrationId, input ?? new(null), ct);
     [HttpPost("{id:guid}/registrations/{registrationId:guid}/restore")]
+    [Audit("Đăng ký", "Khôi phục đăng ký", "registration")]
     public Task<RegistrationDto> Restore(Guid id, Guid registrationId, CancellationToken ct) =>
         registrations.RestoreAsync(UserId, id, registrationId, ct);
     [HttpPost("{id:guid}/weather")]
+    [Audit("Kết quả", "Ghi nhận mưa", "activity")]
     public Task<WeatherDto> RecordWeather(Guid id, WeatherInput input, CancellationToken ct) =>
         participation.RecordWeatherAsync(UserId, id, input, ct);
     [HttpDelete("{id:guid}/weather")]
+    [Audit("Kết quả", "Hoàn tác ghi nhận mưa", "activity")]
     public Task<WeatherUndoDto> UndoWeather(Guid id, CancellationToken ct) => participation.UndoWeatherAsync(id, ct);
     [HttpPut("{id:guid}/registrations/{registrationId:guid}/area-leader")]
+    [Audit("Đăng ký", "Chọn/bỏ trưởng khu vực", "registration")]
     public Task<AreaLeaderDto> SetAreaLeader(Guid id, Guid registrationId, AreaLeaderInput input, CancellationToken ct) =>
         participation.SetAreaLeaderAsync(id, registrationId, input, ct);
     [HttpPut("{id:guid}/registrations/work-area")]
+    [Audit("Đăng ký", "Chia khu vực", "activity")]
     public Task<WorkAreaDto> AssignWorkArea(Guid id, WorkAreaInput input, CancellationToken ct) =>
         participation.AssignWorkAreaAsync(id, input, ct);
     [HttpPost("{id:guid}/work-areas/inspect")]
+    [Audit("Kết quả", "Kiểm tra khu vực", "activity")]
     public Task<InspectionDto> InspectWorkArea(Guid id, InspectWorkAreaInput input, CancellationToken ct) =>
         participation.InspectWorkAreaAsync(UserId, id, input, ct);
     [HttpPost("{id:guid}/results/confirm-present")]
+    [Audit("Kết quả", "Công nhận người có mặt", "activity")]
     public Task<BulkConfirmDto> ConfirmPresent(Guid id, CancellationToken ct) =>
         participation.ConfirmPresentAsync(UserId, id, ct);
     [HttpPost("{id:guid}/attendance/mark-unrecorded-absent")]
+    [Audit("Kết quả", "Ghi vắng người chưa điểm danh", "activity")]
     public Task<BulkAbsenceDto> MarkUnrecordedAbsent(Guid id, CancellationToken ct) =>
         participation.MarkUnrecordedAbsentAsync(UserId, id, ct);
     [HttpPut("{id:guid}/registrations/{registrationId:guid}/attendance/visit")]
+    [Audit("Kết quả", "Ghi giờ vào/ra", "registration")]
     public Task<AttendanceDto> RecordVisit(Guid id, Guid registrationId, AttendanceVisitInput input, CancellationToken ct) =>
         participation.RecordVisitAsync(UserId, id, registrationId, input, ct);
     [HttpPost("{id:guid}/registrations/{registrationId:guid}/confirm")]
+    [Audit("Kết quả", "Công nhận buổi", "registration")]
     public Task<ResultDto> Confirm(Guid id, Guid registrationId,
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LaborResultInput? input, CancellationToken ct) =>
         participation.ConfirmAsync(UserId, id, registrationId, ct, input);
