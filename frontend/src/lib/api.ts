@@ -84,6 +84,66 @@ export type Activity = {
   longitude?: number | null;
   allowedRadiusMeters?: number | null;
 };
+export type AcademicFaculty = {
+  id: string;
+  name: string;
+  isActive: boolean;
+  createdAt: string;
+};
+export type AcademicClass = {
+  id: string;
+  facultyId: string;
+  facultyName: string;
+  name: string;
+  isActive: boolean;
+  createdAt: string;
+};
+export type CatalogMismatch = {
+  sourceType: "Student" | "ActivityEligible" | "ActivityPriority" | string;
+  faculty: string | null;
+  className: string | null;
+  affectedCount: number;
+  reason: string;
+};
+export type StudentImportRowError = {
+  rowNumber: number;
+  field: string;
+  reason: string;
+};
+export type StudentImportPreviewRow = {
+  rowNumber: number;
+  studentCode: string;
+  username: string;
+  fullName: string;
+  faculty: string;
+  className: string;
+  major?: string | null;
+  cohort?: string | null;
+  gender?: keyof typeof studentGenders | null;
+  schoolEmail?: string | null;
+  phone?: string | null;
+  isValid: boolean;
+};
+export type StudentImportPreview = {
+  totalRows: number;
+  validRows: number;
+  errorRows: number;
+  canConfirm: boolean;
+  rows: StudentImportPreviewRow[];
+  errors: StudentImportRowError[];
+};
+export type StudentImportCredential = {
+  studentCode: string;
+  fullName: string;
+  username: string;
+  initialPassword: string;
+  faculty: string;
+  className: string;
+};
+export type StudentImportConfirm = {
+  createdCount: number;
+  credentials: StudentImportCredential[];
+};
 export type Student = {
   id: string;
   studentCode: string;
@@ -187,6 +247,7 @@ export type CertificatePrint = {
   className: string;
   faculty: string;
   isReduced: boolean;
+  gender?: keyof typeof studentGenders | null;
 };
 export type ReductionDecision = {
   action: "Set" | "Removed";
@@ -400,6 +461,89 @@ export function redeemQrCheckIn(
     }
   }
   return api<QrCheckInResponse>("activities/qr-check-in", session, "POST", body);
+}
+
+export function listCatalogFaculties(session: Session): Promise<AcademicFaculty[]> {
+  return api<AcademicFaculty[]>("admin/catalog/faculties", session);
+}
+
+export function createCatalogFaculty(name: string, session: Session): Promise<AcademicFaculty> {
+  return api<AcademicFaculty>("admin/catalog/faculties", session, "POST", { name });
+}
+
+export function listCatalogClasses(session: Session, facultyId?: string): Promise<AcademicClass[]> {
+  const query = facultyId ? `?facultyId=${encodeURIComponent(facultyId)}` : "";
+  return api<AcademicClass[]>(`admin/catalog/classes${query}`, session);
+}
+
+export function createCatalogClass(
+  facultyId: string,
+  name: string,
+  session: Session,
+): Promise<AcademicClass> {
+  return api<AcademicClass>("admin/catalog/classes", session, "POST", { facultyId, name });
+}
+
+export function listCatalogMismatches(session: Session): Promise<CatalogMismatch[]> {
+  return api<CatalogMismatch[]>("admin/catalog/mismatches", session);
+}
+
+export async function downloadStudentImportTemplate(session: Session): Promise<Blob> {
+  const response = await apiRequest(
+    "admin/students/import/template",
+    session,
+    "GET",
+    undefined,
+    undefined,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+  return response.blob();
+}
+
+async function apiUpload<T>(path: string, file: File, session: Session): Promise<T> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await fetch(
+    (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5080") +
+      "/api/" +
+      path,
+    {
+      method: "POST",
+      headers: { Authorization: "Bearer " + session.accessToken },
+      body: formData,
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    if (response.status === 401)
+      window.dispatchEvent(new Event("session-expired"));
+    const problem = await response.json().catch(() => null);
+    throw new ApiError(
+      problem?.message ??
+        problem?.title ??
+        (response.status === 403
+          ? "Bạn không có quyền truy cập."
+          : "Yêu cầu thất bại (" + response.status + ")."),
+      response.status,
+      problem?.code,
+      problem?.fieldErrors ?? {},
+    );
+  }
+  return response.json();
+}
+
+export function previewStudentImport(
+  file: File,
+  session: Session,
+): Promise<StudentImportPreview> {
+  return apiUpload<StudentImportPreview>("admin/students/import/preview", file, session);
+}
+
+export function confirmStudentImport(
+  file: File,
+  session: Session,
+): Promise<StudentImportConfirm> {
+  return apiUpload<StudentImportConfirm>("admin/students/import/confirm", file, session);
 }
 
 export async function apiRequest(

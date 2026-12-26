@@ -11,6 +11,8 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
     public DbSet<StudentFeedback> Feedback => Set<StudentFeedback>();
     public DbSet<ParticipationReview> ParticipationReviews => Set<ParticipationReview>();
     public DbSet<Student> Students => Set<Student>();
+    public DbSet<AcademicFaculty> Faculties => Set<AcademicFaculty>();
+    public DbSet<AcademicClass> AcademicClasses => Set<AcademicClass>();
     public DbSet<LaborActivity> Activities => Set<LaborActivity>();
     public DbSet<LaborRegistration> Registrations => Set<LaborRegistration>();
     public DbSet<Attendance> Attendances => Set<Attendance>();
@@ -64,6 +66,20 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         students.HasIndex(x => x.ClassName).IsUnique().HasFilter(""" "IsClassRepresentative" """)
             .HasDatabaseName("ux_students_class_representative");
         students.HasOne<UserAccount>().WithOne().HasForeignKey<Student>(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+
+        var faculties = model.Entity<AcademicFaculty>();
+        faculties.ToTable("faculties", table =>
+            table.HasCheckConstraint("ck_faculties_name_not_blank", """ btrim("Name") <> '' """));
+        faculties.Property(x => x.Name).HasMaxLength(120);
+        faculties.Property(x => x.IsActive).HasDefaultValue(true);
+
+        var academicClasses = model.Entity<AcademicClass>();
+        academicClasses.ToTable("academic_classes", table =>
+            table.HasCheckConstraint("ck_academic_classes_name_not_blank", """ btrim("Name") <> '' """));
+        academicClasses.Property(x => x.Name).HasMaxLength(100);
+        academicClasses.Property(x => x.IsActive).HasDefaultValue(true);
+        academicClasses.HasIndex(x => x.FacultyId).HasDatabaseName("ix_academic_classes_faculty");
+        academicClasses.HasOne<AcademicFaculty>().WithMany().HasForeignKey(x => x.FacultyId).OnDelete(DeleteBehavior.Restrict);
 
         var resets = model.Entity<PasswordResetRequest>();
         resets.ToTable("password_reset_requests", table => table.HasCheckConstraint("ck_password_reset_issued", """

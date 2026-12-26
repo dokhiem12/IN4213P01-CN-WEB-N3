@@ -86,12 +86,16 @@ internal static class DemoSeed
         {
             await RenameLegacyAccountsAsync(db, ct);
             await EnsureSecondAdminAsync(services, db, password, ct);
+            await EnsureDemoCatalogAsync(db, services.GetRequiredService<TimeProvider>().GetUtcNow(), ct);
+            await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return;
         }
         if (await db.Users.AnyAsync(x => x.Username == AdminLogin && x.Role == UserRole.Admin, ct))
         {
             await EnsureSecondAdminAsync(services, db, password, ct);
+            await EnsureDemoCatalogAsync(db, services.GetRequiredService<TimeProvider>().GetUtcNow(), ct);
+            await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return;
         }
@@ -176,8 +180,26 @@ internal static class DemoSeed
         db.Add(new SessionCreditEntry { StudentId = completed.StudentId, Sessions = activities[5].CreditSessions ?? 0,
             SourceKind = CreditSourceKind.ActivityResult, SourceId = completed.Id, RecordedBy = admin.Id, RecordedAt = activities[5].EndAt });
         SeedReducedStudent(db, CreateStudent("demo.student.c", "DEMO003", "Sinh viên C (DEMO)"), admin.Id, day);
+        await EnsureDemoCatalogAsync(db, now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    private static async Task EnsureDemoCatalogAsync(LaborDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        const string demoFaculty = "CNTT (DEMO)";
+        const string demoClass = "DEMO01";
+        var faculty = await db.Faculties.SingleOrDefaultAsync(x => x.Name.ToLower() == demoFaculty.ToLower(), ct);
+        if (faculty is null)
+        {
+            faculty = new AcademicFaculty { Name = demoFaculty, IsActive = true, CreatedAt = now };
+            db.Faculties.Add(faculty);
+            await db.SaveChangesAsync(ct);
+        }
+        if (!await db.AcademicClasses.AnyAsync(x => x.FacultyId == faculty.Id && x.Name.ToLower() == demoClass.ToLower(), ct))
+        {
+            db.AcademicClasses.Add(new AcademicClass { FacultyId = faculty.Id, Name = demoClass, IsActive = true, CreatedAt = now });
+        }
     }
 
     // Only upgrade the original pair created together by the development seed.

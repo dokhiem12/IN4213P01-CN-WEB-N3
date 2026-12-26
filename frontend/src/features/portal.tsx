@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Briefcase,
   BookOpen,
+  Building2,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
@@ -15,6 +16,7 @@ import {
   ListFilter,
   Clock,
   ClipboardList,
+  FileSpreadsheet,
   FileText,
   MapPin,
   Plus,
@@ -60,6 +62,7 @@ import { CorrectionDialog, Corrections } from "@/features/corrections";
 import { AuditLog } from "@/features/audit-log";
 import { FeedbackPanel, ParticipationReview, ReviewDialog } from "@/features/feedback";
 import { Home } from "@/features/home";
+import { StudentImportModal } from "@/features/student-import";
 import { Recommendations } from "@/features/recommendations";
 import { AiUsagePanel } from "@/features/ai-usage";
 import { ParticipationActions, type ParticipationAction } from "@/features/participation-actions";
@@ -71,6 +74,7 @@ import { ActivityWeek } from "@/features/activity-week";
 import { weekStart } from "@/features/activity-week-data";
 import { registrationPrompt } from "@/lib/registration";
 import { NotificationBell } from "@/features/notifications";
+import { AcademicCatalogModal, FacultyClassPicker } from "@/features/academic-catalog";
 import { AdminQrModal, StudentQrScannerModal } from "@/features/qr-attendance";
 import { StudentDetail } from "@/features/student-detail";
 import { WeatherAction, WeatherUndo, WorkAreaPanel } from "@/features/field-operations";
@@ -1068,6 +1072,8 @@ function Students({ session }: { session: Session }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setQuery((prev) => {
@@ -1077,7 +1083,7 @@ function Students({ session }: { session: Session }) {
     }, 300);
     return () => window.clearTimeout(timer);
   }, [search]);
-  const { data, error } = useData<Page<Student>>(
+  const { data, error, reload } = useData<Page<Student>>(
     "admin/students?page=" + page + (query.trim() ? "&search=" + encodeURIComponent(query.trim()) : ""),
     session,
   );
@@ -1087,6 +1093,12 @@ function Students({ session }: { session: Session }) {
         description="Danh sách hồ sơ sinh viên và số buổi lao động đã công nhận."
         actions={
           <>
+          <Button variant="outline" onClick={() => setCatalogOpen(true)}>
+            <Building2 size={16} aria-hidden="true" /> Danh mục Khoa / Lớp
+          </Button>
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <FileSpreadsheet size={16} aria-hidden="true" /> Nhập từ Excel
+          </Button>
           <Link className="btn" href="/admin/students/password-resets"><KeyRound size={16} /> Khôi phục mật khẩu</Link>
           <Link className="btn primary" href="/admin/students/new">
             <UserPlus size={15} strokeWidth={1.75} aria-hidden="true" />
@@ -1095,6 +1107,8 @@ function Students({ session }: { session: Session }) {
           </>
         }
       />
+      {catalogOpen && <AcademicCatalogModal session={session} onClose={() => setCatalogOpen(false)} />}
+      {importOpen && <StudentImportModal session={session} onClose={() => setImportOpen(false)} onImported={reload} />}
       <div className="filter-card">
         <form
           className="filter"
@@ -1708,8 +1722,6 @@ function Editor({
           fields: [
             ...(creating ? ([["studentCode", "Mã sinh viên"]] as [string, string, boolean?][]) : []),
             ["fullName", "Họ tên", !creating],
-            ["className", "Lớp"],
-            ["faculty", "Khoa"],
             ["major", "Ngành học (tùy chọn)"],
             ["cohort", "Khóa học (tùy chọn)"],
             ["gender", "Giới tính (tùy chọn)"],
@@ -1754,8 +1766,6 @@ function Editor({
           fields: [
             ["enrollmentMode", "Cách nhận danh sách", true],
             ["genderEligibility", "Đối tượng giới tính", true],
-            ["eligibleFaculty", "Khoa được tham gia (tùy chọn)"],
-            ["eligibleClassName", "Lớp được tham gia (tùy chọn)"],
           ],
         },
         {
@@ -1932,6 +1942,37 @@ function Editor({
                 </div>
               )}
               <div className="form-grid">
+                {kind === "students" && section.title === "Hồ sơ học vụ" && (
+                  <FacultyClassPicker
+                    session={session}
+                    facultyField="faculty"
+                    classField="className"
+                    facultyLabel="Khoa"
+                    classLabel="Lớp"
+                    defaultFaculty={creating ? "" : String(data.faculty ?? "")}
+                    defaultClass={creating ? "" : String(data.className ?? "")}
+                    required
+                    disabled={busy}
+                    facultyError={fieldErrors.faculty}
+                    classError={fieldErrors.className}
+                  />
+                )}
+                {kind === "activities" && section.title === "Đối tượng và cách ghi danh" && (
+                  <FacultyClassPicker
+                    session={session}
+                    facultyField="eligibleFaculty"
+                    classField="eligibleClassName"
+                    facultyLabel="Khoa được tham gia (tùy chọn)"
+                    classLabel="Lớp được tham gia (tùy chọn)"
+                    defaultFaculty={creating ? "" : String(data.eligibleFaculty ?? "")}
+                    defaultClass={creating ? "" : String(data.eligibleClassName ?? "")}
+                    disabled={busy}
+                    facultyError={fieldErrors.eligibleFaculty}
+                    classError={fieldErrors.eligibleClassName}
+                    facultyHint="Chọn khoa từ danh mục hoặc để trống để mở cho mọi khoa."
+                    classHint="Chỉ hiển thị các lớp thuộc khoa đã chọn."
+                  />
+                )}
                 {section.fields.map(([name, label, full]) => {
                   const date = name.endsWith("At") || name === "registrationDeadline";
                   const numeric = name === "capacity" || name === "creditSessions" || name === "allowedRadiusMeters";

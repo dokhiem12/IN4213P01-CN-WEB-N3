@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using StudentLabor.Application;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Activities;
+using StudentLabor.Application.Features.Catalog;
 using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Feedback;
 using StudentLabor.Application.Features.Registrations;
@@ -99,7 +100,78 @@ public sealed class StudentsAdminController(IdentityService service, Registratio
     [Audit("Giấy xác nhận", "Cấp giấy", "student")]
     public Task<CertificateDto> IssueCertificate(Guid id, [FromServices] CompletionService completion, CancellationToken ct) =>
         completion.IssueCertificateAsync(UserId, id, ct);
+
+    [HttpGet("import/template")]
+    public async Task<IActionResult> DownloadImportTemplate([FromServices] StudentImportService importService, CancellationToken ct)
+    {
+        var bytes = await importService.GenerateTemplateAsync(ct);
+        return File(
+            bytes,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "mau-nhap-sinh-vien.xlsx");
+    }
+
+    [HttpPost("import/preview")]
+    [RequestSizeLimit(StudentImportService.MaxFileBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = StudentImportService.MaxFileBytes)]
+    public async Task<StudentImportPreviewDto> PreviewImport(
+        IFormFile? file,
+        [FromServices] StudentImportService importService,
+        CancellationToken ct)
+    {
+        ValidateExcelUpload(file);
+        await using var stream = file!.OpenReadStream();
+        return await importService.PreviewAsync(stream, ct);
+    }
+
+    [HttpPost("import/confirm")]
+    [RequestSizeLimit(StudentImportService.MaxFileBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = StudentImportService.MaxFileBytes)]
+    [Audit("Sinh viên", "Nhập hàng loạt từ Excel", "student")]
+    public async Task<StudentImportConfirmDto> ConfirmImport(
+        IFormFile? file,
+        [FromServices] StudentImportService importService,
+        CancellationToken ct)
+    {
+        ValidateExcelUpload(file);
+        await using var stream = file!.OpenReadStream();
+        return await importService.ConfirmAsync(stream, ct);
+    }
+
+    private static void ValidateExcelUpload(IFormFile? file)
+    {
+        if (file is null || file.Length == 0)
+            throw new AppException("INVALID_FILE", "Vui lòng chọn tệp Excel (.xlsx) hợp lệ.", 400);
+        if (file.Length > StudentImportService.MaxFileBytes)
+            throw new AppException("FILE_TOO_LARGE", "Tệp Excel vượt quá giới hạn 5 MB.", 413);
+        if (!Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+            throw new AppException("INVALID_FILE_TYPE", "Chỉ chấp nhận tệp định dạng .xlsx.", 400);
+    }
 }
+[Authorize(Roles = "Admin"), Route("api/admin/catalog")]
+public sealed class CatalogAdminController(AcademicCatalogService service) : AuthenticatedController
+{
+    [HttpGet("faculties")]
+    public Task<IReadOnlyList<AcademicFacultyDto>> Faculties(CancellationToken ct) =>
+        service.ListFacultiesAsync(ct);
+
+    [HttpPost("faculties")]
+    public Task<AcademicFacultyDto> CreateFaculty(CreateFacultyInput input, CancellationToken ct) =>
+        service.CreateFacultyAsync(input, ct);
+
+    [HttpGet("classes")]
+    public Task<IReadOnlyList<AcademicClassDto>> Classes(Guid? facultyId = null, CancellationToken ct = default) =>
+        service.ListClassesAsync(facultyId, ct);
+
+    [HttpPost("classes")]
+    public Task<AcademicClassDto> CreateClass(CreateClassInput input, CancellationToken ct) =>
+        service.CreateClassAsync(input, ct);
+
+    [HttpGet("mismatches")]
+    public Task<IReadOnlyList<CatalogMismatchDto>> Mismatches(CancellationToken ct) =>
+        service.GetMismatchesAsync(ct);
+}
+
 [Authorize(Roles = "Admin"), Route("api/admin/certificates")]
 public sealed class CertificatesAdminController(CompletionService service) : AuthenticatedController
 {

@@ -1,4 +1,5 @@
 using System.Net.Mail;
+using StudentLabor.Application.Features.Catalog;
 using StudentLabor.Domain;
 
 namespace StudentLabor.Application.Features.Identity;
@@ -43,7 +44,8 @@ public interface ITokenIssuer
 }
 
 public sealed class IdentityService(IIdentityRepository repository, ILaborResultsReader results,
-    IPasswordAdapter passwords, ITokenIssuer tokens, TimeProvider clock)
+    IPasswordAdapter passwords, ITokenIssuer tokens, TimeProvider clock,
+    AcademicCatalogService? catalog = null)
 {
     public async Task<LoginDto> LoginAsync(LoginInput input, CancellationToken ct)
     {
@@ -125,6 +127,9 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
             validation.Add("gender", "Chọn giới tính hợp lệ.");
         validation.Check();
 
+        if (catalog is not null)
+            (faculty, className) = await catalog.RequireValidStudentPairAsync(faculty, className, ct);
+
         var now = clock.GetUtcNow();
         var account = new UserAccount { Username = username, PasswordHash = "", Role = UserRole.Student, CreatedAt = now };
         account.PasswordHash = passwords.Hash(account, input.InitialPassword!);
@@ -153,6 +158,9 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         if (input.Gender is { } gender && !Enum.IsDefined(gender))
             validation.Add("gender", "Chọn giới tính hợp lệ.");
         validation.Check();
+
+        if (catalog is not null)
+            (faculty, className) = await catalog.RequireValidStudentPairAsync(faculty, className, ct);
 
         var student = await RequireByIdAsync(id, ct);
         ApplyDetails(student, input.Major, input.Cohort, input.SchoolEmail, input.Phone);
