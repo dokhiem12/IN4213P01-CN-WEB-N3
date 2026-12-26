@@ -9,10 +9,13 @@ import { useData } from "@/lib/use-data";
 import { facultyName, studentName } from "@/lib/display-labels";
 import {
   activityTime,
+  ApiError,
   completionStatuses,
   formatSessions,
   studentGenders,
   time,
+  unverifyStudentSchoolEmail,
+  verifyStudentSchoolEmail,
   type AdminStudentHistory,
   type History,
   type LaborProgress,
@@ -113,6 +116,63 @@ function HistoryTable({ rows, kind }: { rows: History[]; kind: "labor" | "attend
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function SchoolEmailVerificationToggle({
+  session,
+  student,
+  onDone,
+}: {
+  session: Session;
+  student: Student;
+  onDone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const verified = Boolean(student.schoolEmailVerifiedAt);
+  const hasEmail = Boolean(student.schoolEmail?.trim());
+
+  async function toggle() {
+    if (busy) return;
+    const prompt = verified
+      ? `Bỏ trạng thái xác minh email trường của ${student.studentCode}? Mọi mã OTP đang hoạt động sẽ bị thu hồi.`
+      : `Xác nhận email "${student.schoolEmail}" thuộc về sinh viên ${student.studentCode} để bật khôi phục mật khẩu qua OTP?`;
+    if (!window.confirm(prompt)) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (verified) await unverifyStudentSchoolEmail(student.id, session);
+      else await verifyStudentSchoolEmail(student.id, session);
+      onDone();
+    } catch (failure) {
+      setError(failure instanceof ApiError ? failure.message : "Không thể cập nhật trạng thái xác minh email.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div style={{ marginTop: 6 }}>
+      <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <span className={"badge " + (verified ? "status-open" : "status-closed")}>
+          {verified ? "Đã xác minh" : "Chưa xác minh"}
+        </span>
+        {verified && student.schoolEmailVerifiedAt && (
+          <small className="cell-sub">lúc {time(student.schoolEmailVerifiedAt)}</small>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          className="sm"
+          disabled={busy || (!verified && !hasEmail)}
+          onClick={() => void toggle()}
+        >
+          {busy ? "Đang xử lý…" : verified ? "Bỏ xác minh" : "Xác minh email trường"}
+        </Button>
+      </div>
+      {error && <p className="error" role="alert" style={{ marginTop: 6 }}>{error}</p>}
     </div>
   );
 }
@@ -228,7 +288,13 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
                 <div><dt>Khoa</dt><dd>{facultyName(student.data.faculty)}</dd></div>
                 <div><dt>Ngành học</dt><dd>{student.data.major || "Chưa cập nhật"}</dd></div>
                 <div><dt>Khóa học</dt><dd>{student.data.cohort || "Chưa cập nhật"}</dd></div>
-                <div><dt>Email trường</dt><dd>{student.data.schoolEmail || "Chưa cập nhật"}</dd></div>
+                <div>
+                  <dt>Email trường</dt>
+                  <dd>
+                    <div>{student.data.schoolEmail || "Chưa cập nhật"}</div>
+                    <SchoolEmailVerificationToggle session={session} student={student.data} onDone={student.reload} />
+                  </dd>
+                </div>
                 <div><dt>Số điện thoại</dt><dd>{student.data.phone || "Chưa cập nhật"}</dd></div>
               </dl>
             </section>

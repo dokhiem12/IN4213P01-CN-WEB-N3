@@ -78,9 +78,11 @@ builder.Services.AddRateLimiter(options =>
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(_ =>
         RateLimitPartition.GetFixedWindowLimiter("global", _ => new() { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("recovery", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
-        _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
+        _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("reset", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
-        _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
+        _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("otp-email", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("change-password", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirstValue("sub") ?? context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));

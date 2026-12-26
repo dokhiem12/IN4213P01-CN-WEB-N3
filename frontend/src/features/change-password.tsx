@@ -82,14 +82,8 @@ export function ChangePasswordCard() {
 
     setSuccess("");
     if (!currentPassword) return setError("Vui lòng nhập mật khẩu hiện tại.");
-    if (
-      newPassword.length < 8 ||
-      newPassword.length > 256 ||
-      !/[A-Z]/.test(newPassword) ||
-      !/[a-z]/.test(newPassword) ||
-      !/\d/.test(newPassword)
-    )
-      return setError("Mật khẩu mới phải có từ 8 đến 256 ký tự, gồm chữ hoa, chữ thường và số.");
+    if (!newPassword.trim() || newPassword.length < 6 || newPassword.length > 256)
+      return setError("Mật khẩu mới phải có từ 6 đến 256 ký tự và không được toàn khoảng trắng.");
     if (newPassword === currentPassword)
       return setError("Mật khẩu mới phải khác mật khẩu hiện tại.");
     if (newPassword !== confirmPassword)
@@ -154,8 +148,8 @@ export function ChangePasswordCard() {
           autoComplete="new-password"
           visible={showNew}
           onToggle={() => setShowNew(value => !value)}
-          minLength={8}
-          placeholder="Từ 8 ký tự, gồm chữ hoa, chữ thường và số"
+          minLength={6}
+          placeholder="Từ 6 đến 256 ký tự"
           disabled={busy}
         />
         <PasswordField
@@ -165,7 +159,7 @@ export function ChangePasswordCard() {
           autoComplete="new-password"
           visible={showConfirm}
           onToggle={() => setShowConfirm(value => !value)}
-          minLength={8}
+          minLength={6}
           disabled={busy}
         />
         {error && <p className="error" role="alert">{error}</p>}

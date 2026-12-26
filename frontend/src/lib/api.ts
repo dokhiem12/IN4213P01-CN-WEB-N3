@@ -93,6 +93,7 @@ export type Student = {
   major?: string | null;
   cohort?: string | null;
   schoolEmail?: string | null;
+  schoolEmailVerifiedAt?: string | null;
   phone?: string | null;
   gender?: keyof typeof studentGenders | null;
   totalRecognizedSessions: number;
@@ -397,6 +398,67 @@ export function redeemQrCheckIn(
     }
   }
   return api<QrCheckInResponse>("activities/qr-check-in", session, "POST", body);
+}
+
+export type EmailOtpVerifyResponse = {
+  resetToken: string;
+  expiresAt: string;
+};
+
+export async function requestEmailPasswordReset(
+  studentCode: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await apiRequest(
+    "auth/password-recovery/email/request",
+    null,
+    "POST",
+    { studentCode },
+    signal,
+  );
+}
+
+export async function verifyEmailPasswordResetOtp(
+  studentCode: string,
+  otp: string,
+  signal?: AbortSignal,
+): Promise<EmailOtpVerifyResponse> {
+  const response = await apiRequest(
+    "auth/password-recovery/email/verify",
+    null,
+    "POST",
+    { studentCode, otp },
+    signal,
+  );
+  return response.json();
+}
+
+export async function completeEmailPasswordReset(
+  resetToken: string,
+  newPassword: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await apiRequest(
+    "auth/password-recovery/email/complete",
+    null,
+    "POST",
+    { resetToken, newPassword },
+    signal,
+  );
+}
+
+export function verifyStudentSchoolEmail(
+  studentId: string,
+  session: Session,
+): Promise<Student> {
+  return api<Student>(`admin/students/${studentId}/verify-school-email`, session, "POST");
+}
+
+export function unverifyStudentSchoolEmail(
+  studentId: string,
+  session: Session,
+): Promise<Student> {
+  return api<Student>(`admin/students/${studentId}/verify-school-email`, session, "DELETE");
 }
 
 export async function apiRequest(

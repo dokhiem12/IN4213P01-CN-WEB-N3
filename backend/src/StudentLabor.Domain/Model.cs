@@ -106,6 +106,8 @@ public sealed class Student
     public string? Major { get; set; }
     public string? Cohort { get; set; }
     public string? SchoolEmail { get; set; }
+    public DateTimeOffset? SchoolEmailVerifiedAt { get; set; }
+    public Guid? SchoolEmailVerifiedBy { get; set; }
     public string? Phone { get; set; }
     public StudentGender? Gender { get; set; }
     /// <summary>Class representative granted by an organizer (DEMO: at most one per class). Lost when the class changes.</summary>
