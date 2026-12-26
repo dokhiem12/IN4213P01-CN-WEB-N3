@@ -66,6 +66,29 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
             await db.SaveChangesAsync();
         }
         AdminId = await Use<LaborDbContext, Guid>(db => db.Users.Where(x => x.Role == UserRole.Admin && x.Username == "admin").Select(x => x.Id).SingleAsync());
+        await Use<LaborDbContext, int>(async db =>
+        {
+            var now = Clock.GetUtcNow();
+            async Task EnsurePair(string facName, params string[] classes)
+            {
+                var fac = await db.Faculties.SingleOrDefaultAsync(x => x.Name.ToLower() == facName.ToLower());
+                if (fac is null)
+                {
+                    fac = new AcademicFaculty { Name = facName, IsActive = true, CreatedAt = now };
+                    db.Faculties.Add(fac);
+                    await db.SaveChangesAsync();
+                }
+                foreach (var cls in classes)
+                {
+                    if (!await db.AcademicClasses.AnyAsync(x => x.FacultyId == fac.Id && x.Name.ToLower() == cls.ToLower()))
+                        db.AcademicClasses.Add(new AcademicClass { FacultyId = fac.Id, Name = cls, IsActive = true, CreatedAt = now });
+                }
+            }
+            await EnsurePair("DEMO", "TEST", "DEMO01");
+            await EnsurePair("TEST DEMO", "TEST DEMO");
+            await EnsurePair("Khoa DEMO", "TEST", "TEST2");
+            return await db.SaveChangesAsync();
+        });
         Console.WriteLine("PostgreSQL test evidence: " + database);
     }
 

@@ -111,6 +111,23 @@ app.Use(async (context, next) =>
     context.Response.Headers.CacheControl = "no-store";
     try { await next(context); }
     catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { }
+    catch (BadHttpRequestException badHttp)
+    {
+        context.Response.StatusCode = badHttp.StatusCode;
+        var isTooLarge = badHttp.StatusCode == StatusCodes.Status413PayloadTooLarge;
+        var message = isTooLarge
+            ? "Dữ liệu gửi lên vượt quá dung lượng cho phép."
+            : "Yêu cầu không hợp lệ.";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            type = "about:blank",
+            title = message,
+            status = context.Response.StatusCode,
+            code = isTooLarge ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST",
+            message,
+            traceId = context.TraceIdentifier
+        });
+    }
     catch (Exception error)
     {
         var known = error as AppException;
@@ -133,15 +150,39 @@ app.UseStatusCodePages(async context =>
 {
     var status = context.HttpContext.Response.StatusCode;
     await context.HttpContext.Response.WriteAsJsonAsync(new {
-        code = status switch { 401 => "UNAUTHENTICATED", 403 => "FORBIDDEN", 429 => "RATE_LIMITED", _ => "REQUEST_FAILED" },
-        message = status switch { 401 => "Vui lòng đăng nhập.", 403 => "Bạn không có quyền truy cập.",
-            429 => "Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.", _ => "Yêu cầu chưa thể xử lý." },
+        code = status switch
+        {
+            401 => "UNAUTHENTICATED",
+            403 => "FORBIDDEN",
+            413 => "PAYLOAD_TOO_LARGE",
+            429 => "RATE_LIMITED",
+            _ => "REQUEST_FAILED"
+        },
+        message = status switch
+        {
+            401 => "Vui lòng đăng nhập.",
+            403 => "Bạn không có quyền truy cập.",
+            413 => "Dữ liệu gửi lên vượt quá dung lượng cho phép.",
+            429 => "Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.",
+            _ => "Yêu cầu chưa thể xử lý."
+        },
         traceId = context.HttpContext.TraceIdentifier
     });
 });
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+app.Use(async (context, next) =>
+{
+    var limitMeta = context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>();
+    var maxBytes = limitMeta is null ? 32_768L : limitMeta.MaxRequestBodySize;
+    if (maxBytes.HasValue && context.Request.ContentLength is long contentLength && contentLength > maxBytes.Value)
+    {
+        context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        return;
+    }
+    await next(context);
+});
 app.MapControllers();
 if (app.Environment.IsDevelopment())
 {

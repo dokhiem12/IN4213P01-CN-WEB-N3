@@ -55,10 +55,11 @@ public sealed class CompletionRepository(LaborDbContext db) : ICompletionReposit
                          select new
                          {
                              certificate, student.StudentCode, student.FullName, student.ClassName, student.Faculty,
-                             IsReduced = db.Reductions.Any(x => x.StudentId == student.Id)
+                             IsReduced = db.Reductions.Any(x => x.StudentId == student.Id),
+                             student.Gender
                          }).SingleOrDefaultAsync(ct);
         return row is null ? null : new CertificatePrintDto(CertificateDto.From(row.certificate), row.StudentCode,
-            row.FullName, row.ClassName, row.Faculty, row.IsReduced);
+            row.FullName, row.ClassName, row.Faculty, row.IsReduced, row.Gender);
     }
 
     public Task<CompletionCertificate?> FindCertificateByIdAsync(Guid id, CancellationToken ct) =>

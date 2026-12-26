@@ -24,7 +24,7 @@ public sealed record RevokeCertificateInput(string? Reason);
 public sealed record ReductionDecisionDto(ReductionAction Action, int? RequiredSessions, string? EvidenceReference,
     DateTimeOffset DecidedAt);
 public sealed record CertificatePrintDto(CertificateDto Certificate, string StudentCode, string FullName, string ClassName,
-    string Faculty, bool IsReduced);
+    string Faculty, bool IsReduced, StudentGender? Gender = null);
 
 public interface ICompletionRepository
 {

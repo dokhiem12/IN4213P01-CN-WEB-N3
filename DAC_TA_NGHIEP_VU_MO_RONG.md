@@ -97,7 +97,7 @@ Công tác lao động sinh viên do **Phòng Thiết bị và Xây dựng cơ b
 | Khoa, lớp được tham gia | Tùy chọn; để trống thì mọi sinh viên đều tham gia được |
 | Tiêu chí hoàn thành | Tùy chọn |
 
-Quy trình có nêu việc nặng như khiêng bàn ghế ưu tiên sinh viên nam. Hệ thống không lưu giới tính và không lọc đăng ký theo giới tính; cán bộ phân việc tại nơi tập trung.
+Hồ sơ sinh viên hỗ trợ trường **Giới tính** tùy chọn (`Nam` / `Nữ`, không bắt buộc) phục vụ lọc đối tượng cho các công việc có yêu cầu theo giới tính (ví dụ việc nặng ưu tiên sinh viên nam) và hiển thị mục tương ứng trên bản xác nhận hoàn thành lao động. Nếu hồ sơ chưa cập nhật giới tính thì để trống, hệ thống không tự suy đoán từ họ tên.
 
 ### 3.2. Vòng đời và quyền chỉnh sửa
 

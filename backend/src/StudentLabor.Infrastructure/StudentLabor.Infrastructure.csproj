@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
     <ProjectReference Include="../StudentLabor.Application/StudentLabor.Application.csproj" />
     <ProjectReference Include="../StudentLabor.Domain/StudentLabor.Domain.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

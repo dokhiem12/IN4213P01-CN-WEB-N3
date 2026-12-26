@@ -166,7 +166,7 @@ test("Admin revokes a mistaken certificate with a reason and opens the DEMO prin
     }
     if (path === "admin/certificates/cert-1" && method === "GET") return {
       certificate: revoked ? { ...certificate, revokedAt: "2030-01-05T08:00:00Z", revocationReason: "Sai họ tên DEMO" } : certificate,
-      studentCode: "SV001", fullName: "Sinh viên DEMO", className: "DEMO", faculty: "DEMO", isReduced: false,
+      studentCode: "SV001", fullName: "Sinh viên DEMO", className: "DEMO", faculty: "DEMO", isReduced: false, gender: "Male",
     };
     if (path === "admin/certificates") return { items: revoked ? [] : [{ ...row, certificate }], pageNumber: 1, hasMore: false };
   });
@@ -180,8 +180,16 @@ test("Admin revokes a mistaken certificate with a reason and opens the DEMO prin
   await page.getByRole("tab", { name: "Đã cấp, chờ nhận" }).click();
   await page.getByRole("link", { name: "DEMO-LD-20300105-SV001" }).click();
   const sheet = page.getByRole("article");
-  await expect(sheet.getByRole("heading", { name: "Giấy xác nhận hoàn thành lao động" })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "BẢN XÁC NHẬN HOÀN THÀNH LAO ĐỘNG" })).toBeVisible();
+  await expect(sheet).toContainText("Phòng Thiết bị và XDCB");
+  await expect(sheet).toContainText("Tổ Quản trị và Môi trường");
+  await expect(sheet).toContainText("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM");
   await expect(sheet).toContainText("Sinh viên DEMO");
+  await expect(sheet.getByTestId("certificate-male-count")).toHaveText("01");
+  await expect(sheet).toContainText("18 buổi");
+  await expect(sheet).toContainText("Đồng Tháp, ngày 05 tháng 01 năm 2030");
+  await expect(sheet).toContainText("Đại diện ký tên");
+  await expect(sheet).toContainText("Người xác nhận");
   await expect(sheet).toContainText("DEMO – không có giá trị pháp lý.");
   await expect(page.getByRole("button", { name: "In giấy" })).toBeVisible();
   await page.getByRole("link", { name: "Về danh sách giấy xác nhận" }).click();
@@ -194,6 +202,39 @@ test("Admin revokes a mistaken certificate with a reason and opens the DEMO prin
   await page.getByRole("link", { name: "Tổng quan" }).click();
   await expect(page.getByText("1 sinh viên đã đủ buổi, đang chờ cấp giấy xác nhận.")).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("Certificate print template renders reduced target, blank gender when unset, and revoked status", async ({ page }) => {
+  await mock(page, "Admin", async (path) => {
+    if (path === "admin/dashboard") return { studentCount: 1, activityCount: 0, registrationCount: 0, completedCount: 0, recentActivities: [] };
+    if (path === "admin/certificates/cert-reduced") return {
+      certificate: {
+        ...certificate,
+        id: "cert-reduced",
+        number: "DEMO-LD-20300105-SV002-01",
+        totalSessions: 10.5,
+        requiredSessions: 10,
+        revokedAt: "2030-01-05T09:30:00Z",
+        revocationReason: "Cấp nhầm lớp DEMO",
+      },
+      studentCode: "SV002",
+      fullName: "Nguyễn Trần Minh Phương Anh DEMO Tên Rất Dài Để Kiểm Tra Xuống Dòng",
+      className: "CNTT-K24",
+      faculty: "Công nghệ thông tin",
+      isReduced: true,
+      gender: null,
+    };
+  });
+  await login(page);
+  await page.goto("/admin/certificates/cert-reduced");
+  const sheet = page.getByRole("article");
+  await expect(sheet.getByRole("heading", { name: "BẢN XÁC NHẬN HOÀN THÀNH LAO ĐỘNG" })).toBeVisible();
+  await expect(sheet.getByRole("alert")).toContainText("ĐÃ THU HỒI");
+  await expect(sheet.getByRole("alert")).toContainText("Cấp nhầm lớp DEMO");
+  await expect(sheet.getByTestId("certificate-male-count")).toHaveText("");
+  await expect(sheet).toContainText("10,5 buổi");
+  await expect(sheet).toContainText("10 buổi (áp dụng mức giảm lao động)");
+  await expect(sheet).toContainText("DEMO – không có giá trị pháp lý.");
 });
 
 async function login(page: Page) {
