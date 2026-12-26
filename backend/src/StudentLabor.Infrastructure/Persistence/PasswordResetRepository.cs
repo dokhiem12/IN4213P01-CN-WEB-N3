@@ -8,14 +8,14 @@ namespace StudentLabor.Infrastructure.Persistence;
 public sealed class PasswordResetRepository(LaborDbContext db) : IPasswordResetRepository
 {
     // One statement for unknown, duplicate and new requests. A public request cannot replace an issued code.
-    public Task RequestAsync(string studentCode, DateTimeOffset now, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
+    public async Task<bool> RequestAsync(string studentCode, DateTimeOffset now, CancellationToken ct) =>
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO password_reset_requests ("Id", "StudentId", "SubmittedAt")
             SELECT {Guid.NewGuid()}, s."Id", {now}
             FROM students s JOIN users u ON s."UserId" = u."Id"
             WHERE s."StudentCode" = {studentCode} AND u."Role" = 'Student'
             ON CONFLICT ("StudentId") DO NOTHING
-            """, ct);
+            """, ct) > 0;
 
     public async Task<Page<PasswordResetRow>> ListAsync(int page, DateTimeOffset now, CancellationToken ct)
     {

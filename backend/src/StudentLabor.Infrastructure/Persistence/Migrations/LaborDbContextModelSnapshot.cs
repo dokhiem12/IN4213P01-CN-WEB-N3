@@ -515,6 +515,75 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.ToTable("conversations", (string)null);
                 });
 
+            modelBuilder.Entity("StudentLabor.Domain.EmailPasswordResetOtp", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("LastSentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("OtpExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OtpHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("ResetTokenExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ResetTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SendCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("SendWindowStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TargetEmail")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResetTokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_email_otps_reset_token")
+                        .HasFilter(" \"ResetTokenHash\" IS NOT NULL ");
+
+                    b.HasIndex("StudentId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_email_otps_student");
+
+                    b.ToTable("email_password_reset_otps", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_email_otps_counts", " \"FailedAttempts\" >= 0 AND \"SendCount\" >= 0 AND \"Version\" >= 0 ");
+                        });
+                });
+
             modelBuilder.Entity("StudentLabor.Domain.LaborActivity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1116,6 +1185,12 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)");
 
+                    b.Property<DateTimeOffset?>("SchoolEmailVerifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SchoolEmailVerifiedBy")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("StudentCode")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -1134,6 +1209,11 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ux_students_class_representative")
                         .HasFilter(" \"IsClassRepresentative\" ");
 
+                    b.HasIndex("SchoolEmail")
+                        .HasDatabaseName("ix_students_school_email");
+
+                    b.HasIndex("SchoolEmailVerifiedBy");
+
                     b.HasIndex("StudentCode")
                         .IsUnique()
                         .HasDatabaseName("ux_students_code");
@@ -1144,6 +1224,8 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.ToTable("students", null, t =>
                         {
                             t.HasCheckConstraint("ck_students_gender", " \"Gender\" IS NULL OR \"Gender\" IN ('Male','Female') ");
+
+                            t.HasCheckConstraint("ck_students_school_email_verified", "(\"SchoolEmailVerifiedAt\" IS NULL) = (\"SchoolEmailVerifiedBy\" IS NULL)\nAND (\"SchoolEmailVerifiedAt\" IS NULL OR \"SchoolEmail\" IS NOT NULL)");
                         });
                 });
 
@@ -1532,6 +1614,15 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("StudentLabor.Domain.EmailPasswordResetOtp", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.Student", null)
+                        .WithOne()
+                        .HasForeignKey("StudentLabor.Domain.EmailPasswordResetOtp", "StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("StudentLabor.Domain.LaborActivity", b =>
                 {
                     b.HasOne("StudentLabor.Domain.UserAccount", null)
@@ -1680,6 +1771,11 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("StudentLabor.Domain.Student", b =>
                 {
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("SchoolEmailVerifiedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("StudentLabor.Domain.UserAccount", null)
                         .WithOne()
                         .HasForeignKey("StudentLabor.Domain.Student", "UserId")

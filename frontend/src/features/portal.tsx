@@ -1657,7 +1657,7 @@ function Editor({
   const placeholders: Record<string, string> = {
     studentCode: "vd. SV2026001",
     username: "vd. sv.nguyenvana",
-    initialPassword: "Tối thiểu 12 ký tự",
+    initialPassword: "Tối thiểu 6 ký tự",
     fullName: "vd. Nguyễn Văn An",
     className: "vd. CNTT1",
     faculty: "vd. Công nghệ thông tin",
@@ -1675,7 +1675,7 @@ function Editor({
     allowedRadiusMeters: "vd. 200",
   };
   const hints: Record<string, string> = {
-    initialPassword: "Mật khẩu ban đầu dài 12–256 ký tự.",
+    initialPassword: "Mật khẩu ban đầu dài 6–256 ký tự.",
     creditSessions: "Nhập số nguyên dương. Sinh viên nhận mức này sau khi được xác nhận hoàn thành.",
     registrationDeadline: "Áp dụng cho sinh viên tự đăng ký. Để trống để nhận đến trước giờ bắt đầu.",
     eligibleFaculty: "Nhập tên khoa như trong hồ sơ sinh viên.",
@@ -2007,7 +2007,7 @@ function Editor({
                           min={name === "latitude" ? -90 : name === "longitude" ? -180 : name === "allowedRadiusMeters" ? 20 : numeric ? 1 : undefined}
                           max={name === "latitude" ? 90 : name === "longitude" ? 180 : name === "allowedRadiusMeters" ? 5000 : numeric ? 2147483647 : undefined}
                           step={coordinate ? "any" : numeric ? "1" : undefined}
-                          minLength={name === "initialPassword" ? 12 : coordinate || numeric ? undefined : 1}
+                          minLength={name === "initialPassword" ? 6 : coordinate || numeric ? undefined : 1}
                           maxLength={maximumLengths[name]}
                           aria-invalid={Boolean(fieldErrors[name]?.length)}
                           aria-describedby={fieldErrors[name]?.length ? name + "-error" : undefined}
