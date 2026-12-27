@@ -8,7 +8,7 @@ import { PageHeading } from "@/components/ui/page-heading";
 import { time, type Page, type Session } from "@/lib/api";
 import { useData } from "@/lib/use-data";
 
-const categories = ["Đợt lao động", "Đăng ký", "Kết quả", "Sinh viên", "Giấy xác nhận"];
+const categories = ["Đợt lao động", "Đăng ký", "Kết quả", "Sinh viên", "Giấy xác nhận", "Danh mục"];
 type Row = {
   id: string; at: string; actor: string; category: string; action: string;
   targetType: string; targetId: string | null; target: string | null; reason: string | null;

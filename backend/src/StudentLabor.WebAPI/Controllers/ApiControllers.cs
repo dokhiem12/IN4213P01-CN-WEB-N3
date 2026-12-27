@@ -101,9 +101,11 @@ public sealed class StudentsAdminController(IdentityService service, Registratio
     [HttpPost] [Audit("Sinh viên", "Tạo hồ sơ", "student")] public Task<StudentDto> Create(StudentInput input, CancellationToken ct) => service.CreateAsync(input, ct);
     [HttpPut("{id:guid}")] [Audit("Sinh viên", "Sửa hồ sơ", "student")] public Task<StudentDto> Update(Guid id, StudentUpdate input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
     [HttpPost("{id:guid}/verify-school-email")]
+    [Audit("Sinh viên", "Xác minh email trường", "student")]
     public Task<StudentDto> VerifySchoolEmail(Guid id, CancellationToken ct) =>
         service.VerifySchoolEmailAsync(id, UserId, ct);
     [HttpDelete("{id:guid}/verify-school-email")]
+    [Audit("Sinh viên", "Bỏ xác minh email trường", "student")]
     public Task<StudentDto> UnverifySchoolEmail(Guid id, CancellationToken ct) =>
         service.UnverifySchoolEmailAsync(id, ct);
     [HttpGet("{id:guid}/completion")]
@@ -180,6 +182,7 @@ public sealed class CatalogAdminController(AcademicCatalogService service) : Aut
         service.ListFacultiesAsync(ct);
 
     [HttpPost("faculties")]
+    [Audit("Danh mục", "Tạo khoa", "faculty")]
     public Task<AcademicFacultyDto> CreateFaculty(CreateFacultyInput input, CancellationToken ct) =>
         service.CreateFacultyAsync(input, ct);
 
@@ -188,6 +191,7 @@ public sealed class CatalogAdminController(AcademicCatalogService service) : Aut
         service.ListClassesAsync(facultyId, ct);
 
     [HttpPost("classes")]
+    [Audit("Danh mục", "Tạo lớp", "class")]
     public Task<AcademicClassDto> CreateClass(CreateClassInput input, CancellationToken ct) =>
         service.CreateClassAsync(input, ct);
 

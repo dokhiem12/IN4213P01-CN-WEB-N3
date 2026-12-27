@@ -148,7 +148,9 @@ public sealed class EmailPasswordRecoveryPostgresTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest,
             (await client.PostAsJsonAsync("/api/auth/password-recovery/email/verify", new { studentCode = "DEMO002", otp })).StatusCode);
 
-        // N02 manual forgot-password repeated twice creates only 1 Admin notification.
+        // N02 manual forgot-password repeated twice creates only 1 notification per Admin (no duplicates on repeat).
+        var adminCount = await database.Use<LaborDbContext, int>(db =>
+            db.Users.CountAsync(x => x.Role == UserRole.Admin));
         var beforeCount = await database.Use<LaborDbContext, int>(db =>
             db.Notifications.CountAsync(x => x.Type == NotificationType.PasswordResetRequested && x.Message.Contains("DEMO002")));
         Assert.Equal(HttpStatusCode.Accepted,
@@ -157,7 +159,7 @@ public sealed class EmailPasswordRecoveryPostgresTests : IAsyncLifetime
             (await client.PostAsJsonAsync("/api/auth/forgot-password", new { studentCode = "DEMO002" })).StatusCode);
         var afterCount = await database.Use<LaborDbContext, int>(db =>
             db.Notifications.CountAsync(x => x.Type == NotificationType.PasswordResetRequested && x.Message.Contains("DEMO002")));
-        Assert.Equal(beforeCount + 1, afterCount);
+        Assert.Equal(beforeCount + adminCount, afterCount);
     }
 
     private sealed class RecordingEmailSender : IEmailSender
