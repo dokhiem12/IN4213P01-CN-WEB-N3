@@ -134,6 +134,51 @@ public sealed class ReminderAuditCorrectionPostgresTests(ApiTestFixture fixture)
         Assert.Equal(1, await Audits(registration.Id));
     }
 
+    [Fact]
+    public async Task EmailVerificationAndCatalogCreationAreAuditedWithResolvedTargets()
+    {
+        var studentId = await Database.Use<LaborDbContext, Guid>(db =>
+            db.Students.Where(x => x.StudentCode == "DEMO001").Select(x => x.Id).SingleAsync());
+
+        (await Post("admin", $"/api/admin/students/{studentId}/verify-school-email")).EnsureSuccessStatusCode();
+        (await Send(HttpMethod.Delete, "admin", $"/api/admin/students/{studentId}/verify-school-email")).EnsureSuccessStatusCode();
+
+        var facultyName = "Khoa Kiểm Thử Nhật Ký " + Guid.NewGuid().ToString("N")[..6];
+        var facultyRes = await Post("admin", "/api/admin/catalog/faculties", new { name = facultyName });
+        facultyRes.EnsureSuccessStatusCode();
+        var facultyId = await Database.Use<LaborDbContext, Guid>(db =>
+            db.Faculties.Where(x => x.Name == facultyName).Select(x => x.Id).SingleAsync());
+
+        var className = "LOPNK" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var classRes = await Post("admin", "/api/admin/catalog/classes", new { facultyId, name = className });
+        classRes.EnsureSuccessStatusCode();
+        var classId = await Database.Use<LaborDbContext, Guid>(db =>
+            db.AcademicClasses.Where(x => x.FacultyId == facultyId && x.Name == className).Select(x => x.Id).SingleAsync());
+
+        var studentLogs = await Database.Use<AuditService, Page<AuditRow>>(s =>
+            s.ListAsync(new AuditFilter(Category: "Sinh viên"), default));
+        var verifyLog = Assert.Single(studentLogs.Items, x => x.TargetId == studentId && x.Action == "Xác minh email trường");
+        Assert.Contains("DEMO001", verifyLog.Target);
+        var unverifyLog = Assert.Single(studentLogs.Items, x => x.TargetId == studentId && x.Action == "Bỏ xác minh email trường");
+        Assert.Contains("DEMO001", unverifyLog.Target);
+
+        var catalogLogs = await Database.Use<AuditService, Page<AuditRow>>(s =>
+            s.ListAsync(new AuditFilter(Category: "Danh mục"), default));
+        var facLog = Assert.Single(catalogLogs.Items, x => x.TargetId == facultyId && x.Action == "Tạo khoa");
+        Assert.Equal(facultyName, facLog.Target);
+        var clsLog = Assert.Single(catalogLogs.Items, x => x.TargetId == classId && x.Action == "Tạo lớp");
+        Assert.Equal($"{className} · {facultyName}", clsLog.Target);
+    }
+
+    private async Task<HttpResponseMessage> Send(HttpMethod method, string username, string path, object? body = null)
+    {
+        var login = await fixture.LoginAsync(username);
+        using var request = new HttpRequestMessage(method, path);
+        if (body is not null) request.Content = JsonContent.Create(body);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", login.AccessToken);
+        return await fixture.Client.SendAsync(request);
+    }
+
     private async Task<(ActivityDto, RegistrationDto, TestStudent)> FinalizedAbsence()
     {
         var activity = await Database.CreateActivity();

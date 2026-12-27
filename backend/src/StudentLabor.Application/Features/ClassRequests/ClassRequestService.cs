@@ -379,7 +379,7 @@ public sealed class ClassRequestService(IClassRequestRepository repository, Iden
             RegistrationDeadline = null
         },
         ClassSupplementScope.SameClass => input with
-            { EnrollmentMode = EnrollmentMode.Mixed, EligibleFaculty = null, EligibleClassName = request.ClassName },
+            { EnrollmentMode = EnrollmentMode.Mixed, EligibleFaculty = request.Faculty, EligibleClassName = request.ClassName },
         ClassSupplementScope.SameFaculty => input with
             { EnrollmentMode = EnrollmentMode.Mixed, EligibleFaculty = request.Faculty, EligibleClassName = null },
         _ => input with { EnrollmentMode = EnrollmentMode.Mixed, EligibleFaculty = null, EligibleClassName = null }

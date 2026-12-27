@@ -25,9 +25,9 @@ internal static class DemoSeed
         if (existing is not null)
             throw new InvalidOperationException(
                 $"Cannot create the second admin: '{SecondAdminLogin}' is already used by a non-admin account.");
-        if (password.Length is < 12 or > 256)
+        if (password.Length is < 6 or > 256)
             throw new InvalidOperationException(
-                $"Cannot create the second admin '{SecondAdminLogin}': configure Demo:Password with 12–256 characters " +
+                $"Cannot create the second admin '{SecondAdminLogin}': configure Demo:Password with 6–256 characters " +
                 "and run --seed again. No accounts were changed.");
         var account = new UserAccount
         {
@@ -100,7 +100,7 @@ internal static class DemoSeed
             return;
         }
         if (await db.Users.AnyAsync(ct)) throw new InvalidOperationException("Seed requires an empty demo database.");
-        if (password.Length is < 12 or > 256) throw new InvalidOperationException("Configure Demo:Password with 12–256 characters.");
+        if (password.Length is < 6 or > 256) throw new InvalidOperationException("Configure Demo:Password with 6–256 characters.");
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
         var hasher = services.GetRequiredService<IPasswordAdapter>();
         UserAccount Account(string username, UserRole role)
