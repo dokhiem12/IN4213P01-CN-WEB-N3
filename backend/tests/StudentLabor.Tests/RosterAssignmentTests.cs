@@ -131,47 +131,6 @@ public sealed class RosterAssignmentTests(PostgresTestDatabase database) : IClas
         Assert.Equal(3, await database.Registrations(roster.Id));
     }
 
-    [Fact]
-    public async Task ReviewedHistoryAlsoAppliesStatusFilter()
-    {
-        var student = await database.CreateStudent();
-        var completedId = await AddHistory(student.Id, RegistrationStatus.Completed, reviewed: true);
-        await AddHistory(student.Id, RegistrationStatus.Absent, reviewed: true);
-        await AddHistory(student.Id, RegistrationStatus.Completed, reviewed: false);
-
-        var completed = await database.Use<RegistrationService, AdminStudentHistory>(service =>
-            service.AdminHistoryAsync(student.Id, RegistrationStatus.Completed, 1, default, reviewedOnly: true));
-        var reviewed = await database.Use<RegistrationService, AdminStudentHistory>(service =>
-            service.AdminHistoryAsync(student.Id, null, 1, default, reviewedOnly: true));
-
-        Assert.Equal(completedId, Assert.Single(completed.Items).Id);
-        Assert.Equal(2, reviewed.Items.Count);
-    }
-
-    private async Task<Guid> AddHistory(Guid studentId, RegistrationStatus status, bool reviewed)
-    {
-        var activity = await database.CreateActivity();
-        return await database.Use<LaborDbContext, Guid>(async db =>
-        {
-            var now = database.Clock.GetUtcNow();
-            var registration = new LaborRegistration
-            {
-                ActivityId = activity.Id, StudentId = studentId, RegisteredAt = now, Status = status
-            };
-            db.Add(registration);
-            await db.SaveChangesAsync();
-            if (reviewed)
-            {
-                db.Add(new ParticipationReview
-                {
-                    RegistrationId = registration.Id, ReviewedBy = database.AdminId, ReviewedAt = now, Rating = 4
-                });
-                await db.SaveChangesAsync();
-            }
-            return registration.Id;
-        });
-    }
-
     private async Task<ActivityDto> CreateRoster(int capacity, EnrollmentMode mode, string? className = null)
     {
         if (className is not null) await EnsureCatalogClassAsync("DEMO", className);

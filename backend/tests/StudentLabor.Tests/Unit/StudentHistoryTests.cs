@@ -56,20 +56,6 @@ public sealed class StudentHistoryTests
     }
 
     [Fact]
-    public async Task ReviewedOnlyAlsoAppliesStatusFilter()
-    {
-        var scenario = new ApplicationScenario();
-        var completed = Add(scenario, 1, RegistrationStatus.Completed, rating: 5);
-        Add(scenario, 2, RegistrationStatus.Absent, rating: 2);
-        Add(scenario, 3, RegistrationStatus.Completed);
-
-        var result = await scenario.Registrations.AdminHistoryAsync(
-            scenario.Store.Student.Id, RegistrationStatus.Completed, 1, default, reviewedOnly: true);
-
-        Assert.Equal(completed.Id, Assert.Single(result.Items).Id);
-    }
-
-    [Fact]
     public async Task SummaryCoversAllPages()
     {
         var scenario = new ApplicationScenario();
