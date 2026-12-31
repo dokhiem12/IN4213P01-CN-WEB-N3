@@ -14,7 +14,7 @@ async function request(path, token, body) {
   assert(response.ok, JSON.stringify({ status: response.status, code: data.code, message: data.message }));
   return data;
 }
-const login = await request("/auth/login", null, { username: "demo.student.a", password });
+const login = await request("/auth/login", null, { username: "sinhvien1", password });
 const questions = [
   "Điều kiện để đăng ký một đợt lao động là gì?",
   "Nếu tôi vắng mặt thì có được công nhận giờ không?",

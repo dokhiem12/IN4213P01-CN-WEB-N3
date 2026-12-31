@@ -77,7 +77,7 @@ public sealed class RecommendationPostgresTests(ApiTestFixture fixture) : IClass
     [Fact]
     public async Task HttpRejectsClientSuppliedIdentityAndPreservesFieldErrors()
     {
-        var login = await fixture.LoginAsync("demo.student.a");
+        var login = await fixture.LoginAsync("sinhvien1");
         var start = fixture.Database.Clock.GetUtcNow().AddDays(3);
         using var spoofed = await Send(login.AccessToken, new { availableFrom = start, availableTo = start.AddHours(1), userId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.BadRequest, spoofed.StatusCode);

@@ -51,12 +51,12 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
         new("GetRemainingSlots", "Tra số chỗ hiện tại theo ID đợt thực đã thấy.",
             """{"type":"object","additionalProperties":false,"properties":{"activityId":{"type":"string","format":"uuid"}},"required":["activityId"]}"""),
         new("GetMyRegistrations", "Tra lịch sử của sinh viên đang đăng nhập.",
-            """{"type":"object","additionalProperties":false,"properties":{"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"status":{"type":"string","enum":["Registered","Completed","Absent"]}}}"""),
-        new("GetMyLaborTotals", "Chỉ tra tiến độ cá nhân của sinh viên đang đăng nhập: buổi đã công nhận và số buổi còn thiếu theo mốc DEMO. Dùng SearchLaborPolicies cho câu hỏi về quy định chung.",
+            """{"type":"object","additionalProperties":false,"properties":{"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"status":{"type":"string","enum":["Registered","Completed","Absent","Cancelled"]}}}"""),
+        new("GetMyLaborTotals", "Chỉ tra tiến độ cá nhân của sinh viên đang đăng nhập: buổi đã công nhận, số buổi còn thiếu theo mốc DEMO (có tính mức giảm nếu được duyệt) và trạng thái giấy xác nhận hoàn thành. Dùng SearchLaborPolicies cho câu hỏi về quy định chung.",
             """{"type":"object","additionalProperties":false,"properties":{}}"""),
         new("RegisterActivity", "Đề xuất thao tác chờ xác nhận. Chỉ dùng khi người dùng yêu cầu đăng ký và đã xác định đúng một đợt; công cụ chưa ghi đăng ký.",
             """{"type":"object","additionalProperties":false,"properties":{"activityId":{"type":"string","format":"uuid"}},"required":["activityId"]}"""),
-        new("SearchLaborPolicies", "Tìm hướng dẫn DEMO hiện tại và thiết kế mở rộng về đăng ký, trùng lịch, hủy, điểm danh, minh chứng, công nhận, phiếu và hồ sơ gửi khoa.",
+        new("SearchLaborPolicies", "Tìm hướng dẫn DEMO hiện tại và thiết kế mở rộng về đăng ký, trùng lịch, hủy, điểm danh, nghiệm thu khu vực, xử lý khi mưa, giảm lao động, công nhận và giấy xác nhận hoàn thành.",
             """{"type":"object","additionalProperties":false,"properties":{"query":{"type":"string","maxLength":400}},"required":["query"]}""")
     ];
 
@@ -74,7 +74,7 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
                 {
                     args.Allow("from", "to", "keyword");
                     var (from, to) = args.Dates();
-                    var page = await activities.ListAsync(new(args.Read("keyword", 100), From: from, To: to), true, true, ct);
+                    var page = await registrations.AvailableActivitiesAsync(userId, new(args.Read("keyword", 100), From: from, To: to), ct);
                     var data = new { items = page.Items.Take(10).Select(Summary).ToArray(), hasMore = page.HasMore || page.Items.Count > 10 };
                     return new(data, new("activities", data));
                 }
@@ -97,6 +97,7 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
                         "Registered" => RegistrationStatus.Registered,
                         "Completed" => RegistrationStatus.Completed,
                         "Absent" => RegistrationStatus.Absent,
+                        "Cancelled" => RegistrationStatus.Cancelled,
                         _ => throw Invalid()
                     };
                     var page = await registrations.MyHistoryAsync(userId, status, 1, from, to, ct);
@@ -109,6 +110,12 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
                             x.StartAt,
                             x.EndAt,
                             x.Status,
+                            x.IsAssigned,
+                            x.CanCancel,
+                            x.CancellationDeadline,
+                            x.CancelledAt,
+                            x.ActivityCancellationReason,
+                            x.RemovalReason,
                             x.RecognizedSessions
                         }).ToArray(),
                         hasMore = page.HasMore || page.Items.Count > 10
@@ -118,7 +125,8 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
             case "GetMyLaborTotals":
                 {
                     args.Allow();
-                    var progress = await registrations.MyProgressAsync(userId, ct);
+                    // The evidence reference of a reduction stays out of provider context (data minimization).
+                    var progress = (await registrations.MyProgressAsync(userId, ct)) with { Reduction = null };
                     return new(progress, new("laborTotals", progress));
                 }
             case "RegisterActivity":
@@ -144,12 +152,15 @@ public sealed class AiToolDispatcher(ActivityService activities, RegistrationSer
         x.Title,
         x.StartAt,
         x.EndAt,
+        x.RegistrationDeadline,
         x.Location,
         x.CreditSessions,
         x.Capacity,
         x.RegisteredCount,
         x.RemainingSlots,
         x.Status,
+        x.Phase,
+        x.SelfCancellationDeadline,
         x.CanRegisterByActivityState,
         x.RegistrationBlockCode,
         x.ObservedAt

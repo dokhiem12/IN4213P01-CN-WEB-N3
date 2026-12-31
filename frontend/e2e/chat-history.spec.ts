@@ -182,13 +182,13 @@ test("Chat renders a fragmented SSE frame and reloads the completed progress car
   await page.getByLabel("Mật khẩu", { exact: true }).fill("test-only-password");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await page.getByRole("navigation").getByRole("link", { name: "Trợ lý AI", exact: true }).click();
-  await page.getByLabel("Truyền luồng", { exact: true }).check();
+  await page.getByLabel("Hiện dần câu trả lời", { exact: true }).check();
   await page.getByRole("textbox", { name: "Câu hỏi" }).fill(question);
   await page.getByRole("button", { name: "Gửi", exact: true }).click();
   await expect(page.getByText("Kết quả tra cứu", { exact: true })).toBeVisible();
   completed = true;
   await page.evaluate(() => window.dispatchEvent(new Event("complete-demo-stream")));
-  await expect(page.getByText("Mốc DEMO 18 buổi · Còn thiếu 15 buổi")).toBeVisible();
+  await expect(page.getByText("Mốc tham khảo 18 buổi · Còn thiếu 15 buổi")).toBeVisible();
   await expect(page.getByText("Kết quả tra cứu từ hệ thống:", { exact: true })).toBeVisible();
   await expect(page.getByText(/7 giờ|8 giờ/)).toHaveCount(0);
 });

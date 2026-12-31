@@ -1,0 +1,10 @@
+**/.git
+**/bin
+**/obj
+**/node_modules
+**/.next
+**/.next-workflow
+**/.local
+**/.env
+**/.env.*
+!**/.env.example

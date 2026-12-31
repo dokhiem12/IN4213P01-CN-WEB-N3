@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.Identity;
@@ -16,6 +17,11 @@ namespace StudentLabor.Tests;
 [Trait("Category", "Postgres")]
 public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<ApiTestFixture>
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
+    };
+
     [Fact]
     public async Task NewActivityRequiresWholeSessionsIndependentOfDuration()
     {
@@ -28,8 +34,7 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
         using var created = await Send(HttpMethod.Post, "admin/activities",
             new ActivityInput(input.title, input.description, input.location, startAt, input.endAt, 4, 2));
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
-        var activity = Assert.IsType<ActivityDto>(await created.Content.ReadFromJsonAsync<ActivityDto>(
-            new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }));
+        var activity = Assert.IsType<ActivityDto>(await created.Content.ReadFromJsonAsync<ActivityDto>(JsonOptions));
         Assert.Equal(4, activity.CreditSessions);
         Assert.Null(activity.CreditHours);
     }
@@ -57,7 +62,7 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
             service => service.MyTotalsAsync(userId, default));
         Assert.Equal(new LaborTotals(1.5m, 1, 0), await Totals(student.UserId));
         var route = $"admin/activities/{activity.Id}/session-credit";
-        using var forbidden = await Send(HttpMethod.Put, route, new { creditSessions = 3 }, "demo.student.a");
+        using var forbidden = await Send(HttpMethod.Put, route, new { creditSessions = 3 }, "sinhvien1");
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
         using var applied = await Send(HttpMethod.Put, route, new { creditSessions = 3 });
         Assert.Equal(HttpStatusCode.OK, applied.StatusCode);
@@ -155,7 +160,6 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
     [InlineData(ActivityStatus.Draft, "close")]
     [InlineData(ActivityStatus.Draft, "complete")]
     [InlineData(ActivityStatus.Open, "open")]
-    [InlineData(ActivityStatus.Open, "complete")]
     [InlineData(ActivityStatus.Closed, "close")]
     [InlineData(ActivityStatus.Completed, "open")]
     [InlineData(ActivityStatus.Completed, "close")]
@@ -210,7 +214,7 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
         var activity = await fixture.Database.CreateActivity();
         var registration = await fixture.Database.Use<RegistrationService, RegistrationDto>(service => service.RegisterAsync(student.UserId, activity.Id, default));
         using var response = await Send(action == "attendance" ? HttpMethod.Put : HttpMethod.Post,
-            $"admin/activities/{activity.Id}/registrations/{registration.Id}/{action}", action == "attendance" ? new { status = "Present" } : null, "demo.student.a");
+            $"admin/activities/{activity.Id}/registrations/{registration.Id}/{action}", action == "attendance" ? new { status = "Present" } : null, "sinhvien1");
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal(0, await fixture.Database.Use<LaborDbContext, int>(db => db.Attendances.CountAsync(x => x.RegistrationId == registration.Id)));
         Assert.Equal(0, await fixture.Database.Use<LaborDbContext, int>(db => db.Results.CountAsync(x => x.RegistrationId == registration.Id)));
@@ -228,10 +232,13 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
         Assert.Equal(0, await fixture.Database.Use<LaborDbContext, int>(db => db.Attendances.CountAsync(x => x.RegistrationId == registration.Id)));
     }
 
-    private async Task<HttpResponseMessage> Send(HttpMethod method, string path, object? body = null, string username = "demo.admin")
+    private async Task<HttpResponseMessage> Send(HttpMethod method, string path, object? body = null, string username = "admin")
     {
         var login = await fixture.LoginAsync(username);
-        using var request = new HttpRequestMessage(method, "/api/" + path) { Content = body is null ? null : JsonContent.Create(body) };
+        using var request = new HttpRequestMessage(method, "/api/" + path)
+        {
+            Content = body is null ? null : JsonContent.Create(body, options: JsonOptions)
+        };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", login.AccessToken);
         return await fixture.Client.SendAsync(request);
     }

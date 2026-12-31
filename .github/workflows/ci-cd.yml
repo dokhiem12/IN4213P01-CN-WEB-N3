@@ -1,0 +1,234 @@
+name: CI/CD
+
+# Chưa bật chạy tự động theo yêu cầu ("chưa cho chạy liền").
+# Khi sẵn sàng chạy tự động, bỏ comment khối push / pull_request bên dưới (và xóa chữ "on:" trùng ở dòng 13):
+# on:
+#   push:
+#     branches: [main, develop]
+#   pull_request:
+#     branches: [main, develop]
+#   workflow_dispatch:
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_postgres_tests:
+        description: "Chạy integration test với PostgreSQL thật (pgvector)"
+        type: boolean
+        default: true
+      deploy:
+        description: "Build Docker image lên GHCR và deploy lên server qua SSH"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  backend-ci:
+    name: Backend Build & Unit Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore NuGet packages (locked mode)
+        run: dotnet restore StudentLaborManagement.slnx --locked-mode
+
+      - name: Build solution
+        run: dotnet build StudentLaborManagement.slnx --no-restore -c Release
+
+      - name: Verify publish WebAPI
+        run: dotnet publish src/StudentLabor.WebAPI/StudentLabor.WebAPI.csproj --no-build -c Release -o ./artifacts/publish
+
+      - name: Run unit tests
+        run: dotnet test StudentLaborManagement.slnx --no-build -c Release --filter "Category!=Postgres"
+
+  backend-postgres-ci:
+    name: Backend PostgreSQL Integration Tests
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_postgres_tests == true || inputs.deploy == true }}
+    needs: backend-ci
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg17
+        env:
+          POSTGRES_DB: student_labor_test
+          POSTGRES_USER: student_labor
+          POSTGRES_PASSWORD: test_only_postgres_password
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U student_labor -d student_labor_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore & build
+        run: |
+          dotnet restore StudentLaborManagement.slnx --locked-mode
+          dotnet build StudentLaborManagement.slnx --no-restore -c Release
+
+      - name: Run Postgres integration tests
+        env:
+          ConnectionStrings__DefaultConnection: Host=127.0.0.1;Port=55432;Database=student_labor_test;Username=student_labor;Password=test_only_postgres_password
+        run: dotnet test StudentLaborManagement.slnx --no-build -c Release --filter "Category=Postgres&Suite!=LiveAI&Suite!=Browser"
+
+  frontend-ci:
+    name: Frontend Lint, Typecheck & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Production build
+        env:
+          NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5080' }}
+        run: npm run build
+
+  build-and-push:
+    name: Build & Push Docker Images
+    if: >-
+      always() &&
+      needs.backend-ci.result == 'success' &&
+      needs.frontend-ci.result == 'success' &&
+      (needs.backend-postgres-ci.result == 'success' || needs.backend-postgres-ci.result == 'skipped') &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.deploy == true) ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_AUTO_DEPLOY == 'true')
+      )
+    needs: [backend-ci, backend-postgres-ci, frontend-ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tag }}
+      image_owner: ${{ steps.meta.outputs.owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Prepare lowercase owner & tag
+        id: meta
+        run: |
+          echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "owner=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push backend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/student-labor-backend:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/student-labor-backend:latest
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build & push frontend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: frontend/Dockerfile
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5080' }}
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/student-labor-frontend:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/student-labor-frontend:latest
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  deploy:
+    name: Deploy via SSH (Docker Compose)
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.deploy == true) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_AUTO_DEPLOY == 'true')
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy to server via OpenSSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          GHCR_ACTOR: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
+          BACKEND_IMAGE: ghcr.io/${{ needs.build-and-push.outputs.image_owner }}/student-labor-backend:${{ needs.build-and-push.outputs.image_tag }}
+          FRONTEND_IMAGE: ghcr.io/${{ needs.build-and-push.outputs.image_owner }}/student-labor-frontend:${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          KEY_FILE="$(mktemp ~/.ssh/id_deploy_XXXXXX)"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          chmod 600 "$KEY_FILE"
+          printf '%s\n' "$DEPLOY_KEY" > "$KEY_FILE"
+
+          SSH_OPTS=(-i "$KEY_FILE" -p "$DEPLOY_PORT" -o BatchMode=yes)
+          if [ -n "${DEPLOY_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            chmod 600 ~/.ssh/known_hosts
+            SSH_OPTS+=(-o StrictHostKeyChecking=yes)
+          else
+            SSH_OPTS+=(-o StrictHostKeyChecking=accept-new)
+          fi
+
+          REMOTE_CMD='
+            set -euo pipefail
+            docker login ghcr.io -u "$1" --password-stdin
+            cd "$2"
+            export BACKEND_IMAGE="$3" FRONTEND_IMAGE="$4"
+            docker compose -f compose.prod.yaml pull migrate backend frontend </dev/null
+            docker compose -f compose.prod.yaml up -d --remove-orphans </dev/null
+          '
+          printf '%s' "$GHCR_TOKEN" | ssh "${SSH_OPTS[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "bash -c $(printf '%q' "$REMOTE_CMD") _ $(printf '%q ' "$GHCR_ACTOR" "$DEPLOY_PATH" "$BACKEND_IMAGE" "$FRONTEND_IMAGE")"

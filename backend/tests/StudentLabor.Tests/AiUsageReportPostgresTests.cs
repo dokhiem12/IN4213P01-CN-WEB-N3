@@ -94,7 +94,7 @@ public sealed class AiUsageReportPostgresTests(ApiTestFixture fixture) : IClassF
             { options.ApiKey = ""; options.EmbeddingApiKey = ""; options.ModerationApiKey = ""; })));
         using var client = factory.CreateClient();
         Assert.False(factory.Services.GetRequiredService<AiSettings>().Configured);
-        var login = await client.PostAsJsonAsync("/api/auth/login", new { username = "demo.admin", password = fixture.Database.Configuration["Demo:Password"] });
+        var login = await client.PostAsJsonAsync("/api/auth/login", new { username = "admin", password = fixture.Database.Configuration["Demo:Password"] });
         login.EnsureSuccessStatusCode();
         using var token = JsonDocument.Parse(await login.Content.ReadAsStringAsync());
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.RootElement.GetProperty("accessToken").GetString());
@@ -121,7 +121,7 @@ public sealed class AiUsageReportPostgresTests(ApiTestFixture fixture) : IClassF
     [InlineData(true)]
     public async Task HttpReportRequiresAdmin(bool student)
     {
-        var token = student ? (await fixture.LoginAsync("demo.student.a")).AccessToken : null;
+        var token = student ? (await fixture.LoginAsync("sinhvien1")).AccessToken : null;
         using var response = await Send(token);
         Assert.Equal(student ? HttpStatusCode.Forbidden : HttpStatusCode.Unauthorized, response.StatusCode);
     }

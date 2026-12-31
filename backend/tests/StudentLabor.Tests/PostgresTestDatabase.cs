@@ -60,12 +60,35 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
         {
             using var scope = Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<LaborDbContext>();
-            var admin = new UserAccount { Username = "demo.admin", PasswordHash = "", Role = UserRole.Admin, CreatedAt = Clock.GetUtcNow() };
+            var admin = new UserAccount { Username = "admin", PasswordHash = "", Role = UserRole.Admin, CreatedAt = Clock.GetUtcNow() };
             admin.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordAdapter>().Hash(admin, config["Demo:Password"]!);
             db.Add(admin);
             await db.SaveChangesAsync();
         }
-        AdminId = await Use<LaborDbContext, Guid>(db => db.Users.Where(x => x.Role == UserRole.Admin).Select(x => x.Id).SingleAsync());
+        AdminId = await Use<LaborDbContext, Guid>(db => db.Users.Where(x => x.Role == UserRole.Admin && x.Username == "admin").Select(x => x.Id).SingleAsync());
+        await Use<LaborDbContext, int>(async db =>
+        {
+            var now = Clock.GetUtcNow();
+            async Task EnsurePair(string facName, params string[] classes)
+            {
+                var fac = await db.Faculties.SingleOrDefaultAsync(x => x.Name.ToLower() == facName.ToLower());
+                if (fac is null)
+                {
+                    fac = new AcademicFaculty { Name = facName, IsActive = true, CreatedAt = now };
+                    db.Faculties.Add(fac);
+                    await db.SaveChangesAsync();
+                }
+                foreach (var cls in classes)
+                {
+                    if (!await db.AcademicClasses.AnyAsync(x => x.FacultyId == fac.Id && x.Name.ToLower() == cls.ToLower()))
+                        db.AcademicClasses.Add(new AcademicClass { FacultyId = fac.Id, Name = cls, IsActive = true, CreatedAt = now });
+                }
+            }
+            await EnsurePair("DEMO", "TEST", "DEMO01");
+            await EnsurePair("TEST DEMO", "TEST DEMO");
+            await EnsurePair("Khoa DEMO", "TEST", "TEST2");
+            return await db.SaveChangesAsync();
+        });
         Console.WriteLine("PostgreSQL test evidence: " + database);
     }
 
@@ -89,6 +112,8 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
     public async Task<ActivityDto> CreateActivity(int capacity = 2)
     {
         var start = Clock.GetUtcNow().AddDays(2);
+        // The shared test clock moves between tests; keep generated activities out of the reserved Saturday afternoon.
+        while (LaborCalendar.OverlapsReservedTime(start, start.AddHours(2))) start = start.AddDays(1);
         var activity = await Use<ActivityService, ActivityDto>(service => service.CreateAsync(AdminId,
             new("TEST DEMO " + Guid.NewGuid().ToString("N"), "Công việc kiểm thử DEMO", "Địa điểm DEMO",
                 start, start.AddHours(2), 2, capacity), default));
@@ -108,7 +133,9 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
         Use<LaborDbContext, int>(db => db.Registrations.CountAsync(x => x.ActivityId == activityId));
 
     public static ActivityInput Input(ActivityDto activity) =>
-        new(activity.Title, activity.Description, activity.Location, activity.StartAt, activity.EndAt, activity.CreditSessions, activity.Capacity);
+        new(activity.Title, activity.Description, activity.Location, activity.StartAt, activity.EndAt,
+            activity.CreditSessions, activity.Capacity, activity.RegistrationDeadline, activity.EnrollmentMode,
+            activity.EligibleFaculty, activity.EligibleClassName, activity.CompletionCriteria);
 }
 
 public sealed record TestStudent(Guid Id, Guid UserId);

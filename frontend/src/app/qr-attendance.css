@@ -1,0 +1,245 @@
+.qr-dialog {
+  margin: auto;
+  width: min(500px, calc(100% - 28px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: clamp(16px, 4vw, 26px);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.qr-dialog::backdrop {
+  background: rgb(8 42 35 / 54%);
+}
+
+.qr-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.qr-dialog-head h2 {
+  margin: 0;
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qr-dialog-sub {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.qr-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.qr-mode-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.qr-stage {
+  margin-top: 18px;
+  padding: 20px;
+  border-radius: 14px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.qr-canvas-frame {
+  padding: 16px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 20px rgb(8 42 35 / 8%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qr-countdown {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qr-countdown-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.qr-countdown-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.qr-countdown-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+
+.qr-scanner-stage {
+  margin-top: 16px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #0d1614;
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.qr-scanner-reader {
+  width: 100%;
+}
+
+.qr-scanner-reader video {
+  width: 100% !important;
+  border-radius: 10px;
+}
+
+.qr-scanner-placeholder {
+  padding: 20px;
+  text-align: center;
+  color: #e5efec;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.qr-result-box {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.qr-result-box--success {
+  border-color: rgb(22 163 74 / 35%);
+  background: rgb(22 163 74 / 8%);
+}
+
+.qr-result-box--late {
+  border-color: rgb(217 119 6 / 45%);
+  background: rgb(245 158 11 / 10%);
+}
+
+.qr-result-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+}
+
+.qr-manual-fallback {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--border);
+  background: var(--surface-muted);
+}
+
+.qr-manual-fallback summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.qr-manual-form {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qr-manual-form input {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+}
+
+.qr-dialog-actions {
+  margin-top: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.qr-geo-status {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  font-size: 13px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qr-geo-status--ready {
+  border-color: rgb(22 163 74 / 30%);
+  background: rgb(22 163 74 / 6%);
+  color: var(--text);
+}
+
+.qr-geo-status--unavailable {
+  border-color: rgb(217 119 6 / 35%);
+  background: rgb(245 158 11 / 8%);
+}
+
+.qr-geo-note {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.gps-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.gps-editor-note {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 520px) {
+  .qr-mode-toggle {
+    grid-template-columns: 1fr;
+  }
+}

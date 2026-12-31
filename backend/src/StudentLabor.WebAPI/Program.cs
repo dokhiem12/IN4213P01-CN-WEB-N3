@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 using StudentLabor.Application;
 using StudentLabor.Application.Features.AI;
+using StudentLabor.Application.Features.Identity;
 using StudentLabor.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,6 +19,8 @@ var signingKey = builder.Configuration["Jwt:SigningKey"] ?? "";
 if (Encoding.UTF8.GetByteCount(signingKey) < 32)
     throw new InvalidOperationException("Jwt:SigningKey must contain at least 32 UTF-8 bytes.");
 builder.Services.AddInfrastructure(builder.Configuration);
+if (!args.Any(x => x is "--migrate" or "--seed" or "--ingest" or "--encrypt-dev-keys"))
+    builder.Services.AddHostedService<StudentLabor.WebAPI.ReminderWorker>();
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
@@ -40,6 +43,19 @@ if (builder.Environment.IsDevelopment())
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
     options.MapInboundClaims = false;
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var principal = context.Principal!;
+            // Existing tokens predate session versions and are valid only until the first reset.
+            if (!Guid.TryParse(principal.FindFirstValue("sub"), out var userId) ||
+                !int.TryParse(principal.FindFirstValue("session_version") ?? "0", out var version) ||
+                !await context.HttpContext.RequestServices.GetRequiredService<PasswordResetService>()
+                    .IsCurrentSessionAsync(userId, version, context.HttpContext.RequestAborted))
+                context.Fail("Session is no longer valid.");
+        }
+    };
     options.TokenValidationParameters = new()
     {
         ValidateIssuer = true,
@@ -63,10 +79,22 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = 429;
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(_ =>
         RateLimitPartition.GetFixedWindowLimiter("global", _ => new() { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("recovery", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("reset", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("otp-email", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("change-password", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue("sub") ?? context.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("chat", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirstValue("sub") ?? "anonymous",
         _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("qr-check-in", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue("sub") ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+        _ => new() { PermitLimit = 15, Window = TimeSpan.FromMinutes(1) }));
 });
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 32_768);
 var app = builder.Build();
@@ -83,6 +111,23 @@ app.Use(async (context, next) =>
     context.Response.Headers.CacheControl = "no-store";
     try { await next(context); }
     catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { }
+    catch (BadHttpRequestException badHttp)
+    {
+        context.Response.StatusCode = badHttp.StatusCode;
+        var isTooLarge = badHttp.StatusCode == StatusCodes.Status413PayloadTooLarge;
+        var message = isTooLarge
+            ? "Dữ liệu gửi lên vượt quá dung lượng cho phép."
+            : "Yêu cầu không hợp lệ.";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            type = "about:blank",
+            title = message,
+            status = context.Response.StatusCode,
+            code = isTooLarge ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST",
+            message,
+            traceId = context.TraceIdentifier
+        });
+    }
     catch (Exception error)
     {
         var known = error as AppException;
@@ -105,15 +150,39 @@ app.UseStatusCodePages(async context =>
 {
     var status = context.HttpContext.Response.StatusCode;
     await context.HttpContext.Response.WriteAsJsonAsync(new {
-        code = status switch { 401 => "UNAUTHENTICATED", 403 => "FORBIDDEN", 429 => "RATE_LIMITED", _ => "REQUEST_FAILED" },
-        message = status switch { 401 => "Vui lòng đăng nhập.", 403 => "Bạn không có quyền truy cập.",
-            429 => "Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.", _ => "Yêu cầu chưa thể xử lý." },
+        code = status switch
+        {
+            401 => "UNAUTHENTICATED",
+            403 => "FORBIDDEN",
+            413 => "PAYLOAD_TOO_LARGE",
+            429 => "RATE_LIMITED",
+            _ => "REQUEST_FAILED"
+        },
+        message = status switch
+        {
+            401 => "Vui lòng đăng nhập.",
+            403 => "Bạn không có quyền truy cập.",
+            413 => "Dữ liệu gửi lên vượt quá dung lượng cho phép.",
+            429 => "Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.",
+            _ => "Yêu cầu chưa thể xử lý."
+        },
         traceId = context.HttpContext.TraceIdentifier
     });
 });
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+app.Use(async (context, next) =>
+{
+    var limitMeta = context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>();
+    var maxBytes = limitMeta is null ? 32_768L : limitMeta.MaxRequestBodySize;
+    if (maxBytes.HasValue && context.Request.ContentLength is long contentLength && contentLength > maxBytes.Value)
+    {
+        context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        return;
+    }
+    await next(context);
+});
 app.MapControllers();
 if (app.Environment.IsDevelopment())
 {
@@ -133,7 +202,7 @@ if (args.Contains("--ingest"))
     using var scope = app.Services.CreateScope();
     var path = builder.Configuration["KnowledgeFile"] ?? throw new InvalidOperationException("Configure KnowledgeFile.");
     var count = await scope.ServiceProvider.GetRequiredService<KnowledgeService>().IngestAsync(
-        new("demo-process", "Quy trình lao động DEMO", "1.3", true, await File.ReadAllTextAsync(path)), CancellationToken.None);
+        new("demo-process", "Quy trình lao động DEMO", "1.7", true, await File.ReadAllTextAsync(path)), CancellationToken.None);
     app.Logger.LogInformation("Indexed {Count} chunks", count);
     return;
 }

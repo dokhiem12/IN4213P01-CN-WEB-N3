@@ -438,3 +438,19 @@ Chrome mở 18 màn hình trên dữ liệu DEMO của hai vai trò, gồm đăn
 
 - Log local ghi nhận kiểm duyệt đầu vào thành công và provider chat trả HTTP 429. Câu hỏi đếm số đợt đang mở dùng truy vấn PostgreSQL trực tiếp, gồm số đợt trong thời gian đăng ký và số đợt còn chỗ.
 - Backend đạt 242/242, gồm test đếm đúng khi provider chat lỗi và chuyển câu hỏi ghép nhiều yêu cầu về luồng chat thông thường. Frontend build, lint, typecheck và 13/13 test giao diện đạt. Chrome trên web local thử đúng câu hỏi người dùng, nhận HTTP 200 và hiển thị 0 đợt đang mở đăng ký, khớp kết quả PostgreSQL.
+
+## Bài tập lớn · Đăng ký, điểm danh và công nhận buổi
+
+- `RegistrationCancellationTests` xác minh mốc đúng 24 giờ và 23 giờ 59 phút, quyền sở hữu, giữ lịch sử khi đăng ký lại, tranh suất cuối sau khi hủy, phát hiện hết hạn đăng ký trong API tra cứu và API ghi, và phát lại xác nhận AI sau khi lượt đăng ký đã hủy.
+- `ParticipationRulesTests` xác minh bổ sung check-in theo giờ thực tế, thứ tự check-in/check-out, người ghi nhận, khóa sau khi đã công nhận, yêu cầu lý do khi công nhận 0 hoặc 0,5 buổi và tổng buổi thập phân dùng chung.
+- Backend build Debug và Release đạt. `dotnet test backend/StudentLaborManagement.slnx --no-build --no-restore --filter 'Suite!=Browser&Suite!=LiveAI'` đạt 271/271. EF xác nhận model khớp migration.
+- Frontend lint, typecheck và build đạt. Bộ Chrome với API và PostgreSQL thật đạt 4/4, gồm tạo đợt có hạn đăng ký, sinh viên tự hủy và đăng ký lại, Admin check-in/check-out, công nhận 0,5 buổi và đối chiếu lại ở hồ sơ sinh viên. Luồng AI trong bộ Chrome này dùng provider kiểm thử.
+- Hai migration chạy trên bản sao cơ sở dữ liệu DEMO và giữ nguyên số lượng 18 đợt, 6 lượt đăng ký và 1 kết quả đã lưu.
+- Nạp 19 đoạn RAG DEMO 1.4 vào bản sao local. API Cloudflare thật trả lời câu hỏi về hạn tự hủy với mốc 24 giờ và trích dẫn từ phiên bản 1.4.
+
+## Bài tập lớn · Gán danh sách và hủy đợt
+
+- `RosterAssignmentTests` kiểm tra kết quả theo từng mã, trùng lịch, sai đối tượng, mã lặp, mã không tồn tại, tranh suất cuối với đăng ký trực tiếp và lọc đối tượng trong tra cứu AI cùng gợi ý. Kiểm thử hủy đợt xác nhận trả suất, giữ lịch sử tự hủy và giới hạn thông báo cùng lý do cho sinh viên có đăng ký bị ảnh hưởng.
+- Backend build đạt, mô hình EF khớp migration và bộ test `Suite!=Browser&Suite!=LiveAI` đạt 275/275. Frontend lint, typecheck và build đạt.
+- Bộ Chrome với API và PostgreSQL thật đạt 5/5. Luồng mới kiểm tra tạo đợt theo danh sách, ghi danh theo mã, Student bị từ chối khi gọi API gán, Admin hủy đợt, thông báo trên Tổng quan và lý do trong lịch sử.
+- Migration trên bản sao local giữ nguyên 18 đợt, 6 lượt đăng ký và 1 kết quả. Kho RAG DEMO 1.5 đã nạp 20 đoạn. Cloudflare AI thật trả lời câu hỏi về người ghi danh và nơi gán danh sách, có trích nguồn từ bản 1.5.

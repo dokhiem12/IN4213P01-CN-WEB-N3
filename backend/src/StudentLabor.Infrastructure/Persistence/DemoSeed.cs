@@ -9,7 +9,36 @@ namespace StudentLabor.Infrastructure.Persistence;
 
 internal static class DemoSeed
 {
+    private const string AdminLogin = "admin";
+    private const string StudentLogin = "sinhvien1";
+    private const string LegacyAdmin = "demo.admin";
+    // A correction slip needs a second organizer to approve it (docs/08, 8.3).
+    private const string SecondAdminLogin = "admin2";
+    private const string LegacyStudent = "demo.student.a";
     private const string Location = "Cơ sở DEMO";
+    private static async Task EnsureSecondAdminAsync(IServiceProvider services, LaborDbContext db, string password,
+        CancellationToken ct)
+    {
+        var existing = await db.Users.Where(x => x.Username == SecondAdminLogin).Select(x => (UserRole?)x.Role)
+            .SingleOrDefaultAsync(ct);
+        if (existing == UserRole.Admin) return;
+        if (existing is not null)
+            throw new InvalidOperationException(
+                $"Cannot create the second admin: '{SecondAdminLogin}' is already used by a non-admin account.");
+        if (password.Length is < 6 or > 256)
+            throw new InvalidOperationException(
+                $"Cannot create the second admin '{SecondAdminLogin}': configure Demo:Password with 6–256 characters " +
+                "and run --seed again. No accounts were changed.");
+        var account = new UserAccount
+        {
+            Username = SecondAdminLogin, PasswordHash = "", Role = UserRole.Admin,
+            CreatedAt = services.GetRequiredService<TimeProvider>().GetUtcNow()
+        };
+        account.PasswordHash = services.GetRequiredService<IPasswordAdapter>().Hash(account, password);
+        db.Add(account);
+        await db.SaveChangesAsync(ct);
+    }
+
     private static readonly (string Title, int Sessions)[] ActivityCredits =
     [
         ("Vệ sinh khuôn viên trường", 2), ("Chăm sóc cây xanh", 1), ("Vệ sinh phòng học", 1),
@@ -32,7 +61,7 @@ internal static class DemoSeed
                             where activity.CreditHours != null && (activity.CreditSessions != null
                                 ? results.Any(result => result.ActivityId == activity.Id &&
                                     result.RecognizedHours != null && result.RecognizedSessions == null)
-                                : creator.Username == "demo.admin" && activity.CreatedAt == creator.CreatedAt &&
+                                : (creator.Username == LegacyAdmin || creator.Username == AdminLogin) && creator.Role == UserRole.Admin && activity.CreatedAt == creator.CreatedAt &&
                                   activity.Location == Location && !results.Any(result => result.ActivityId == activity.Id &&
                                       result.RecognizedSessions == null && result.RecognizedHours != activity.CreditHours))
                             select new { activity.Id, activity.Title, activity.Description, activity.CreditSessions })
@@ -53,9 +82,25 @@ internal static class DemoSeed
         var password = services.GetRequiredService<IConfiguration>()["Demo:Password"] ?? "";
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(421301)", ct);
-        if (await db.Users.AnyAsync(x => x.Username == "demo.admin", ct)) return;
+        if (await db.Users.AnyAsync(x => x.Username == LegacyAdmin && x.Role == UserRole.Admin, ct))
+        {
+            await RenameLegacyAccountsAsync(db, ct);
+            await EnsureSecondAdminAsync(services, db, password, ct);
+            await EnsureDemoCatalogAsync(db, services.GetRequiredService<TimeProvider>().GetUtcNow(), ct);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return;
+        }
+        if (await db.Users.AnyAsync(x => x.Username == AdminLogin && x.Role == UserRole.Admin, ct))
+        {
+            await EnsureSecondAdminAsync(services, db, password, ct);
+            await EnsureDemoCatalogAsync(db, services.GetRequiredService<TimeProvider>().GetUtcNow(), ct);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return;
+        }
         if (await db.Users.AnyAsync(ct)) throw new InvalidOperationException("Seed requires an empty demo database.");
-        if (password.Length is < 12 or > 256) throw new InvalidOperationException("Configure Demo:Password with 12–256 characters.");
+        if (password.Length is < 6 or > 256) throw new InvalidOperationException("Configure Demo:Password with 6–256 characters.");
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
         var hasher = services.GetRequiredService<IPasswordAdapter>();
         UserAccount Account(string username, UserRole role)
@@ -65,7 +110,8 @@ internal static class DemoSeed
             db.Add(account);
             return account;
         }
-        var admin = Account("demo.admin", UserRole.Admin);
+        var admin = Account(AdminLogin, UserRole.Admin);
+        Account(SecondAdminLogin, UserRole.Admin);
         Student CreateStudent(string username, string code, string name)
         {
             var user = Account(username, UserRole.Student);
@@ -76,13 +122,16 @@ internal static class DemoSeed
                 FullName = name,
                 ClassName = "DEMO01",
                 Faculty = "CNTT (DEMO)",
+                Major = "Kỹ thuật phần mềm (DEMO)",
+                Cohort = "K24 (DEMO)",
+                SchoolEmail = code.ToLowerInvariant() + "@example.edu",
                 CreatedAt = now,
                 UpdatedAt = now
             };
             db.Add(student);
             return student;
         }
-        var first = CreateStudent("demo.student.a", "DEMO001", "Sinh viên A (DEMO)");
+        var first = CreateStudent(StudentLogin, "DEMO001", "Sinh viên A (DEMO)");
         var second = CreateStudent("demo.student.b", "DEMO002", "Sinh viên B (DEMO)");
         var day = DateOnly.FromDateTime(now.ToOffset(VietnamTime.Offset).DateTime);
         var days = new[] { 1, 2, 1, 3, -1, -3, 4, 5 };
@@ -128,7 +177,110 @@ internal static class DemoSeed
         var completed = Register(first, 5, RegistrationStatus.Completed);
         db.Add(new Attendance { RegistrationId = completed.Id, Status = AttendanceStatus.Present, MarkedBy = admin.Id, MarkedAt = activities[5].EndAt });
         db.Add(new LaborResult { RegistrationId = completed.Id, RecognizedSessions = activities[5].CreditSessions, ConfirmedBy = admin.Id, ConfirmedAt = activities[5].EndAt });
+        db.Add(new SessionCreditEntry { StudentId = completed.StudentId, Sessions = activities[5].CreditSessions ?? 0,
+            SourceKind = CreditSourceKind.ActivityResult, SourceId = completed.Id, RecordedBy = admin.Id, RecordedAt = activities[5].EndAt });
+        SeedReducedStudent(db, CreateStudent("demo.student.c", "DEMO003", "Sinh viên C (DEMO)"), admin.Id, day);
+        await EnsureDemoCatalogAsync(db, now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    private static async Task EnsureDemoCatalogAsync(LaborDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        const string demoFaculty = "CNTT (DEMO)";
+        const string demoClass = "DEMO01";
+        var faculty = await db.Faculties.SingleOrDefaultAsync(x => x.Name.ToLower() == demoFaculty.ToLower(), ct);
+        if (faculty is null)
+        {
+            faculty = new AcademicFaculty { Name = demoFaculty, IsActive = true, CreatedAt = now };
+            db.Faculties.Add(faculty);
+            await db.SaveChangesAsync(ct);
+        }
+        if (!await db.AcademicClasses.AnyAsync(x => x.FacultyId == faculty.Id && x.Name.ToLower() == demoClass.ToLower(), ct))
+        {
+            db.AcademicClasses.Add(new AcademicClass { FacultyId = faculty.Id, Name = demoClass, IsActive = true, CreatedAt = now });
+        }
+    }
+
+    // Only upgrade the original pair created together by the development seed.
+    // Updating usernames in place preserves passwords, user IDs and linked records.
+    private static async Task RenameLegacyAccountsAsync(LaborDbContext db, CancellationToken ct)
+    {
+        var pair = await (from admin in db.Users
+                          join account in db.Users on admin.CreatedAt equals account.CreatedAt
+                          join student in db.Students on account.Id equals student.UserId
+                          where admin.Username == LegacyAdmin && admin.Role == UserRole.Admin &&
+                                account.Username == LegacyStudent && account.Role == UserRole.Student &&
+                                student.StudentCode == "DEMO001" && student.CreatedAt == account.CreatedAt
+                          select new { AdminId = admin.Id, StudentId = account.Id }).SingleOrDefaultAsync(ct);
+        if (pair is null)
+            throw new InvalidOperationException("Cannot identify the original demo accounts. No accounts were changed.");
+        if (await db.Users.AnyAsync(x => x.Username == AdminLogin || x.Username == StudentLogin, ct) ||
+            await db.Signups.AnyAsync(x => x.StudentCode.ToLower() == AdminLogin || x.StudentCode.ToLower() == StudentLogin, ct))
+            throw new InvalidOperationException("A demo login conflicts with an account or signup. No accounts were changed.");
+
+        var updated = await db.Users.Where(x => (x.Id == pair.AdminId && x.Username == LegacyAdmin) ||
+                                                (x.Id == pair.StudentId && x.Username == LegacyStudent))
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.Username, x => x.Id == pair.AdminId ? AdminLogin : StudentLogin), ct);
+        if (updated != 2) throw new InvalidOperationException("Demo accounts changed concurrently. Rename cancelled.");
+    }
+
+    // DEMO student with a reduced requirement who is waiting for the paper certificate: one regular result,
+    // one result credited because heavy rain ended the work early, and the evidence-backed reduction.
+    private static void SeedReducedStudent(LaborDbContext db, Student student, Guid adminId, DateOnly day)
+    {
+        LaborActivity Past(string title, string description, int daysAgo, int sessions, WorkCategory category)
+        {
+            var start = VietnamTime.StartOfDay(day.AddDays(-daysAgo)).AddHours(7);
+            var activity = new LaborActivity
+            {
+                Title = title, Description = description, Location = Location, StartAt = start, EndAt = start.AddHours(3),
+                Capacity = 10, CreditSessions = sessions, WorkCategory = category, CreatedBy = adminId,
+                CreatedAt = start.AddDays(-7), UpdatedAt = start.AddHours(3), Status = ActivityStatus.Completed
+            };
+            db.Add(activity);
+            return activity;
+        }
+        var completedActivity = Past("Hỗ trợ hội nghị khoa (DEMO)", "Công việc A9, dữ liệu giả lập DEMO.", 8, 2, WorkCategory.EventSupport);
+        var rained = Past("Dọn sân sau mưa (DEMO)", "Công việc A10, dữ liệu giả lập DEMO.", 6, 3, WorkCategory.CampusCleaning);
+        rained.Weather = WeatherCondition.HeavyRain;
+        rained.WeatherNote = "Mưa lớn lúc 8:00 (DEMO)";
+        rained.EndedEarlyAt = rained.StartAt.AddHours(1);
+        void Complete(LaborActivity activity, string? area, bool byWeather)
+        {
+            var endAt = activity.EndedEarlyAt ?? activity.EndAt;
+            var registration = new LaborRegistration
+            {
+                StudentId = student.Id, ActivityId = activity.Id, RegisteredAt = activity.StartAt.AddDays(-2),
+                Status = RegistrationStatus.Completed, WorkArea = area, IsAreaLeader = area is not null
+            };
+            db.Add(registration);
+            db.Add(new Attendance
+            {
+                RegistrationId = registration.Id, Status = AttendanceStatus.Present, CheckedInAt = activity.StartAt.AddMinutes(10),
+                CheckedInBy = adminId, CheckedOutAt = endAt, CheckedOutBy = adminId, MarkedBy = adminId, MarkedAt = endAt
+            });
+            db.Add(new LaborResult
+            {
+                RegistrationId = registration.Id, RecognizedSessions = activity.CreditSessions, ConfirmedBy = adminId, ConfirmedAt = endAt,
+                ByWeather = byWeather, RecognitionReason = byWeather ? "Mưa lớn, sinh viên có mặt được công nhận (DEMO)" : null
+            });
+            db.Add(new SessionCreditEntry
+            {
+                StudentId = student.Id, Sessions = activity.CreditSessions ?? 0, SourceKind = CreditSourceKind.ActivityResult,
+                SourceId = registration.Id, RecordedBy = adminId, RecordedAt = endAt
+            });
+        }
+        Complete(completedActivity, null, false);
+        Complete(rained, "Sân trước nhà A (DEMO)", true);
+        var decidedAt = rained.EndAt.AddHours(1);
+        const string evidence = "Giấy xác nhận hạn chế vận động DEMO-01";
+        var required = (completedActivity.CreditSessions ?? 0) + 3;
+        db.Add(new LaborReduction { StudentId = student.Id, RequiredSessions = required, EvidenceReference = evidence, DecidedBy = adminId, DecidedAt = decidedAt });
+        db.Add(new LaborReductionDecision
+        {
+            StudentId = student.Id, Action = ReductionAction.Set, RequiredSessions = required, EvidenceReference = evidence,
+            DecidedBy = adminId, DecidedAt = decidedAt
+        });
     }
 }

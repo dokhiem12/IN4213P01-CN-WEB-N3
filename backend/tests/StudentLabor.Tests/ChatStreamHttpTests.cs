@@ -12,7 +12,7 @@ public sealed class ChatStreamHttpTests(ApiTestFixture fixture) : IClassFixture<
     [Fact]
     public async Task CountQuestionUsesDatabaseEvenWhenChatProviderIsUnavailable()
     {
-        var student = await fixture.LoginAsync("demo.student.a");
+        var student = await fixture.LoginAsync("sinhvien1");
         using var client = fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", student.AccessToken);
         var route = await NewConversationAsync(client);
@@ -34,7 +34,7 @@ public sealed class ChatStreamHttpTests(ApiTestFixture fixture) : IClassFixture<
     [Fact]
     public async Task ProgressUsesEachStudentsOwnRecognizedSessionsAndStreamsVerifiedResult()
     {
-        var studentA = await fixture.LoginAsync("demo.student.a");
+        var studentA = await fixture.LoginAsync("sinhvien1");
         var studentB = await fixture.LoginAsync("demo.student.b");
         using var clientA = fixture.Factory.CreateClient();
         using var clientB = fixture.Factory.CreateClient();
@@ -65,9 +65,9 @@ public sealed class ChatStreamHttpTests(ApiTestFixture fixture) : IClassFixture<
 
             var cards = JsonSerializer.Deserialize<JsonElement>(turn.GetProperty("cardsJson").GetString()!);
             var progress = cards[0].GetProperty("data");
-            Assert.Equal(recognized, progress.GetProperty("totalRecognizedSessions").GetInt32());
+            Assert.Equal(recognized, progress.GetProperty("totalRecognizedSessions").GetDecimal());
             Assert.Equal(18, progress.GetProperty("requiredSessions").GetInt32());
-            Assert.Equal(18 - recognized, progress.GetProperty("remainingSessions").GetInt32());
+            Assert.Equal(18 - recognized, progress.GetProperty("remainingSessions").GetDecimal());
             Assert.True(progress.GetProperty("isDemo").GetBoolean());
             var history = await client.GetFromJsonAsync<JsonElement>(route[..^"/stream".Length]);
             Assert.Equal(turn.GetProperty("messageId").GetGuid(), history.GetProperty("items")[0].GetProperty("messageId").GetGuid());
@@ -77,7 +77,7 @@ public sealed class ChatStreamHttpTests(ApiTestFixture fixture) : IClassFixture<
     [Fact]
     public async Task FailedModerationAfterStreamStartsSendsErrorWithoutAnswerOrCompletion()
     {
-        var student = await fixture.LoginAsync("demo.student.a");
+        var student = await fixture.LoginAsync("sinhvien1");
         using var client = fixture.Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", student.AccessToken);
         var route = await NewConversationAsync(client);

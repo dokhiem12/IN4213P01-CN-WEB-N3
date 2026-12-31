@@ -8,7 +8,7 @@ const password: string = process.env.DEMO_PASSWORD ??
 
 test("Admin usage screen renders the actual API report from stored provider logs", async ({ page }) => {
   await page.goto("/login");
-  await page.getByLabel("Tên đăng nhập").fill("demo.admin");
+  await page.getByLabel("Tên đăng nhập").fill("admin");
   await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   const pending = page.waitForResponse(response => response.url().includes("/api/admin/ai/usage?") && response.request().method() === "GET");
@@ -31,7 +31,7 @@ test("Admin usage screen renders the actual API report from stored provider logs
 test("Student portal remains usable at mobile viewport without page overflow", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/login");
-  await page.getByLabel("Tên đăng nhập").fill("demo.student.a");
+  await page.getByLabel("Tên đăng nhập").fill("sinhvien1");
   await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(page.getByRole("navigation").getByRole("link", { name: "Thống kê AI", exact: true })).toHaveCount(0);
@@ -47,16 +47,20 @@ test("Student portal remains usable at mobile viewport without page overflow", a
 
 test("Student login, navigation, profile and logout", async ({ page }) => {
   await page.goto("/login");
-  await page.getByLabel("Tên đăng nhập").fill("demo.student.a");
+  await page.getByLabel("Tên đăng nhập").fill("sinhvien1");
   await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Tổng quan", exact: true })).toBeVisible();
   await page.getByRole("navigation").getByRole("link", { name: "Hồ sơ", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Hồ sơ sinh viên" })).toBeVisible();
   await expect(page.getByText("DEMO001", {exact:true})).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sinh viên A", exact: true })).toBeVisible();
+  await expect(page.locator("header.topbar")).toContainText("sinhvien1");
+  await expect(page.locator(".side-note, .workspace-footer").filter({hasText:"DEMO"})).toHaveCount(0);
   await page.getByRole("navigation").getByRole("link", {name:"Đợt lao động",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Đợt lao động",exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Vệ sinh khuôn viên trường"})).toBeVisible();
+  await expect(page.locator(".activity-card").filter({hasText:/\[DEMO GK\]|Cơ sở DEMO/})).toHaveCount(0);
   await page.getByRole("button",{name:"Đăng xuất",exact:true}).click();
   await expect(page.getByRole("button",{name:"Đăng nhập",exact:true})).toBeVisible();
   await page.goBack();
@@ -65,10 +69,27 @@ test("Student login, navigation, profile and logout", async ({ page }) => {
 
 test("Admin dashboard and student management",async ({page})=>{
   await page.goto("/login");
-  await page.getByLabel("Tên đăng nhập").fill("demo.admin");
+  await page.getByLabel("Tên đăng nhập").fill("admin");
   await page.getByLabel("Mật khẩu",{exact:true}).fill(password);
   await page.getByRole("button",{name:"Đăng nhập",exact:true}).click();
   await expect(page.getByText("Đợt lao động",{exact:true}).first()).toBeVisible();
   await page.getByRole("navigation").getByRole("link",{name:"Sinh viên",exact:true}).click();
   await expect(page.getByRole("cell",{name:"DEMO001",exact:true})).toBeVisible();
+});
+
+test("Liên kết trực tiếp trở về lịch gợi ý sau khi sinh viên đăng nhập", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto("/student/recommendations");
+  await page.getByLabel("Tên đăng nhập").fill("sinhvien1");
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Gợi ý phù hợp" })).toBeVisible();
+  await page.getByRole("button", { name: "Cuối tuần" }).click();
+  const start = await page.locator("#availableFrom").inputValue();
+  const end = await page.locator("#availableTo").inputValue();
+  expect(new Date(start).getUTCDay()).toBe(6);
+  expect(Date.parse(end) - Date.parse(start)).toBe(86400000);
+  await expect(page.locator("#availableFrom + span")).toHaveText(start.split("-").reverse().join("/"));
+  await expect(page.getByRole("button", {name: /Buổi sáng/})).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });

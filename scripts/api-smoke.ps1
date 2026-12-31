@@ -38,8 +38,8 @@ function ExpiredToken([string] $token) {
         $content + '.' + (Base64Url ($hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes($content))))
     } finally { $hmac.Dispose() }
 }
-$student = Login 'demo.student.a'
-$admin = Login 'demo.admin'
+$student = Login 'sinhvien1'
+$admin = Login 'admin'
 $studentHeaders = @{ Authorization = "Bearer $($student.accessToken)" }
 $adminHeaders = @{ Authorization = "Bearer $($admin.accessToken)" }
 ExpectStatus 'auth/me' 401

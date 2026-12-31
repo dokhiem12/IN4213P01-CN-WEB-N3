@@ -1,0 +1,93 @@
+/* All motion is optional. Sections retain their layout without animation support. */
+@keyframes campus-arrive {
+  from { opacity: 0; translate: 0 14px }
+  to { opacity: 1; translate: 0 0 }
+}
+@keyframes campus-pan {
+  from { transform: scale(1.07) }
+  to { transform: scale(1) }
+}
+@keyframes campus-draw {
+  from { clip-path: inset(0 100% 0 0) }
+  to { clip-path: inset(0) }
+}
+@keyframes campus-glide {
+  0% { transform: translate(-46px,40px) rotate(8deg); opacity: 0 }
+  100% { transform: translate(0,0); opacity: 1 }
+}
+@keyframes campus-drift {
+  from { translate: -14px 0 }
+  to { translate: 10px -4px }
+}
+@keyframes campus-breeze {
+  from { transform: skewY(-4deg) scaleX(.94) }
+  to { transform: skewY(4deg) scaleX(1) }
+}
+@keyframes campus-fill {
+  from { stroke-dasharray: 0 100 }
+}
+@keyframes campus-meter {
+  from { transform: scaleX(0) }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth }
+  .campus-hero img { animation: campus-pan 1.25s ease-out }
+  .hero-label, .hero-copy h1, .hero-copy p, .hero-actions {
+    animation: campus-arrive .55s cubic-bezier(.22,.8,.32,1) backwards;
+  }
+  .hero-copy h1 { animation-delay: 70ms }
+  .hero-copy p { animation-delay: 140ms }
+  .hero-actions { animation-delay: 210ms }
+  .hero-copy h1 svg { animation: campus-draw .5s .42s ease-out backwards }
+  .paper-plane { transform-box: fill-box; transform-origin: center; animation: campus-glide .85s .2s ease-out backwards }
+  .flight-trail { animation: campus-draw .85s .15s ease-out backwards }
+  .campus-flag {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: campus-breeze 2s ease-in-out 2 alternate;
+  }
+  .workspace-col main:not(.chat-workspace), .guest-info details[open] p {
+    animation: campus-arrive .27s ease-out;
+  }
+  .stats .stat, .service-tile, .activity-card {
+    animation: campus-arrive .42s ease-out backwards;
+  }
+  :is(.stats, .service-grid, .grid) > :nth-child(2) { animation-delay: 65ms }
+  :is(.stats, .service-grid, .grid) > :nth-child(3) { animation-delay: 130ms }
+  .stats .stat:nth-child(4) { animation-delay: 195ms }
+  .progress-ring circle:last-child { animation: campus-fill .9s ease-out }
+  .meter span { transform-origin: left; animation: campus-meter .6s ease-out }
+  .welcome .btn svg, .back-to-top span, .service-tile span, .service-art,
+  .quick-links svg, .footer-account svg, .portal-sidebar nav svg {
+    transition: transform .35s cubic-bezier(.2,.75,.32,1), background-color .25s, color .25s;
+  }
+  .btn:active:not(:disabled) { scale: .98 }
+  @supports (animation-timeline: view()) {
+    .guest-info li, .guest-info details, .footer-content > div {
+      animation: campus-arrive linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 95%;
+    }
+    .sky-clouds, .sky-birds {
+      animation: campus-drift linear both;
+      animation-timeline: view();
+    }
+    .sky-birds { animation-direction: reverse }
+    .campus-flag { animation-timeline: view(); animation-range: entry 0% cover 60% }
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .welcome .btn:hover svg, .footer-account:hover svg, .quick-links a:hover .quick-arrow { transform: translateX(4px) }
+  .portal-sidebar nav a:hover svg { transform: scale(1.12) rotate(-6deg) }
+  .back-to-top:hover span { transform: translateY(-4px) }
+  .service-tile:hover { transform: translateY(-5px) }
+  .service-tile:hover .service-art { transform: translateY(-5px) rotate(4deg) scale(1.05) }
+  .service-tile:hover span { background: var(--tone); color: white; transform: rotate(45deg) }
+  .activity-card, .stats .stat {
+    transition: transform .25s ease, box-shadow .25s ease, border-color .25s;
+  }
+  .activity-card:hover, .stats .stat:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 28px #1c433810;
+  }
+}

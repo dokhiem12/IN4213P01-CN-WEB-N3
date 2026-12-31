@@ -14,6 +14,9 @@ public sealed class IdentityRepository(LaborDbContext db) : IIdentityRepository
     public Task<UserAccount?> FindAccountAsync(Guid id, CancellationToken ct) =>
         db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
 
+    public Task<UserAccount?> FindTrackedAccountAsync(Guid id, CancellationToken ct) =>
+        db.Users.SingleOrDefaultAsync(x => x.Id == id, ct);
+
     public Task<Student?> FindStudentByUserAsync(Guid userId, CancellationToken ct) =>
         (from student in db.Students.AsNoTracking()
          join account in db.Users on student.UserId equals account.Id
@@ -43,10 +46,8 @@ public sealed class IdentityRepository(LaborDbContext db) : IIdentityRepository
                                where registration.StudentId == student.Id && registration.Status == RegistrationStatus.Completed &&
                                    result.RecognizedSessions == null
                                select result.RecognizedHours).Sum() ?? 0,
-                              (from registration in db.Registrations
-                               join result in db.Results on registration.Id equals result.RegistrationId
-                               where registration.StudentId == student.Id && registration.Status == RegistrationStatus.Completed
-                               select (long?)result.RecognizedSessions).Sum() ?? 0))
+                              db.SessionCredits.Where(x => x.StudentId == student.Id).Sum(x => (decimal?)x.Sessions) ?? 0m,
+                              student.Major, student.Cohort, null, null, null, null, null, null, false, student.Gender))
             .Skip(Page<StudentDto>.Offset(page)).Take(Page<StudentDto>.Size + 1).ToListAsync(ct);
         return Page<StudentDto>.From(rows, page);
     }

@@ -1,0 +1,126 @@
+import { expect, test } from "@playwright/test";
+
+test("Khách xem hướng dẫn và hỏi đáp mà không gọi API riêng tư", async ({ page }) => {
+  const apiRequests: string[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/api/")) apiRequests.push(request.method());
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+  }
+  await page.getByRole("link", { name: "Hỏi đáp", exact: true }).click();
+  await page.getByText("Tôi có thể hủy đăng ký khi nào?").click();
+  await expect(page.getByText(/ít nhất 24 giờ/)).toBeVisible();
+  expect(apiRequests).toEqual([]);
+});
+
+for (const role of ["Student", "Admin"]) {
+  test("Mở tiện ích từ trang khách và chuyển đúng quyền " + role, async ({ page }) => {
+    await page.route("**/api/**", route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/auth/login") return route.fulfill({ json: {
+        account: { id: "test", username: "test", role }, accessToken: "test", expiresAt: "2030-01-01",
+      } });
+      if (path === "/api/students/me/registrations") return route.fulfill({ json: { items: [], hasMore: false } });
+      if (path === "/api/admin/dashboard") return route.fulfill({ json: {
+        studentCount: 0, registrationCount: 0, activityCount: 0, completedCount: 0, recentActivities: [],
+      } });
+      return route.fulfill({ status: 403 });
+    });
+    await page.goto("/");
+    await page.getByRole("link", { name: /Lịch tham gia/ }).click();
+    await expect(page).toHaveURL(/login\?next=registrations/);
+    await page.getByLabel("Tên đăng nhập").fill("test");
+    await page.getByLabel("Mật khẩu", { exact: true }).fill("test-only-password");
+    await page.getByRole("button", { name: "Đăng nhập" }).click();
+    await expect(page).toHaveURL(role === "Student" ? /student\/registrations$/ : /admin\/dashboard$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(role === "Student" ? "Lao động của tôi" : "Tổng quan");
+  });
+}
+
+test("Chân trang dẫn đến hướng dẫn và về đầu trang trên điện thoại", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const footer = page.getByRole("contentinfo");
+  await footer.getByRole("link", { name: "Hướng dẫn đăng ký" }).click();
+  await expect(page.locator("#huong-dan h2")).toBeInViewport();
+  await footer.getByRole("link", { name: "Về đầu trang" }).click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.locator(".paper-plane")).toHaveCSS("animation-name", "none");
+  await footer.getByRole("link", { name: "Đăng nhập hệ thống" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Hỗ trợ" })).toBeVisible();
+});
+
+test("Hướng dẫn nhanh hỗ trợ bàn phím và dẫn tới đăng nhập để tìm đợt", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/");
+  const open = page.getByRole("button", { name: "Hướng dẫn nhanh" });
+  const guide = page.getByRole("dialog", { name: "Hướng dẫn tham gia" });
+  const next = guide.getByRole("button", { name: "Tiếp theo" });
+  const previous = guide.getByRole("button", { name: "Quay lại" });
+  await open.click();
+  await expect(previous).toBeDisabled();
+  await next.click();
+  await expect(guide.getByRole("heading")).toHaveText("Xác nhận đăng ký");
+  await previous.click();
+  await expect(guide.getByRole("heading")).toHaveText("Chọn đợt phù hợp");
+  await next.click();
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  await open.click();
+  await expect(previous).toBeDisabled();
+  await next.click();
+  await next.click();
+  await expect(guide.getByRole("heading")).toHaveText("Tham gia và xem kết quả");
+  expect(await guide.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await guide.getByRole("link", { name: "Xem các đợt" }).click();
+  await expect(page).toHaveURL(/login\?next=activities$/);
+});
+
+test("Đăng nhập ngay trên trang chủ và đóng khung bằng Esc, nền hoặc nút đóng", async ({ page }) => {
+  await page.goto("/");
+  const open = page.getByRole("link", { name: "Đăng nhập", exact: true });
+  const modal = page.getByRole("dialog", { name: "Đăng nhập", exact: true });
+  const username = modal.getByLabel("Tên đăng nhập");
+  const password = modal.getByLabel("Mật khẩu", { exact: true });
+  await open.click();
+  await expect(username).toBeFocused();
+  await expect(page.locator(".campus-hero")).toBeVisible();
+  await username.fill("test");
+  await password.fill("demo-only");
+  await modal.getByRole("button", { name: "Hiện mật khẩu" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await open.click();
+  await expect(password).toHaveValue("");
+  await expect(password).toHaveAttribute("type", "password");
+  await page.mouse.click(5, 5);
+  await expect(modal).toHaveCount(0);
+  await open.click();
+  await modal.getByRole("button", { name: "Đóng hộp thoại" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(modal).toHaveCount(0);
+});
+
+test("Đăng nhập sai vẫn ở trong khung, cho nhập lại trên điện thoại", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.route("**/api/auth/login", route => route.fulfill({ status: 401, json: { message: "Thông tin đăng nhập không đúng." } }));
+  await page.goto("/login");
+  const modal = page.getByRole("dialog", { name: "Đăng nhập", exact: true });
+  await modal.getByLabel("Tên đăng nhập").fill("test");
+  await modal.getByLabel("Mật khẩu", { exact: true }).fill("demo-only");
+  await modal.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(modal.getByRole("alert")).toHaveText("Thông tin đăng nhập không đúng.");
+  await expect(modal.getByRole("button", { name: "Đăng nhập", exact: true })).toBeEnabled();
+  expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(modal).toHaveCount(0);
+});

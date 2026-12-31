@@ -29,8 +29,7 @@ public sealed class AiActions(IAiRepository repository, RegistrationService regi
         {
             var action = await RequireAsync(userId, id, token);
             if (action.State == AiActionState.Confirmed)
-                return new RegistrationDto(action.RegistrationId!.Value, action.ActivityId,
-                    RegistrationStatus.Registered, action.RemainingSlots!.Value);
+                return await registrations.GetRegistrationAsync(userId, action.ActivityId, action.RegistrationId!.Value, token);
             EnsurePending(action);
             var result = await registrations.RegisterAsync(userId, action.ActivityId, token, Snapshot(action));
             action.State = AiActionState.Confirmed;

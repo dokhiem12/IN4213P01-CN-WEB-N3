@@ -16,6 +16,7 @@ public sealed class ChatSafetyTests
     {
         var scenario = new ApplicationScenario(target);
         scenario.Store.Results.Add(new() { RecognizedSessions = recognized });
+        scenario.Store.Credits.Add(new() { StudentId = scenario.Store.Student.Id, Sessions = recognized });
 
         var progress = await scenario.Registrations.MyProgressAsync(scenario.Store.Student.UserId, default);
 
