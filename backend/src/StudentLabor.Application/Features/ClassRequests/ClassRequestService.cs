@@ -514,7 +514,7 @@ public sealed class ClassRequestService(IClassRequestRepository repository, Iden
 
     private static string TryRuleMessage(string code)
     {
-        try { return RegistrationRules.ErrorForStaff(code).Message; }
+        try { return RegistrationRules.Error(code).Message; }
         catch (ArgumentOutOfRangeException) { return "Không ghi danh được"; }
     }
 

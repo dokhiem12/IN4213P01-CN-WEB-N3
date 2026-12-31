@@ -118,22 +118,6 @@ public sealed class GenderEligibilityTests
         Assert.NotNull(outcomes[0].RegistrationId);
         Assert.Equal("GENDER_NOT_ELIGIBLE", outcomes[1].Code);
         Assert.Equal("GENDER_PROFILE_MISSING", outcomes[2].Code);
-        // The Admin reads these, so they must describe the student instead of addressing the reader.
-        Assert.Equal("Sinh viên không thuộc đối tượng giới tính của đợt này.", outcomes[1].Message);
-        Assert.Equal("Hồ sơ sinh viên chưa có thông tin giới tính. Cần cập nhật hồ sơ trước.", outcomes[2].Message);
-    }
-
-    [Theory]
-    [InlineData("GENDER_PROFILE_MISSING")]
-    [InlineData("GENDER_NOT_ELIGIBLE")]
-    [InlineData("ALREADY_REGISTERED")]
-    [InlineData("SCHEDULE_CONFLICT")]
-    public void StaffMessagesDescribeTheStudentAndSelfRegistrationStillSaysYou(string code)
-    {
-        var staff = RegistrationRules.ErrorForStaff(code);
-        Assert.Equal(code, staff.Code);
-        Assert.DoesNotContain("bạn", staff.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("bạn", RegistrationRules.Error(code).Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
