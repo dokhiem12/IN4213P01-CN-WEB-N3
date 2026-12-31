@@ -370,9 +370,29 @@ export function CertificatesPanel({ session }: { session: Session }) {
   );
 }
 
+function formatIssuedDateLine(issuedAt: string) {
+  const parts = new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).formatToParts(new Date(issuedAt));
+  const day = parts.find((p) => p.type === "day")?.value ?? "";
+  const month = parts.find((p) => p.type === "month")?.value ?? "";
+  const year = parts.find((p) => p.type === "year")?.value ?? "";
+  return `Đồng Tháp, ngày ${day} tháng ${month} năm ${year}`;
+}
+
+function formatMaleCount(gender?: CertificatePrint["gender"]) {
+  if (gender === "Male") return "01";
+  if (gender === "Female") return "00";
+  return "";
+}
+
 /** Printable certificate for the labor office. The system is a DEMO, so the page says it has no legal value. */
 export function CertificatePrintView({ session, id }: { session: Session; id: string }) {
   const { data, error } = useData<CertificatePrint>(`admin/certificates/${id}`, session);
+  const maleCount = data ? formatMaleCount(data.gender) : "";
   return (
     <>
       <div className="no-print">
@@ -382,27 +402,83 @@ export function CertificatePrintView({ session, id }: { session: Session; id: st
       {!data && !error && <p role="status">Đang tải dữ liệu…</p>}
       {data && (
         <>
-          <article className="card certificate-sheet" aria-labelledby="certificate-title">
+          <article
+            className={
+              "card certificate-sheet" + (data.certificate.revokedAt ? " certificate-sheet--revoked" : "")
+            }
+            aria-labelledby="certificate-title"
+          >
             <p className="certificate-watermark" aria-hidden="true">DEMO</p>
-            <p className="cell-sub">Bộ phận phụ trách lao động sinh viên</p>
-            <h1 id="certificate-title">Giấy xác nhận hoàn thành lao động</h1>
-            <p className="cell-sub">Số: {data.certificate.number}</p>
+
+            <header className="certificate-header">
+              <div className="certificate-org">
+                <p className="certificate-org-top">Phòng Thiết bị và XDCB</p>
+                <p className="certificate-org-sub"><strong>Tổ Quản trị và Môi trường</strong></p>
+              </div>
+              <div className="certificate-motto">
+                <p className="certificate-motto-top"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong></p>
+                <p className="certificate-motto-sub"><strong>Độc lập – Tự do – Hạnh phúc</strong></p>
+              </div>
+            </header>
+
+            <div className="certificate-title-block">
+              <h1 id="certificate-title">BẢN XÁC NHẬN HOÀN THÀNH LAO ĐỘNG</h1>
+              <p className="certificate-number">Số: {data.certificate.number}</p>
+            </div>
+
             {data.certificate.revokedAt && (
-              <p className="error" role="alert">
-                Giấy đã bị thu hồi lúc {time(data.certificate.revokedAt)}. Lý do: {data.certificate.revocationReason}
-              </p>
+              <div className="certificate-revoked-banner" role="alert">
+                <span className="certificate-revoked-stamp">ĐÃ THU HỒI</span>
+                <p>
+                  Giấy đã bị thu hồi lúc {time(data.certificate.revokedAt)}.
+                  {data.certificate.revocationReason ? ` Lý do: ${data.certificate.revocationReason}` : ""}
+                </p>
+              </div>
             )}
+
             <dl className="certificate-fields">
-              <dt>Họ và tên</dt><dd>{data.fullName}</dd>
-              <dt>Mã sinh viên</dt><dd>{data.studentCode}</dd>
-              <dt>Lớp</dt><dd>{data.className}</dd>
-              <dt>Khoa</dt><dd>{data.faculty}</dd>
-              <dt>Số buổi đã thực hiện</dt>
-              <dd>{formatSessions(data.certificate.totalSessions)} buổi (yêu cầu {data.certificate.requiredSessions} buổi
-                {data.isReduced ? ", đã được giảm lao động" : ""})</dd>
-              <dt>Ngày cấp</dt><dd>{time(data.certificate.issuedAt)}</dd>
+              <dt>Họ và tên</dt>
+              <dd className="certificate-fullname">{data.fullName}</dd>
+              <dt>Mã sinh viên</dt>
+              <dd>{data.studentCode}</dd>
+              <dt>Lớp</dt>
+              <dd>{data.className}</dd>
+              <dt>Khoa</dt>
+              <dd>{data.faculty}</dd>
+              <dt>Tổng số sinh viên</dt>
+              <dd>01</dd>
+              <dt>Nam</dt>
+              <dd data-testid="certificate-male-count">{maleCount}</dd>
+              <dt>Số buổi đã công nhận</dt>
+              <dd>{formatSessions(data.certificate.totalSessions)} buổi</dd>
+              <dt>Mốc áp dụng tại thời điểm cấp</dt>
+              <dd>
+                {data.certificate.requiredSessions} buổi
+                {data.isReduced ? " (áp dụng mức giảm lao động)" : ""}
+              </dd>
             </dl>
-            <p>Sinh viên nhận giấy và tự nộp về khoa của mình.</p>
+
+            <p className="certificate-statement">
+              Xác nhận sinh viên có tên trên đã hoàn thành nghĩa vụ lao động theo mức áp dụng tại thời điểm cấp.
+              Sinh viên nhận giấy và tự nộp về khoa quản lý.
+            </p>
+
+            <footer className="certificate-footer">
+              <p className="certificate-date">{formatIssuedDateLine(data.certificate.issuedAt)}</p>
+              <div className="certificate-signatures">
+                <div className="certificate-sign-box">
+                  <p className="certificate-sign-title"><strong>Đại diện ký tên</strong></p>
+                  <p className="certificate-sign-hint">(Ký, ghi rõ họ tên)</p>
+                  <div className="certificate-sign-space" aria-hidden="true" />
+                </div>
+                <div className="certificate-sign-box">
+                  <p className="certificate-sign-title"><strong>Người xác nhận</strong></p>
+                  <p className="certificate-sign-hint">(Ký, ghi rõ họ tên)</p>
+                  <div className="certificate-sign-space" aria-hidden="true" />
+                </div>
+              </div>
+            </footer>
+
             <p className="certificate-demo-note"><strong>DEMO – không có giá trị pháp lý.</strong></p>
           </article>
           <div className="form-footer no-print">

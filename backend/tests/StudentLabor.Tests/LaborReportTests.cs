@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using Microsoft.EntityFrameworkCore;
 using StudentLabor.Application;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.Completion;
@@ -7,6 +8,7 @@ using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Application.Features.Reports;
 using StudentLabor.Domain;
+using StudentLabor.Infrastructure.Persistence;
 using Xunit;
 
 namespace StudentLabor.Tests;
@@ -414,6 +416,7 @@ public sealed class LaborReportPostgresTests(
             string className = "REPORT-CLASS",
             string cohort = "REPORT-COHORT")
     {
+        await EnsureCatalogClassAsync(faculty, className);
         var suffix = Guid.NewGuid().ToString("N");
         var username = "report." + suffix;
 
@@ -434,4 +437,28 @@ public sealed class LaborReportPostgresTests(
 
         return (student, username);
     }
+
+    // Student profiles only accept faculties and classes that exist in the academic catalog.
+    private Task EnsureCatalogClassAsync(string facultyName, string className) =>
+        fixture.Database.Use<LaborDbContext, int>(async db =>
+        {
+            var now = fixture.Database.Clock.GetUtcNow();
+            var faculty = await db.Faculties.SingleOrDefaultAsync(x => x.Name == facultyName);
+            if (faculty is null)
+            {
+                faculty = new AcademicFaculty { Name = facultyName, IsActive = true, CreatedAt = now };
+                db.Faculties.Add(faculty);
+                await db.SaveChangesAsync();
+            }
+            if (await db.AcademicClasses.AnyAsync(x => x.FacultyId == faculty.Id && x.Name == className))
+                return 0;
+            db.AcademicClasses.Add(new AcademicClass
+            {
+                FacultyId = faculty.Id,
+                Name = className,
+                IsActive = true,
+                CreatedAt = now
+            });
+            return await db.SaveChangesAsync();
+        });
 }

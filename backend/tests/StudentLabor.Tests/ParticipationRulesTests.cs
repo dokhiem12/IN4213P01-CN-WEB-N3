@@ -124,7 +124,9 @@ public sealed class ParticipationRulesTests(PostgresTestDatabase database) : ICl
         var result = await Confirm(activity.Id, registration.Id, input);
         Assert.Equal(sessions, result.RecognizedSessions);
         Assert.Equal(input.Reason, result.Reason);
-        Assert.Equal(result, await Confirm(activity.Id, registration.Id, input));
+        var repeated = await Confirm(activity.Id, registration.Id, input);
+        Assert.True(repeated.Unchanged);
+        Assert.Equal(result, repeated with { Unchanged = false });
         var conflict = await Assert.ThrowsAsync<AppException>(() => Confirm(activity.Id, registration.Id, new(1m, input.Reason)));
         Assert.Equal("RESULT_ALREADY_CONFIRMED", conflict.Code);
         var progress = await database.Use<RegistrationService, LaborProgress>(service => service.MyProgressAsync(student.UserId, default));

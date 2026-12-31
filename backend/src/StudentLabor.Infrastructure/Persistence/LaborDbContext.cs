@@ -8,9 +8,12 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
     public DbSet<UserAccount> Users => Set<UserAccount>();
     public DbSet<StudentSignup> Signups => Set<StudentSignup>();
     public DbSet<PasswordResetRequest> PasswordResets => Set<PasswordResetRequest>();
+    public DbSet<EmailPasswordResetOtp> EmailPasswordResetOtps => Set<EmailPasswordResetOtp>();
     public DbSet<StudentFeedback> Feedback => Set<StudentFeedback>();
     public DbSet<ParticipationReview> ParticipationReviews => Set<ParticipationReview>();
     public DbSet<Student> Students => Set<Student>();
+    public DbSet<AcademicFaculty> Faculties => Set<AcademicFaculty>();
+    public DbSet<AcademicClass> AcademicClasses => Set<AcademicClass>();
     public DbSet<LaborActivity> Activities => Set<LaborActivity>();
     public DbSet<LaborRegistration> Registrations => Set<LaborRegistration>();
     public DbSet<Attendance> Attendances => Set<Attendance>();
@@ -20,6 +23,8 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
     public DbSet<CompletionCertificate> Certificates => Set<CompletionCertificate>();
     public DbSet<LaborReductionDecision> ReductionDecisions => Set<LaborReductionDecision>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<AttendanceCorrection> Corrections => Set<AttendanceCorrection>();
     public DbSet<ClassRegistrationRequest> ClassRequests => Set<ClassRegistrationRequest>();
     public DbSet<ClassRequestMember> ClassRequestMembers => Set<ClassRequestMember>();
     public DbSet<ClassRequestEvent> ClassRequestEvents => Set<ClassRequestEvent>();
@@ -46,7 +51,13 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
 
         var students = model.Entity<Student>();
         students.ToTable("students", table =>
-            table.HasCheckConstraint("ck_students_gender", """ "Gender" IS NULL OR "Gender" IN ('Male','Female') """));
+        {
+            table.HasCheckConstraint("ck_students_gender", """ "Gender" IS NULL OR "Gender" IN ('Male','Female') """);
+            table.HasCheckConstraint("ck_students_school_email_verified", """
+                ("SchoolEmailVerifiedAt" IS NULL) = ("SchoolEmailVerifiedBy" IS NULL)
+                AND ("SchoolEmailVerifiedAt" IS NULL OR "SchoolEmail" IS NOT NULL)
+                """);
+        });
         students.Property(x => x.StudentCode).HasMaxLength(40);
         students.Property(x => x.FullName).HasMaxLength(150);
         students.Property(x => x.ClassName).HasMaxLength(100);
@@ -58,10 +69,26 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         students.Property(x => x.Gender).HasConversion<string>().HasMaxLength(12);
         students.HasIndex(x => x.UserId).IsUnique();
         students.HasIndex(x => x.StudentCode).IsUnique().HasDatabaseName("ux_students_code");
+        students.HasIndex(x => x.SchoolEmail).HasDatabaseName("ix_students_school_email");
         // DEMO rule: at most one active class representative per class.
         students.HasIndex(x => x.ClassName).IsUnique().HasFilter(""" "IsClassRepresentative" """)
             .HasDatabaseName("ux_students_class_representative");
         students.HasOne<UserAccount>().WithOne().HasForeignKey<Student>(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        students.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.SchoolEmailVerifiedBy).OnDelete(DeleteBehavior.Restrict);
+
+        var faculties = model.Entity<AcademicFaculty>();
+        faculties.ToTable("faculties", table =>
+            table.HasCheckConstraint("ck_faculties_name_not_blank", """ btrim("Name") <> '' """));
+        faculties.Property(x => x.Name).HasMaxLength(120);
+        faculties.Property(x => x.IsActive).HasDefaultValue(true);
+
+        var academicClasses = model.Entity<AcademicClass>();
+        academicClasses.ToTable("academic_classes", table =>
+            table.HasCheckConstraint("ck_academic_classes_name_not_blank", """ btrim("Name") <> '' """));
+        academicClasses.Property(x => x.Name).HasMaxLength(100);
+        academicClasses.Property(x => x.IsActive).HasDefaultValue(true);
+        academicClasses.HasIndex(x => x.FacultyId).HasDatabaseName("ix_academic_classes_faculty");
+        academicClasses.HasOne<AcademicFaculty>().WithMany().HasForeignKey(x => x.FacultyId).OnDelete(DeleteBehavior.Restrict);
 
         var resets = model.Entity<PasswordResetRequest>();
         resets.ToTable("password_reset_requests", table => table.HasCheckConstraint("ck_password_reset_issued", """
@@ -72,6 +99,20 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         resets.HasIndex(x => x.StudentId).IsUnique();
         resets.HasOne<Student>().WithOne().HasForeignKey<PasswordResetRequest>(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         resets.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.IssuedBy).OnDelete(DeleteBehavior.Restrict);
+
+        var emailOtps = model.Entity<EmailPasswordResetOtp>();
+        emailOtps.ToTable("email_password_reset_otps", table =>
+        {
+            table.HasCheckConstraint("ck_email_otps_counts", """ "FailedAttempts" >= 0 AND "SendCount" >= 0 AND "Version" >= 0 """);
+        });
+        emailOtps.Property(x => x.TargetEmail).HasMaxLength(254);
+        emailOtps.Property(x => x.OtpHash).HasMaxLength(64);
+        emailOtps.Property(x => x.ResetTokenHash).HasMaxLength(64);
+        emailOtps.Property(x => x.Version).IsConcurrencyToken();
+        emailOtps.HasIndex(x => x.StudentId).IsUnique().HasDatabaseName("ux_email_otps_student");
+        emailOtps.HasIndex(x => x.ResetTokenHash).IsUnique().HasFilter(""" "ResetTokenHash" IS NOT NULL """)
+            .HasDatabaseName("ux_email_otps_reset_token");
+        emailOtps.HasOne<Student>().WithOne().HasForeignKey<EmailPasswordResetOtp>(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
 
         var activities = model.Entity<LaborActivity>();
         activities.ToTable("labor_activities", table =>
@@ -249,7 +290,7 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         var credits = model.Entity<SessionCreditEntry>();
         credits.ToTable("session_credit_entries", table =>
         {
-            table.HasCheckConstraint("ck_session_credit_source", """ "SourceKind" IN ('ActivityResult') """);
+            table.HasCheckConstraint("ck_session_credit_source", """ "SourceKind" IN ('ActivityResult', 'Adjustment') """);
             table.HasCheckConstraint("ck_session_credit_activity_result",
                 """ "SourceKind" <> 'ActivityResult' OR "Sessions" >= 0 """);
         });
@@ -319,6 +360,33 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
         notifications.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAt })
             .HasDatabaseName("ix_notifications_user_read_created");
         notifications.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+
+        notifications.HasIndex(x => new { x.UserId, x.Type, x.ReferenceId }, "ux_notifications_reminder").IsUnique()
+            .HasFilter(""" "Type" = 'ActivityReminder' """);
+
+        var audit = model.Entity<AuditLog>();
+        audit.ToTable("audit_logs");
+        audit.Property(x => x.Category).HasMaxLength(40);
+        audit.Property(x => x.Action).HasMaxLength(80);
+        audit.Property(x => x.TargetType).HasMaxLength(40);
+        audit.Property(x => x.Reason).HasMaxLength(1000);
+        audit.HasIndex(x => x.At);
+        audit.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.Restrict);
+
+        var corrections = model.Entity<AttendanceCorrection>();
+        corrections.ToTable("attendance_corrections", table => table.HasCheckConstraint("ck_correction_two_people",
+            """ "Status" NOT IN ('Approved', 'Rejected') OR "DecidedBy" <> "CreatedBy" """));
+        corrections.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+        corrections.Property(x => x.NewAttendance).HasConversion<string>().HasMaxLength(16);
+        corrections.Property(x => x.OldSessions).HasPrecision(12, 2);
+        corrections.Property(x => x.NewSessions).HasPrecision(12, 2);
+        corrections.Property(x => x.Reason).HasMaxLength(500);
+        corrections.Property(x => x.DecisionReason).HasMaxLength(500);
+        corrections.HasIndex(x => x.RegistrationId, "ux_corrections_pending").IsUnique()
+            .HasFilter(""" "Status" = 'Pending' """);
+        corrections.HasIndex(x => new { x.RegistrationId, x.Status, x.DecidedAt });
+        corrections.HasOne<LaborRegistration>().WithMany().HasForeignKey(x => x.RegistrationId).OnDelete(DeleteBehavior.Restrict);
+        corrections.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.Restrict);
 
         ConfigureClassRequests(model);
         ConfigureAi(model);

@@ -22,6 +22,11 @@ public enum NotificationType
     ClassRequestApproved,
     ClassMemberCancelled,
     ClassRepresentativeChanged,
+
+    // Reminders and corrections (docs/08)
+    ActivityReminder,
+    ResultCorrected,
+    CorrectionSubmitted,
 }
 
 public sealed class Notification

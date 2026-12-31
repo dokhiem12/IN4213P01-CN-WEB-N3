@@ -1,3 +1,4 @@
+using StudentLabor.Application.Features.Catalog;
 using StudentLabor.Application.Features.ClassRequests;
 using StudentLabor.Application.Features.Notifications;
 using StudentLabor.Application.Features.Registrations;
@@ -78,7 +79,7 @@ public interface ITransaction
 
 public sealed class ActivityService(IActivityRepository repository, ITransaction transaction, TimeProvider clock,
     LaborSchedulePolicy? schedulePolicy = null, NotificationService? notifications = null,
-    IClassRequestActivityReader? classRequests = null)
+    IClassRequestActivityReader? classRequests = null, AcademicCatalogService? catalog = null)
 {
     private readonly LaborSchedulePolicy schedule = schedulePolicy ?? LaborSchedulePolicy.Default;
 
@@ -117,6 +118,14 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
         {
             var now = clock.GetUtcNow();
             var data = Validate(input, now, schedule);
+            var eligibleFaculty = data.EligibleFaculty;
+            var eligibleClassName = data.EligibleClassName;
+            var priorityClassName = priority?.ClassName;
+            if (catalog is not null)
+            {
+                (eligibleFaculty, eligibleClassName, priorityClassName) =
+                    await catalog.ValidateActivityAudienceAsync(eligibleFaculty, eligibleClassName, priorityClassName, token);
+            }
             var activity = new LaborActivity
             {
                 Title = data.Title!,
@@ -129,9 +138,9 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
                 EndAt = data.EndAt!.Value,
                 RegistrationDeadline = data.RegistrationDeadline,
                 EnrollmentMode = data.EnrollmentMode ?? EnrollmentMode.SelfRegistration,
-                EligibleFaculty = data.EligibleFaculty,
-                EligibleClassName = data.EligibleClassName,
-                PriorityClassName = priority?.ClassName,
+                EligibleFaculty = eligibleFaculty,
+                EligibleClassName = eligibleClassName,
+                PriorityClassName = priorityClassName,
                 PriorityUntil = priority?.Until,
                 CompletionCriteria = data.CompletionCriteria,
                 WorkCategory = data.WorkCategory ?? WorkCategory.CampusCleaning,
@@ -182,6 +191,14 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             if (data.Capacity < count)
                 throw new AppException("CAPACITY_TOO_LOW", $"Sức chứa phải từ {count} chỗ trở lên.");
 
+            var eligibleFaculty = data.EligibleFaculty;
+            var eligibleClassName = data.EligibleClassName;
+            if (catalog is not null && (!activity.IsPublished || now < activity.StartAt))
+            {
+                (eligibleFaculty, eligibleClassName, _) =
+                    await catalog.ValidateActivityAudienceAsync(eligibleFaculty, eligibleClassName, null, token);
+            }
+
             activity.Title = data.Title!;
             activity.Description = data.Description!;
             activity.Location = data.Location!;
@@ -192,8 +209,8 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             activity.EndAt = data.EndAt!.Value;
             activity.RegistrationDeadline = data.RegistrationDeadline;
             activity.EnrollmentMode = data.EnrollmentMode ?? activity.EnrollmentMode;
-            activity.EligibleFaculty = data.EligibleFaculty;
-            activity.EligibleClassName = data.EligibleClassName;
+            activity.EligibleFaculty = eligibleFaculty;
+            activity.EligibleClassName = eligibleClassName;
             activity.CompletionCriteria = data.CompletionCriteria;
             activity.WorkCategory = data.WorkCategory ?? activity.WorkCategory;
             activity.WorkIntensity = data.WorkIntensity ?? activity.WorkIntensity;

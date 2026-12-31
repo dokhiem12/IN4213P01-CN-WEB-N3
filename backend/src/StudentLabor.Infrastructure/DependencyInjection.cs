@@ -5,6 +5,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.AI;
+using StudentLabor.Application.Features.Catalog;
+using StudentLabor.Application.Features.Audit;
+using StudentLabor.Application.Features.Corrections;
+using StudentLabor.Application.Features.Reminders;
 using StudentLabor.Application.Features.ClassRequests;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Completion;
@@ -15,6 +19,8 @@ using StudentLabor.Application.Features.Recommendations;
 using StudentLabor.Domain;
 using StudentLabor.Infrastructure.AI;
 using StudentLabor.Infrastructure.Authentication;
+using StudentLabor.Infrastructure.Excel;
+using StudentLabor.Infrastructure.Email;
 using StudentLabor.Infrastructure.Persistence;
 namespace StudentLabor.Infrastructure;
 
@@ -27,6 +33,19 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException("Configure ConnectionStrings:DefaultConnection."), pg => pg.UseVector()));
         services.Configure<JwtOptions>(config.GetSection("Jwt"));
         services.Configure<QrAttendanceOptions>(config.GetSection("QrAttendance"));
+        services.Configure<PasswordRecoveryOptions>(config.GetSection("PasswordRecovery"));
+        services.Configure<SmtpOptions>(config.GetSection("Smtp"));
+        services.AddSingleton(sp =>
+        {
+            var domains = sp.GetRequiredService<IConfiguration>()
+                .GetSection("PasswordRecovery:AllowedEmailDomains")
+                .Get<string[]>() ?? [];
+            return new PasswordRecoverySettings(domains
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim().TrimStart('@').ToLowerInvariant())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray());
+        });
         services.Configure<OpenAiOptions>(config.GetSection("OpenAI"));
         var ai = config.GetSection("OpenAI").Get<OpenAiOptions>() ?? new();
         ai.EndpointUri();
@@ -44,9 +63,16 @@ public static class DependencyInjection
             policy.MaxContextTokens, ai.MaxOutputTokens, policy.ReservedContextTokens));
         services.AddSingleton<IPasswordAdapter, PasswordAdapter>();
         services.AddSingleton<IQrTokenSigner, QrTokenSigner>();
+        services.AddSingleton<IOtpSecretHasher, OtpSecretHasher>();
+        services.AddScoped<IEmailSender, SmtpEmailSender>();
         services.AddScoped<ITokenIssuer, TokenIssuer>();
         services.AddScoped<ITransaction, PostgresTransaction>();
         services.AddScoped<IIdentityRepository, IdentityRepository>();
+        services.AddScoped<IStudentImportRepository, StudentImportRepository>();
+        services.AddSingleton<IStudentExcelCodec, ClosedXmlStudentExcelCodec>();
+        services.AddScoped<StudentImportService>();
+        services.AddScoped<IAcademicCatalogRepository, AcademicCatalogRepository>();
+        services.AddScoped<AcademicCatalogService>();
         services.AddScoped<IActivityRepository, ActivityRepository>();
         services.AddScoped<IRecommendationRepository, RecommendationRepository>();
         services.AddScoped<RecommendationService>();
@@ -68,11 +94,23 @@ public static class DependencyInjection
         services.AddScoped<IAiDiagnostics>(sp => sp.GetRequiredService<OpenAiAdapter>());
         services.AddScoped<IdentityService>();
         services.AddScoped<IPasswordResetRepository, PasswordResetRepository>();
+        services.AddScoped<IEmailOtpRepository, EmailOtpRepository>();
         services.AddScoped<PasswordResetService>();
+        services.AddScoped<EmailPasswordRecoveryService>();
         services.AddScoped<IFeedbackRepository, FeedbackRepository>();
         services.AddScoped<FeedbackService>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<NotificationService>();
+        services.AddScoped<IAuditRepository, AuditRepository>();
+        services.AddScoped<AuditService>();
+        services.AddScoped<ICorrectionRepository, CorrectionRepository>();
+        services.AddScoped<CorrectionService>();
+        services.AddSingleton(sp => new CorrectionPolicy(
+            Math.Clamp(sp.GetRequiredService<IConfiguration>().GetValue<int?>("Corrections:DeadlineDays") ?? 30, 1, 365)));
+        services.AddScoped<IReminderRepository, ReminderRepository>();
+        services.AddScoped<ReminderService>();
+        services.AddSingleton(sp => new ReminderPolicy(
+            Math.Clamp(sp.GetRequiredService<IConfiguration>().GetValue<int?>("Reminders:LeadHours") ?? 48, 1, 168)));
         services.AddSingleton(sp => ReadSchedulePolicy(sp.GetRequiredService<IConfiguration>()));
         services.AddScoped<ActivityService>();
         services.AddSingleton(sp =>

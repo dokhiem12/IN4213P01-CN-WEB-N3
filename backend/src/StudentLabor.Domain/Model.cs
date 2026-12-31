@@ -13,7 +13,7 @@ public enum AttendanceStatus { Present, Absent }
 public enum AttendanceVisitKind { CheckIn, CheckOut }
 public enum LocationCheckStatus { Verified, OutOfRange, Unavailable, NotConfigured }
 /// <summary>Origin of a session credit. Adjustments and external activities are added with their own workflows.</summary>
-public enum CreditSourceKind { ActivityResult }
+public enum CreditSourceKind { ActivityResult, Adjustment }
 /// <summary>Work scope of the current process: campus/room cleaning or event support.</summary>
 public enum WorkCategory { CampusCleaning, EventSupport }
 /// <summary>Physical workload level, independent from gender eligibility.</summary>
@@ -106,6 +106,8 @@ public sealed class Student
     public string? Major { get; set; }
     public string? Cohort { get; set; }
     public string? SchoolEmail { get; set; }
+    public DateTimeOffset? SchoolEmailVerifiedAt { get; set; }
+    public Guid? SchoolEmailVerifiedBy { get; set; }
     public string? Phone { get; set; }
     public StudentGender? Gender { get; set; }
     /// <summary>Class representative granted by an organizer (DEMO: at most one per class). Lost when the class changes.</summary>

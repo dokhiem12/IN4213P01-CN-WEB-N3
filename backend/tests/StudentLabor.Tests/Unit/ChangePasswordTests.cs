@@ -67,11 +67,12 @@ public sealed class ChangePasswordTests
     }
 
     [Theory]
-    [InlineData("", "NewPass1")]
-    [InlineData("current-password-123", "NewPas1")]
-    [InlineData("current-password-123", "newpass1")]
-    [InlineData("current-password-123", "NEWPASS1")]
-    [InlineData("current-password-123", "NewPassw")]
+    [InlineData("", "newpass6")]
+    [InlineData("current-password-123", "12345")]
+    [InlineData("current-password-123", "      ")]
+    [InlineData("current-password-123", "123456")]
+    [InlineData("current-password-123", "DEMO001")]
+    [InlineData("current-password-123", "demo.student")]
     [InlineData("current-password-123", "current-password-123")]
     public async Task ChangePasswordValidatesInputRules(string currentPassword, string newPassword)
     {

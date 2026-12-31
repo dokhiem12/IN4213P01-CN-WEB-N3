@@ -63,7 +63,7 @@ public sealed class InputValidationTests(PostgresTestDatabase database) : IClass
             "fullName" => valid with { FullName = "  " },
             "className" => valid with { ClassName = new string('X', 101) },
             "faculty" => valid with { Faculty = new string('X', 121) },
-            _ => valid with { InitialPassword = "too-short" }
+            _ => valid with { InitialPassword = "short" }
         };
         var before = await Counts();
         var error = await Assert.ThrowsAsync<AppException>(() => Create(invalid));

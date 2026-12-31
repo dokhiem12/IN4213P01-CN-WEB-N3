@@ -10,7 +10,13 @@ public sealed class PostgresTransaction(LaborDbContext db) : ITransaction
 {
     public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is not null) return await operation(ct);
+        if (db.Database.CurrentTransaction is not null)
+        {
+            // Nested use (inside the audit filter): flush as an own transaction would, but leave the commit to the outer one.
+            var nested = await operation(ct);
+            await db.SaveChangesAsync(ct);
+            return nested;
+        }
 
         try
         {

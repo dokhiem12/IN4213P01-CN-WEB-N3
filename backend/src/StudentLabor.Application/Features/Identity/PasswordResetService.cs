@@ -13,7 +13,7 @@ public sealed record IssuedCode(string Code, DateTimeOffset ExpiresAt);
 
 public interface IPasswordResetRepository
 {
-    Task RequestAsync(string studentCode, DateTimeOffset now, CancellationToken ct);
+    Task<bool> RequestAsync(string studentCode, DateTimeOffset now, CancellationToken ct);
     Task<Page<PasswordResetRow>> ListAsync(int page, DateTimeOffset now, CancellationToken ct);
     Task<PasswordResetRequest?> FindAsync(Guid id, CancellationToken ct);
     Task<(PasswordResetRequest Request, UserAccount Account)?> FindStudentRequestAsync(string studentCode, CancellationToken ct);
@@ -22,7 +22,7 @@ public interface IPasswordResetRepository
 }
 
 public sealed class PasswordResetService(IPasswordResetRepository repository, IPasswordAdapter passwords, TimeProvider clock,
-    NotificationService? notifications = null)
+    NotificationService? notifications = null, IEmailOtpRepository? emailOtps = null)
 {
     public Task<bool> IsCurrentSessionAsync(Guid userId, int version, CancellationToken ct) =>
         repository.IsCurrentSessionAsync(userId, version, ct);
@@ -30,8 +30,8 @@ public sealed class PasswordResetService(IPasswordResetRepository repository, IP
     public async Task RequestAsync(ForgotPasswordInput input, CancellationToken ct)
     {
         var code = StudentCode(input.StudentCode);
-        await repository.RequestAsync(code, clock.GetUtcNow(), ct);
-        if (notifications is not null && await notifications.FindStudentUserIdByCodeAsync(code, ct) is not null)
+        var created = await repository.RequestAsync(code, clock.GetUtcNow(), ct);
+        if (created && notifications is not null)
         {
             await notifications.NotifyAdminsAsync(
                 NotificationType.PasswordResetRequested,
@@ -55,6 +55,8 @@ public sealed class PasswordResetService(IPasswordResetRepository repository, IP
         var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         var expiresAt = now.AddMinutes(15);
         request.Issue(adminId, Convert.ToHexString(Digest(code)), expiresAt);
+        if (emailOtps is not null)
+            await emailOtps.RevokeActiveForStudentAsync(request.StudentId, now, ct);
         await repository.SaveAsync(request, false, ct);
         return new(code, expiresAt);
     }
@@ -66,18 +68,24 @@ public sealed class PasswordResetService(IPasswordResetRepository repository, IP
     {
         var studentCode = StudentCode(input.StudentCode);
         var password = input.NewPassword;
-        if (string.IsNullOrWhiteSpace(password) || password.Length is < 12 or > 256)
-            throw AppException.Invalid(new() { ["newPassword"] = ["Mật khẩu phải có từ 12 đến 256 ký tự."] });
+        if (PasswordRules.Validate(password, studentCode) is { } basicError)
+            throw AppException.Invalid(new() { ["newPassword"] = [basicError] });
 
         var code = input.Code?.Trim().ToUpperInvariant();
         if (code is not { Length: 32 } || !code.All(char.IsAsciiHexDigit)) throw InvalidCode();
         var (request, account) = await repository.FindStudentRequestAsync(studentCode, ct) ?? throw InvalidCode();
-        if (!request.IsActive(clock.GetUtcNow()) ||
+        var now = clock.GetUtcNow();
+        if (!request.IsActive(now) ||
             !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(request.CodeHash!), Digest(code)))
             throw InvalidCode();
 
-        account.PasswordHash = passwords.Hash(account, password);
+        if (PasswordRules.Validate(password, studentCode, account.Username) is { } accountError)
+            throw AppException.Invalid(new() { ["newPassword"] = [accountError] });
+
+        account.PasswordHash = passwords.Hash(account, password!);
         account.SessionVersion++;
+        if (emailOtps is not null)
+            await emailOtps.RevokeActiveForStudentAsync(request.StudentId, now, ct);
         await repository.SaveAsync(request, true, ct);
     }
 

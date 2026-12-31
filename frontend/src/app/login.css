@@ -126,3 +126,60 @@ html:has(.login-dialog[open]) { overflow: hidden }
 @media (max-width: 370px) {
   .recovery-form .auth-switch { justify-content: center; gap: 6px 14px }
 }
+
+.recovery-links {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.otp-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.recovery-dialog .field input.otp-box {
+  padding: 0;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  min-height: 48px;
+  width: 100%;
+}
+
+.otp-countdown {
+  display: block;
+  text-align: center;
+  margin-top: 4px;
+}
+
+.password-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.password-checklist li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.password-checklist li.ok {
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+@media (max-width: 360px) {
+  .otp-grid { gap: 5px }
+  .recovery-dialog .field input.otp-box { font-size: 18px; min-height: 44px }
+}

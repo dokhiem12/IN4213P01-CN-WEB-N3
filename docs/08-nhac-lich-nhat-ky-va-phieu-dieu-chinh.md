@@ -2,24 +2,24 @@
 
 **Mục tiêu.** Sinh viên ít quên buổi lao động. Cán bộ tra lại được ai đã làm gì và sửa được sai sót sau khi đợt đã hoàn tất.
 
-**Trạng thái · Đề xuất, chưa triển khai.** Mọi ví dụ và thông số dưới đây là DEMO. Phiếu điều chỉnh đang nằm trong mục 10 (hướng mở rộng) của [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md), cần cả nhóm duyệt trước khi làm.
+**Trạng thái · Đã triển khai bản DEMO, các thông số chờ nhóm duyệt.** Mọi ví dụ và thông số dưới đây là DEMO. Phiếu điều chỉnh đang nằm trong mục 10 (hướng mở rộng) của [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md), cần cả nhóm duyệt trước khi làm.
 
 ## 8.1. Nhắc trước giờ lao động
 
 Hiện hệ thống có chuông thông báo nhưng chưa tự nhắc khi gần tới buổi lao động, nên sinh viên có thể quên và bị ghi vắng.
 
 1. Máy chủ tự kiểm tra định kỳ các đợt sắp diễn ra.
-2. Trước giờ bắt đầu **24 giờ** (DEMO), gửi thông báo trên chuông cho từng sinh viên đang có đăng ký còn hiệu lực.
+2. Trước giờ bắt đầu **48 giờ** (2 ngày, DEMO), gửi thông báo trên chuông cho từng sinh viên đang có đăng ký còn hiệu lực.
 3. Thông báo ghi tên đợt, ngày giờ, địa điểm và nút **Xem chi tiết**.
 
 | Tình huống | Cách xử lý |
 |---|---|
 | Sinh viên đã hủy hoặc bị loại, đợt đã hủy | Không nhắc |
-| Đăng ký khi còn dưới 24 giờ | Không gửi thêm lời nhắc, vì sinh viên vừa xem lịch lúc đăng ký |
+| Đăng ký khi còn dưới 48 giờ | Không gửi thêm lời nhắc, vì sinh viên vừa xem lịch lúc đăng ký |
 | Máy chủ khởi động lại hoặc chạy kiểm tra nhiều lần | Mỗi đăng ký chỉ được nhắc một lần |
 | Máy chủ tắt đúng lúc cần nhắc | Nhắc ngay khi chạy lại nếu đợt chưa bắt đầu |
 
-Đúng mốc 24 giờ cũng là hạn tự hủy, nên người nhận lời nhắc có thể không còn tự hủy được. Nhóm cân nhắc nhắc sớm hơn, ví dụ 36 giờ, để sinh viên còn kịp trả suất. Chỉ nhắc trên web. Email và SMS nằm ngoài phần này.
+Hạn tự hủy là 24 giờ trước giờ bắt đầu. Nhắc trước 48 giờ để sinh viên còn một ngày trả suất nếu không đi được. Chỉ nhắc trên web. Email và SMS nằm ngoài phần này.
 
 **Nghiệm thu.** Dùng đồng hồ kiểm thử, đưa thời gian qua mốc nhắc thì đúng những người còn đăng ký nhận một thông báo. Chạy kiểm tra hai lần không tạo thông báo trùng. Người đã hủy không nhận được.
 
@@ -31,6 +31,7 @@ Trang **Nhật ký** chỉ dành cho Admin, cho biết ai đã làm gì, lúc n�
 |---|---|
 | Đợt lao động | Tạo, sửa, mở, đóng, hoàn tất, hủy |
 | Đăng ký | Gán danh sách, loại, khôi phục, duyệt hoặc từ chối yêu cầu theo lớp |
+| Khu vực | Chia khu vực, chọn hoặc bỏ trưởng khu vực (ghi trong nhóm Đăng ký) |
 | Kết quả | Điểm danh, công nhận buổi, ghi nhận và hoàn tác mưa, phiếu điều chỉnh |
 | Sinh viên | Tạo, sửa hồ sơ, nhập Excel, cấp quyền lớp phó, giảm lao động, cấp mã khôi phục |
 | Giấy xác nhận | Cấp, thu hồi, ghi nhận đã nhận |
@@ -38,6 +39,7 @@ Trang **Nhật ký** chỉ dành cho Admin, cho biết ai đã làm gì, lúc n�
 Mỗi dòng gồm thời điểm, người thực hiện, thao tác, đối tượng và lý do nếu có. Trang có bộ lọc theo người, loại thao tác, khoảng ngày và có phân trang.
 
 - Ghi nhật ký **trong cùng giao dịch** với thao tác. Thao tác thất bại thì không có dòng nhật ký.
+- Yêu cầu không làm thay đổi gì (duyệt lại phiếu đã duyệt, công nhận lại buổi đã công nhận, gán danh sách mà không ai được gán, lưu lại đúng khu vực cũ) không tạo dòng mới.
 - Không ai sửa hoặc xóa được nhật ký trên giao diện, kể cả Admin.
 - Không ghi mật khẩu, mã khôi phục, token hoặc nội dung trò chuyện với trợ lý AI.
 - Mỗi cán bộ cần dùng **tài khoản riêng**. Dùng chung một tài khoản thì nhật ký không cho biết ai đã làm.
@@ -55,6 +57,7 @@ Khi cán bộ bấm **Hoàn tất đợt**, điểm danh và số buổi bị kh
 
 1. **Cán bộ A** mở đợt đã hoàn tất, chọn sinh viên và bấm **Lập phiếu điều chỉnh**.
 2. Nhập kết quả đúng, số buổi đúng và lý do bắt buộc. Ví dụ: Vắng thành Có mặt, từ 0 thành 1 buổi, lý do ghi nhầm.
+Số buổi được phép lẻ, tối đa hai chữ số thập phân (ví dụ 0,5). Khi có phiếu mới, các Admin còn lại nhận thông báo trên chuông.
 3. **Cán bộ B** xem phiếu rồi **Duyệt** hoặc **Từ chối** kèm lý do.
 4. Khi duyệt, hệ thống cập nhật tổng buổi và gửi thông báo cho sinh viên.
 
@@ -78,7 +81,7 @@ Khi cán bộ bấm **Hoàn tất đợt**, điểm danh và số buổi bị kh
 
 ## Nhóm cần thống nhất
 
-1. Nhắc trước 24 giờ hay sớm hơn để còn kịp tự hủy.
+1. Mốc nhắc 48 giờ (đang dùng) có phù hợp không.
 2. Phiếu điều chỉnh cần người thứ hai duyệt như trên, hay một cán bộ tự sửa kèm lý do. Đề xuất chọn cách có người duyệt.
 3. Thời hạn được lập phiếu sau khi đợt hoàn tất, ví dụ 30 ngày.
 4. Cách xử lý khi phải trừ buổi mà sinh viên đã nhận giấy xác nhận.
