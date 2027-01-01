@@ -84,7 +84,7 @@ export function PasswordResets({ session }: { session: Session }) {
     <>
       <BackLink href="/admin/students">Sinh viên</BackLink>
       <PageHeading title="Khôi phục mật khẩu" icon={KeyRound}
-        description="Xác minh danh tính qua kênh chính thức của trường trước khi cấp mã. Mã dùng một lần trong 15 phút. Yêu cầu sẽ biến mất khi sinh viên đặt lại mật khẩu."
+        description="Xác minh danh tính qua kênh chính thức của trường trước khi cấp mã. Mã dùng một lần trong 15 phút và sẽ tự thu hồi OTP email đang hoạt động (nếu có). Yêu cầu sẽ biến mất khi sinh viên đặt lại mật khẩu."
         actions={<Button variant="outline" disabled={busy} onClick={reload}><RotateCw size={15} /> Tải lại</Button>} />
       {issued && <CodeDialog issued={issued} onClose={() => setIssued(null)} />}
       {notice.message && <p className={notice.error ? "error" : "success"} role={notice.error ? "alert" : "status"}>{notice.message}</p>}

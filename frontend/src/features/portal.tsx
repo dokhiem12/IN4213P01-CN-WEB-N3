@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Briefcase,
   BookOpen,
+  Building2,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
@@ -16,6 +17,7 @@ import {
   Clock,
   ClipboardList,
   Copy,
+  FileSpreadsheet,
   FileText,
   MapPin,
   Menu,
@@ -59,10 +61,14 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useSession } from "@/features/auth-context";
 import { PasswordResets } from "@/features/password-resets";
+import { CorrectionDialog, Corrections } from "@/features/corrections";
+import { AuditLog } from "@/features/audit-log";
 import { FeedbackPanel, ParticipationReview, ReviewDialog } from "@/features/feedback";
 import { Home } from "@/features/home";
+import { StudentImportModal } from "@/features/student-import";
 import { Recommendations } from "@/features/recommendations";
 import { AiUsagePanel } from "@/features/ai-usage";
+import { LaborReportPanel } from "@/features/labor-report";
 import { ParticipationActions, type ParticipationAction } from "@/features/participation-actions";
 import { RosterAssignment } from "@/features/roster-assignment";
 import { ActivityCancellation } from "@/features/activity-cancellation";
@@ -72,6 +78,7 @@ import { ActivityWeek } from "@/features/activity-week";
 import { weekStart } from "@/features/activity-week-data";
 import { registrationPrompt } from "@/lib/registration";
 import { NotificationBell } from "@/features/notifications";
+import { AcademicCatalogModal, FacultyClassPicker } from "@/features/academic-catalog";
 import { AdminQrModal, StudentQrScannerModal } from "@/features/qr-attendance";
 import { StudentDetail } from "@/features/student-detail";
 import { WeatherAction, WeatherUndo, WorkAreaPanel } from "@/features/field-operations";
@@ -108,6 +115,7 @@ const navIcons: Record<string, LucideIcon> = {
   students: GraduationCap,
   activities: Briefcase,
   "ai-usage": UsageIcon,
+  "labor-report": ClipboardList,
   certificates: FileText,
   registrations: ClipboardList,
   recommendations: Sparkles,
@@ -115,6 +123,8 @@ const navIcons: Record<string, LucideIcon> = {
   chat: MessageSquare,
   feedback: MessagesSquare,
   "class-requests": Users,
+  corrections: ClipboardList,
+  "audit-logs": FileText,
 };
 export function Portal() {
   const { session, setSession, loading } = useSession();
@@ -177,6 +187,9 @@ export function Portal() {
         ["class-requests", "Yêu cầu theo lớp"],
         ["feedback", "Góp ý & phản hồi"],
         ["ai-usage", "Thống kê AI"],
+        ["labor-report", "Báo cáo & thống kê"],
+        ["corrections", "Phiếu điều chỉnh"],
+        ["audit-logs", "Nhật ký"],
       ]
       : [
         ["dashboard", "Tổng quan"],
@@ -336,6 +349,7 @@ function Workspace({ path, session }: { path: string; session: Session }) {
   const section = parts[1];
   const id = parts[2];
   if (section === "ai-usage" && admin) return <AiUsagePanel key={session.account.id} session={session} />;
+  if (section === "labor-report" && admin) return <LaborReportPanel key={session.account.id} session={session} />;
   if (section === "certificates" && admin)
     return id ? <CertificatePrintView session={session} id={id} /> : <CertificatesPanel session={session} />;
   if (section === "recommendations" && !admin) return <Recommendations key={session.account.id} session={session} />;
@@ -348,6 +362,8 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     if (parts[3] === "edit") return <ClassRequestEditor session={session} id={id} />;
     return <StudentClassRequestView session={session} id={id} />;
   }
+  if (section === "corrections" && admin) return <Corrections session={session} />;
+  if (section === "audit-logs" && admin) return <AuditLog session={session} />;
   if (section === "feedback") return <FeedbackPanel key={session.account.id} session={session} />;
   if (section === "dashboard")
     return admin ? <AdminOverview session={session} /> : <StudentOverview key={session.account.id} session={session} />;
@@ -1182,6 +1198,8 @@ function Students({ session }: { session: Session }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setQuery((prev) => {
@@ -1191,7 +1209,7 @@ function Students({ session }: { session: Session }) {
     }, 300);
     return () => window.clearTimeout(timer);
   }, [search]);
-  const { data, error } = useData<Page<Student>>(
+  const { data, error, reload } = useData<Page<Student>>(
     "admin/students?page=" + page + (query.trim() ? "&search=" + encodeURIComponent(query.trim()) : ""),
     session,
   );
@@ -1201,6 +1219,12 @@ function Students({ session }: { session: Session }) {
         description="Danh sách hồ sơ sinh viên và số buổi lao động đã công nhận."
         actions={
           <>
+          <Button variant="outline" onClick={() => setCatalogOpen(true)}>
+            <Building2 size={16} aria-hidden="true" /> Danh mục Khoa / Lớp
+          </Button>
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <FileSpreadsheet size={16} aria-hidden="true" /> Nhập từ Excel
+          </Button>
           <Link className="btn" href="/admin/students/password-resets"><KeyRound size={16} /> Khôi phục mật khẩu</Link>
           <Link className="btn primary" href="/admin/students/new">
             <UserPlus size={15} strokeWidth={1.75} aria-hidden="true" />
@@ -1209,6 +1233,8 @@ function Students({ session }: { session: Session }) {
           </>
         }
       />
+      {catalogOpen && <AcademicCatalogModal session={session} onClose={() => setCatalogOpen(false)} />}
+      {importOpen && <StudentImportModal session={session} onClose={() => setImportOpen(false)} onImported={reload} />}
       <div className="filter-card">
         <form
           className="filter"
@@ -1312,6 +1338,7 @@ function Registrations({
     [lateOnly, setLateOnly] = useState(false);
   const [review, setReview] = useState<History | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
+  const [correcting, setCorrecting] = useState<History | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const base = "admin/activities/" + activityId + "/registrations";
   const { data, error, reload } = useData<Page<History>>(
@@ -1660,6 +1687,12 @@ function Registrations({
                       <ParticipationActions record={x} busy={busy} started={started}
                         update={(action) => update(x.id, action)} />
                     )}
+                    {activityId && activity?.status === "Completed" && activity.creditSessions != null &&
+                      (x.status === "Completed" || x.status === "Absent") && (
+                      <Button variant="outline" className="sm" onClick={() => setCorrecting(x)}>
+                        Lập phiếu điều chỉnh
+                      </Button>
+                    )}
                     {activityId && activity && session.account.role === "Admin" && x.canReview && (
                       <Button variant="outline" className="sm" onClick={() => setReview(x)}>
                         <Star size={15} aria-hidden="true" /> Đánh giá
@@ -1686,6 +1719,12 @@ function Registrations({
       )}
       {data && (page > 1 || data.hasMore) && (
         <Pagination page={page} hasMore={data.hasMore} onChange={setPage} />
+      )}
+      {correcting && activityId && activity?.creditSessions != null && (
+        <CorrectionDialog session={session} activityId={activityId} registrationId={correcting.id}
+          studentLabel={correcting.studentCode + " · " + correcting.fullName} maxSessions={activity.creditSessions}
+          onClose={() => setCorrecting(null)}
+          onSaved={() => { setCorrecting(null); fieldDone("Đã gửi phiếu, chờ cán bộ khác duyệt."); }} />
       )}
     </>
   );
@@ -1761,7 +1800,7 @@ function Editor({
   const placeholders: Record<string, string> = {
     studentCode: "vd. SV2026001",
     username: "vd. sv.nguyenvana",
-    initialPassword: "Tối thiểu 12 ký tự",
+    initialPassword: "Tối thiểu 6 ký tự",
     fullName: "vd. Nguyễn Văn An",
     className: "vd. CNTT1",
     faculty: "vd. Công nghệ thông tin",
@@ -1779,7 +1818,7 @@ function Editor({
     allowedRadiusMeters: "vd. 200",
   };
   const hints: Record<string, string> = {
-    initialPassword: "Mật khẩu ban đầu dài 12–256 ký tự.",
+    initialPassword: "Mật khẩu ban đầu dài 6–256 ký tự.",
     creditSessions: "Nhập số nguyên dương. Sinh viên nhận mức này sau khi được xác nhận hoàn thành.",
     registrationDeadline: "Áp dụng cho sinh viên tự đăng ký. Để trống để nhận đến trước giờ bắt đầu.",
     eligibleFaculty: "Nhập tên khoa như trong hồ sơ sinh viên.",
@@ -1812,8 +1851,6 @@ function Editor({
           fields: [
             ...(creating ? ([["studentCode", "Mã sinh viên"]] as [string, string, boolean?][]) : []),
             ["fullName", "Họ tên", !creating],
-            ["className", "Lớp"],
-            ["faculty", "Khoa"],
             ["major", "Ngành học (tùy chọn)"],
             ["cohort", "Khóa học (tùy chọn)"],
             ["gender", "Giới tính (tùy chọn)"],
@@ -1858,8 +1895,6 @@ function Editor({
           fields: [
             ["enrollmentMode", "Cách nhận danh sách", true],
             ["genderEligibility", "Đối tượng giới tính", true],
-            ["eligibleFaculty", "Khoa được tham gia (tùy chọn)"],
-            ["eligibleClassName", "Lớp được tham gia (tùy chọn)"],
           ],
         },
         {
@@ -2042,6 +2077,37 @@ function Editor({
                 </div>
               )}
               <div className="form-grid">
+                {kind === "students" && section.title === "Hồ sơ học vụ" && (
+                  <FacultyClassPicker
+                    session={session}
+                    facultyField="faculty"
+                    classField="className"
+                    facultyLabel="Khoa"
+                    classLabel="Lớp"
+                    defaultFaculty={creating ? "" : String(data.faculty ?? "")}
+                    defaultClass={creating ? "" : String(data.className ?? "")}
+                    required
+                    disabled={busy}
+                    facultyError={fieldErrors.faculty}
+                    classError={fieldErrors.className}
+                  />
+                )}
+                {kind === "activities" && section.title === "Đối tượng và cách ghi danh" && (
+                  <FacultyClassPicker
+                    session={session}
+                    facultyField="eligibleFaculty"
+                    classField="eligibleClassName"
+                    facultyLabel="Khoa được tham gia (tùy chọn)"
+                    classLabel="Lớp được tham gia (tùy chọn)"
+                    defaultFaculty={creating ? "" : String(data.eligibleFaculty ?? "")}
+                    defaultClass={creating ? "" : String(data.eligibleClassName ?? "")}
+                    disabled={busy}
+                    facultyError={fieldErrors.eligibleFaculty}
+                    classError={fieldErrors.eligibleClassName}
+                    facultyHint="Chọn khoa từ danh mục hoặc để trống để mở cho mọi khoa."
+                    classHint="Chỉ hiển thị các lớp thuộc khoa đã chọn."
+                  />
+                )}
                 {section.fields.map(([name, label, full]) => {
                   const date = name.endsWith("At") || name === "registrationDeadline";
                   const numeric = name === "capacity" || name === "creditSessions" || name === "allowedRadiusMeters";
@@ -2117,7 +2183,7 @@ function Editor({
                           min={name === "latitude" ? -90 : name === "longitude" ? -180 : name === "allowedRadiusMeters" ? 20 : numeric ? 1 : undefined}
                           max={name === "latitude" ? 90 : name === "longitude" ? 180 : name === "allowedRadiusMeters" ? 5000 : numeric ? 2147483647 : undefined}
                           step={coordinate ? "any" : numeric ? "1" : undefined}
-                          minLength={name === "initialPassword" ? 12 : coordinate || numeric ? undefined : 1}
+                          minLength={name === "initialPassword" ? 6 : coordinate || numeric ? undefined : 1}
                           maxLength={maximumLengths[name]}
                           aria-invalid={Boolean(fieldErrors[name]?.length)}
                           aria-describedby={fieldErrors[name]?.length ? name + "-error" : undefined}

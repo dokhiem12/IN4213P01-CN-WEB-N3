@@ -32,8 +32,10 @@ public sealed class ClassRequestPostgresTests(PostgresTestDatabase database) : I
         var conflict = await Assert.ThrowsAsync<AppException>(() => SetRepresentative(second.Id, true));
         Assert.Equal("CLASS_REPRESENTATIVE_EXISTS", conflict.Code);
 
+        var movedClass = NewClass();
+        await EnsureCatalogClassAsync("DEMO", movedClass);
         await database.Use<IdentityService, StudentDto>(service =>
-            service.UpdateAsync(first.Id, new("Sinh viên TEST DEMO", NewClass(), "DEMO"), default));
+            service.UpdateAsync(first.Id, new("Sinh viên TEST DEMO", movedClass, "DEMO"), default));
         Assert.False((await database.Use<IdentityService, StudentDto>(service => service.FindAsync(first.Id, default)))
             .IsClassRepresentative);
         Assert.True((await SetRepresentative(second.Id, true)).IsClassRepresentative);
@@ -264,6 +266,9 @@ public sealed class ClassRequestPostgresTests(PostgresTestDatabase database) : I
 
         var className = NewClass();
         var sameClass = await ApproveClass(ClassSupplementScope.SameClass, className);
+        var sameClassActivity = await database.Use<ActivityService, ActivityDto>(s => s.GetAsync(sameClass, false, default));
+        Assert.Equal("DEMO", sameClassActivity.EligibleFaculty);
+        Assert.Equal(className, sameClassActivity.EligibleClassName);
         Assert.Equal("PARTICIPANT_NOT_ELIGIBLE", await RegisterError(await CreateStudent(NewClass()), sameClass));
         await Register(await CreateStudent(className), sameClass);
 
@@ -330,6 +335,7 @@ public sealed class ClassRequestPostgresTests(PostgresTestDatabase database) : I
 
     private async Task<TestStudent> CreateStudent(string className, string faculty = "DEMO")
     {
+        await EnsureCatalogClassAsync(faculty, className);
         var suffix = Guid.NewGuid().ToString("N");
         var student = await database.Use<IdentityService, StudentDto>(service => service.CreateAsync(
             new("CR" + suffix[..20], "Sinh viên TEST DEMO", className, faculty, "class." + suffix, "Generated-test-password"),
@@ -338,6 +344,25 @@ public sealed class ClassRequestPostgresTests(PostgresTestDatabase database) : I
             db.Students.Where(x => x.Id == student.Id).Select(x => x.UserId).SingleAsync());
         return new(student.Id, userId);
     }
+
+    private Task EnsureCatalogClassAsync(string facultyName, string className) =>
+        database.Use<LaborDbContext, int>(async db =>
+        {
+            var now = database.Clock.GetUtcNow();
+            var fac = await db.Faculties.SingleOrDefaultAsync(x => x.Name.ToLower() == facultyName.ToLower());
+            if (fac is null)
+            {
+                fac = new AcademicFaculty { Name = facultyName, IsActive = true, CreatedAt = now };
+                db.Faculties.Add(fac);
+                await db.SaveChangesAsync();
+            }
+            if (!await db.AcademicClasses.AnyAsync(x => x.FacultyId == fac.Id && x.Name.ToLower() == className.ToLower()))
+            {
+                db.AcademicClasses.Add(new AcademicClass { FacultyId = fac.Id, Name = className, IsActive = true, CreatedAt = now });
+                return await db.SaveChangesAsync();
+            }
+            return 0;
+        });
 
     private Task<StudentDto> SetRepresentative(Guid studentId, bool value) =>
         database.Use<ClassRequestService, StudentDto>(service => service.SetRepresentativeAsync(studentId, new(value), default));
@@ -414,6 +439,23 @@ public sealed class ClassRequestHttpTests(ApiTestFixture fixture) : IClassFixtur
 
     private async Task<string> CreateStudent(string className, string phone)
     {
+        await fixture.Database.Use<LaborDbContext, int>(async db =>
+        {
+            var now = fixture.Database.Clock.GetUtcNow();
+            var fac = await db.Faculties.SingleOrDefaultAsync(x => x.Name.ToLower() == "demo");
+            if (fac is null)
+            {
+                fac = new AcademicFaculty { Name = "DEMO", IsActive = true, CreatedAt = now };
+                db.Faculties.Add(fac);
+                await db.SaveChangesAsync();
+            }
+            if (!await db.AcademicClasses.AnyAsync(x => x.FacultyId == fac.Id && x.Name.ToLower() == className.ToLower()))
+            {
+                db.AcademicClasses.Add(new AcademicClass { FacultyId = fac.Id, Name = className, IsActive = true, CreatedAt = now });
+                return await db.SaveChangesAsync();
+            }
+            return 0;
+        });
         var suffix = Guid.NewGuid().ToString("N");
         var username = "classhttp." + suffix;
         await fixture.Database.Use<IdentityService, StudentDto>(service => service.CreateAsync(

@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using StudentLabor.Application.Features.Activities;
+using StudentLabor.Application.Features.Audit;
 using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Notifications;
@@ -11,20 +13,45 @@ public sealed record AttendanceDto(Guid RegistrationId, RegistrationStatus Statu
 public sealed record AttendanceVisitInput(AttendanceVisitKind? Kind, DateTimeOffset? OccurredAt);
 public sealed record AttendanceResetInput(AttendanceVisitKind? Kind);
 public sealed record LaborResultInput(decimal? RecognizedSessions, string? Reason);
-public sealed record BulkAbsenceDto(int MarkedCount);
-public sealed record BulkConfirmDto(int ConfirmedCount);
+public sealed record BulkAbsenceDto(int MarkedCount) : IUnchangedResult
+{
+    [JsonIgnore]
+    public bool Unchanged => MarkedCount == 0;
+}
+public sealed record BulkConfirmDto(int ConfirmedCount) : IUnchangedResult
+{
+    [JsonIgnore]
+    public bool Unchanged => ConfirmedCount == 0;
+}
 public sealed record WeatherInput(WeatherCondition? Condition, string? Note);
 public sealed record WeatherDto(int ConfirmedCount, DateTimeOffset? EndedEarlyAt, WeatherCondition Condition);
 public sealed record WorkAreaInput(Guid[]? RegistrationIds, string? WorkArea);
-public sealed record WorkAreaDto(int UpdatedCount);
+public sealed record WorkAreaDto(int UpdatedCount) : IUnchangedResult
+{
+    [JsonIgnore]
+    public bool Unchanged { get; init; }
+}
 public sealed record InspectWorkAreaInput(string? WorkArea);
-public sealed record InspectionDto(int CheckedOutCount);
+public sealed record InspectionDto(int CheckedOutCount) : IUnchangedResult
+{
+    [JsonIgnore]
+    public bool Unchanged => CheckedOutCount == 0;
+}
 public sealed record WeatherUndoDto(int RemovedCount);
 public sealed record AreaLeaderInput(bool? IsLeader);
-public sealed record AreaLeaderDto(Guid RegistrationId, string WorkArea, bool IsLeader);
+public sealed record AreaLeaderDto(Guid RegistrationId, string WorkArea, bool IsLeader) : IUnchangedResult
+{
+    [JsonIgnore]
+    public bool Unchanged { get; init; }
+}
 public sealed record ResultDto(Guid RegistrationId, RegistrationStatus Status, decimal? RecognizedHours,
     DateTimeOffset ConfirmedAt, decimal TotalRecognizedHours, decimal? RecognizedSessions, decimal TotalRecognizedSessions,
-    string? Reason);
+    string? Reason) : IUnchangedResult
+{
+    /// <summary>True when the result had already been confirmed.</summary>
+    [JsonIgnore]
+    public bool Unchanged { get; init; }
+}
 
 public sealed class ParticipationService(ActivityService activities, IRegistrationRepository repository, ILaborResultsReader results,
     ITransaction transaction, TimeProvider clock, CompletionService? completion = null,
@@ -219,6 +246,8 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
                 throw new AppException("WORK_AREA_LOCKED", "Chỉ cập nhật khu vực cho đợt đã công bố và chưa hoàn tất.");
             if (registration.WorkArea is not { } area || registration.Status == RegistrationStatus.Cancelled)
                 throw new AppException("WORK_AREA_REQUIRED", "Hãy phân khu vực cho sinh viên trước khi đặt phụ trách.");
+            if (registration.IsAreaLeader == isLeader)
+                return new AreaLeaderDto(registration.Id, area, isLeader) { Unchanged = true };
             if (isLeader)
             {
                 var previous = (await repository.FindByWorkAreaAsync(activityId, area, token))
@@ -254,12 +283,13 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
                 throw AppException.Missing("REGISTRATION_NOT_FOUND", "Có đăng ký không thuộc đợt này.");
             if (registrations.Any(x => x.Status != RegistrationStatus.Registered))
                 throw new AppException("WORK_AREA_LOCKED", "Chỉ phân khu vực cho đăng ký đang hiệu lực, chưa có kết quả.");
+            var changed = registrations.Any(x => x.WorkArea != area);
             foreach (var registration in registrations)
             {
                 if (registration.WorkArea != area) registration.IsAreaLeader = false;
                 registration.WorkArea = area;
             }
-            return new WorkAreaDto(registrations.Count);
+            return new WorkAreaDto(registrations.Count) { Unchanged = !changed };
         }, ct);
     }
 
@@ -397,7 +427,7 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
     public async Task<ResultDto> ConfirmAsync(Guid adminId, Guid activityId, Guid registrationId, CancellationToken ct,
         LaborResultInput? input = null)
     {
-        var (result, studentId) = await transaction.RunAsync(async token =>
+        var (result, studentId, repeated) = await transaction.RunAsync(async token =>
         {
             var (activity, registration) = await LoadAsync(activityId, registrationId, token);
             var previous = await repository.FindResultAsync(registrationId, token);
@@ -407,7 +437,7 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
                 if ((input?.RecognizedSessions is decimal requested && requested != previous.RecognizedSessions) ||
                     (input?.Reason is not null && reason != previous.RecognitionReason))
                     throw new AppException("RESULT_ALREADY_CONFIRMED", "Kết quả đã được công nhận trước đó.");
-                return (previous, registration.StudentId);
+                return (previous, registration.StudentId, true);
             }
 
             var now = clock.GetUtcNow();
@@ -434,11 +464,11 @@ public sealed class ParticipationService(ActivityService activities, IRegistrati
             {
                 await NotifyConfirmedAsync(activity, [registration.StudentId], token);
             }
-            return (created, registration.StudentId);
+            return (created, registration.StudentId, false);
         }, ct);
         var totals = await results.GetTotalsAsync(studentId, ct);
         return new(registrationId, RegistrationStatus.Completed, result.RecognizedHours, result.ConfirmedAt,
-            totals.TotalRecognizedHours, result.RecognizedSessions, totals.TotalRecognizedSessions, result.RecognitionReason);
+            totals.TotalRecognizedHours, result.RecognizedSessions, totals.TotalRecognizedSessions, result.RecognitionReason) { Unchanged = repeated };
     }
 
     private async Task NotifyConfirmedAsync(LaborActivity activity, IReadOnlyCollection<Guid> studentIds, CancellationToken ct)

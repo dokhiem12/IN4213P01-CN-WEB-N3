@@ -65,7 +65,7 @@ public sealed class PostgresWorkflowTests
             Use<IdentityService, LoginDto>(s => s.LoginAsync(new("sinhvien1", "wrong-password"), default)));
         Assert.Equal(401, badLogin.Status);
         var duplicate = await Assert.ThrowsAsync<AppException>(() => Use<IdentityService, StudentDto>(s => s.CreateAsync(
-            new("DEMO001", "DEMO", "DEMO", "DEMO", "new.demo", "Generated-password-test"), default)));
+            new("DEMO001", "DEMO", "DEMO01", "CNTT (DEMO)", "new.demo", "Generated-password-test"), default)));
         Assert.Equal("STUDENT_CODE_EXISTS", duplicate.Code);
         await Assert.ThrowsAsync<AppException>(() => Login("new.demo"));
 

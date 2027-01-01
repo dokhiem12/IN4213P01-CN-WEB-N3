@@ -1,6 +1,7 @@
 using StudentLabor.Application;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.AI;
+using StudentLabor.Application.Features.Catalog;
 using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Registrations;
@@ -20,6 +21,7 @@ internal sealed class ApplicationScenario
     public UnitDiagnostics Diagnostics { get; } = new();
     public AiSettings Settings { get; set; } = new(true, "test-embedding", 3, 5, .45, 5, 1, 4, 4000);
     public IdentityService Identity { get; }
+    public AcademicCatalogService Catalog { get; }
     public ActivityService Activities { get; }
     public RegistrationService Registrations { get; }
     public ParticipationService Participation { get; }
@@ -32,8 +34,9 @@ internal sealed class ApplicationScenario
 
     public ApplicationScenario(int? demoRequiredSessions = null)
     {
-        Identity = new(Store, Store, new UnusedIdentityAdapter(), new UnusedIdentityAdapter(), Clock);
-        Activities = new(Store, Store, Clock);
+        Catalog = new(Store, Clock);
+        Identity = new(Store, Store, new UnusedIdentityAdapter(), new UnusedIdentityAdapter(), Clock, Catalog);
+        Activities = new(Store, Store, Clock, catalog: Catalog);
         Completion = new(Store, Store, Identity, Store, Clock, new(demoRequiredSessions));
         Registrations = new(Activities, Store, Store, Store, Identity, Store, Clock, Completion);
         Participation = new(Activities, Store, Store, Store, Clock);
@@ -42,7 +45,7 @@ internal sealed class ApplicationScenario
     }
 }
 
-internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IRegistrationRepository,
+internal sealed class MemoryPorts : IIdentityRepository, IAcademicCatalogRepository, IActivityRepository, IRegistrationRepository,
     ILaborResultsReader, ITransaction, IAiRepository, IKnowledgeRepository, ICompletionRepository
 {
     public Student Student { get; } = new() { UserId = Guid.NewGuid(), StudentCode = "UNIT-DEMO", FullName = "UNIT DEMO", ClassName = "UNIT", Faculty = "DEMO" };
@@ -64,6 +67,103 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     public List<EmbeddedPiece> PublishedPieces { get; private set; } = [];
     public IReadOnlyList<KnowledgeHit> SearchHits { get; set; } = [];
     public int PublishCalls { get; private set; }
+
+    public List<AcademicFaculty> Faculties { get; } = [];
+    public List<AcademicClass> AcademicClasses { get; } = [];
+
+    public MemoryPorts()
+    {
+        SeedCatalog("DEMO", "UNIT", "DEMO01");
+        SeedCatalog("CNTT (DEMO)", "DEMO01");
+    }
+
+    public void SeedCatalog(string facultyName, params string[] classNames)
+    {
+        var faculty = Faculties.SingleOrDefault(x => string.Equals(x.Name, facultyName, StringComparison.OrdinalIgnoreCase));
+        if (faculty is null)
+        {
+            faculty = new AcademicFaculty { Name = facultyName, IsActive = true, CreatedAt = DateTimeOffset.UtcNow };
+            Faculties.Add(faculty);
+        }
+        foreach (var className in classNames)
+        {
+            if (!AcademicClasses.Any(x => x.FacultyId == faculty.Id && string.Equals(x.Name, className, StringComparison.OrdinalIgnoreCase)))
+                AcademicClasses.Add(new AcademicClass { FacultyId = faculty.Id, Name = className, IsActive = true, CreatedAt = DateTimeOffset.UtcNow });
+        }
+    }
+
+    public Task<IReadOnlyList<AcademicFacultyDto>> ListFacultiesAsync(bool activeOnly, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<AcademicFacultyDto>>(Faculties.Where(x => !activeOnly || x.IsActive)
+            .OrderBy(x => x.Name).Select(x => new AcademicFacultyDto(x.Id, x.Name, x.IsActive, x.CreatedAt)).ToArray());
+
+    public Task<IReadOnlyList<AcademicClassDto>> ListClassesAsync(Guid? facultyId, bool activeOnly, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<AcademicClassDto>>((from c in AcademicClasses
+            join f in Faculties on c.FacultyId equals f.Id
+            where (!activeOnly || (c.IsActive && f.IsActive)) && (!facultyId.HasValue || c.FacultyId == facultyId.Value)
+            orderby f.Name, c.Name
+            select new AcademicClassDto(c.Id, c.FacultyId, f.Name, c.Name, c.IsActive, c.CreatedAt)).ToArray());
+
+    public Task<AcademicFaculty?> FindFacultyByIdAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(Faculties.SingleOrDefault(x => x.Id == id));
+
+    public Task<AcademicFaculty?> FindFacultyByNameAsync(string name, CancellationToken ct) =>
+        Task.FromResult(Faculties.SingleOrDefault(x => string.Equals(x.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    public Task<AcademicClass?> FindClassByNameAsync(Guid facultyId, string className, CancellationToken ct) =>
+        Task.FromResult(AcademicClasses.SingleOrDefault(x => x.FacultyId == facultyId &&
+            string.Equals(x.Name, className.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    public Task<AcademicClass?> FindAnyActiveClassByNameAsync(string className, CancellationToken ct) =>
+        Task.FromResult((from c in AcademicClasses
+            join f in Faculties on c.FacultyId equals f.Id
+            where c.IsActive && f.IsActive && string.Equals(c.Name, className.Trim(), StringComparison.OrdinalIgnoreCase)
+            select c).FirstOrDefault());
+
+    public Task AddFacultyAsync(AcademicFaculty faculty, CancellationToken ct)
+    { Faculties.Add(faculty); return Task.CompletedTask; }
+
+    public Task AddClassAsync(AcademicClass academicClass, CancellationToken ct)
+    { AcademicClasses.Add(academicClass); return Task.CompletedTask; }
+
+    public Task<IReadOnlyList<CatalogMismatchDto>> ListMismatchesAsync(CancellationToken ct)
+    {
+        var activeFaculties = Faculties.Where(x => x.IsActive).ToDictionary(x => x.Id, x => x.Name);
+        var facultyNames = new HashSet<string>(activeFaculties.Values, StringComparer.Ordinal);
+        var validPairs = new HashSet<(string, string)>();
+        var validClassNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var c in AcademicClasses.Where(x => x.IsActive))
+        {
+            if (activeFaculties.TryGetValue(c.FacultyId, out var fn))
+            {
+                validPairs.Add((fn, c.Name));
+                validClassNames.Add(c.Name);
+            }
+        }
+        var results = new List<CatalogMismatchDto>();
+        foreach (var g in ExtraStudents.Prepend(Student).GroupBy(x => (x.Faculty, x.ClassName)))
+        {
+            if (!facultyNames.Contains(g.Key.Faculty))
+                results.Add(new("Student", g.Key.Faculty, g.Key.ClassName, g.Count(), "Khoa chưa có trong danh mục."));
+            else if (!validPairs.Contains(g.Key))
+                results.Add(new("Student", g.Key.Faculty, g.Key.ClassName, g.Count(), "Lớp chưa khớp với khoa trong danh mục."));
+        }
+        foreach (var g in ExtraActivities.Prepend(Activity).Where(x => x.EligibleFaculty != null || x.EligibleClassName != null)
+            .GroupBy(x => (x.EligibleFaculty, x.EligibleClassName)))
+        {
+            if (g.Key.EligibleFaculty is null && g.Key.EligibleClassName is not null)
+                results.Add(new("ActivityEligible", null, g.Key.EligibleClassName, g.Count(), "Đợt chỉ định lớp nhưng chưa chọn khoa."));
+            else if (g.Key.EligibleFaculty is not null && !facultyNames.Contains(g.Key.EligibleFaculty))
+                results.Add(new("ActivityEligible", g.Key.EligibleFaculty, g.Key.EligibleClassName, g.Count(), "Khoa đối tượng chưa có trong danh mục."));
+            else if (g.Key.EligibleFaculty is not null && g.Key.EligibleClassName is not null && !validPairs.Contains((g.Key.EligibleFaculty, g.Key.EligibleClassName)))
+                results.Add(new("ActivityEligible", g.Key.EligibleFaculty, g.Key.EligibleClassName, g.Count(), "Lớp đối tượng không thuộc khoa trong danh mục."));
+        }
+        foreach (var g in ExtraActivities.Prepend(Activity).Where(x => x.PriorityClassName != null).GroupBy(x => x.PriorityClassName!))
+        {
+            if (!validClassNames.Contains(g.Key))
+                results.Add(new("ActivityPriority", null, g.Key, g.Count(), "Lớp ưu tiên chưa có trong danh mục."));
+        }
+        return Task.FromResult<IReadOnlyList<CatalogMismatchDto>>(results);
+    }
 
     public Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken ct) => operation(ct);
     public Task<UserAccount?> FindAccountAsync(string username, CancellationToken ct) => throw Unused();
@@ -200,7 +300,16 @@ internal sealed class MemoryPorts : IIdentityRepository, IActivityRepository, IR
     public Task<IReadOnlyList<ReductionDecisionDto>> ReductionHistoryAsync(Guid studentId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ReductionDecisionDto>>(ReductionDecisions.Where(x => x.StudentId == studentId)
             .OrderByDescending(x => x.DecidedAt).Select(x => new ReductionDecisionDto(x.Action, x.RequiredSessions, x.EvidenceReference, x.DecidedAt)).ToArray());
-    public Task<CertificatePrintDto?> FindCertificateForPrintAsync(Guid certificateId, CancellationToken ct) => throw Unused();
+    public Task<CertificatePrintDto?> FindCertificateForPrintAsync(Guid certificateId, CancellationToken ct)
+    {
+        var certificate = Certificates.SingleOrDefault(x => x.Id == certificateId);
+        if (certificate is null || certificate.StudentId != Student.Id)
+            return Task.FromResult<CertificatePrintDto?>(null);
+        var isReduced = Reductions.Any(x => x.StudentId == Student.Id);
+        return Task.FromResult<CertificatePrintDto?>(new CertificatePrintDto(
+            CertificateDto.From(certificate), Student.StudentCode, Student.FullName, Student.ClassName,
+            Student.Faculty, isReduced, Student.Gender));
+    }
     public List<LaborReduction> Reductions { get; } = [];
     public List<CompletionCertificate> Certificates { get; } = [];
     public Task<LaborReduction?> FindReductionAsync(Guid studentId, CancellationToken ct) => Task.FromResult(Reductions.SingleOrDefault(x => x.StudentId == studentId));

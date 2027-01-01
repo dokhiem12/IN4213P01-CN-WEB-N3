@@ -13,6 +13,16 @@ async function loginAdmin(page: Page, handle: (route: Route, path: string) => Pr
     if (path === "auth/me") data = account;
     if (path === "admin/dashboard")
       data = { studentCount: 0, activityCount: 0, registrationCount: 0, completedCount: 0, recentActivities: [] };
+    if (path === "admin/catalog/faculties")
+      data = [
+        { id: "fac-1", name: "DEMO", isActive: true, createdAt: "2030-01-01T00:00:00Z" },
+        { id: "fac-2", name: "Khoa TEST DEMO", isActive: true, createdAt: "2030-01-01T00:00:00Z" },
+      ];
+    if (path === "admin/catalog/classes")
+      data = [
+        { id: "cls-1", facultyId: "fac-1", facultyName: "DEMO", name: "TEST", isActive: true, createdAt: "2030-01-01T00:00:00Z" },
+        { id: "cls-2", facultyId: "fac-2", facultyName: "Khoa TEST DEMO", name: "TEST2", isActive: true, createdAt: "2030-01-01T00:00:00Z" },
+      ];
     await route.fulfill({ json: data });
   });
   await page.goto("/login");
@@ -39,18 +49,19 @@ test("Student form shows field errors, preserves input and supports retry", asyn
   await expect(page.getByLabel("Mã sinh viên")).toHaveAttribute("maxlength", "40");
   await expect(page.getByLabel("Tên đăng nhập")).toHaveAttribute("maxlength", "100");
   await expect(page.getByLabel("Mật khẩu ban đầu")).toHaveAttribute("maxlength", "256");
-  await expect(page.getByLabel("Lớp", { exact: true })).toHaveAttribute("maxlength", "100");
-  await expect(page.getByLabel("Khoa", { exact: true })).toHaveAttribute("maxlength", "120");
   for (const [name, value] of Object.entries({ studentCode: "TESTDEMO", username: "test.demo",
-    initialPassword: "test-only-password", fullName: "Sinh viên TEST DEMO", className: "TEST", faculty: "DEMO" }))
+    initialPassword: "test-only-password", fullName: "Sinh viên TEST DEMO" }))
     await page.locator("#" + name).fill(value);
+  await page.locator("#faculty").selectOption("DEMO");
+  await page.locator("#className").selectOption("TEST");
   await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
   await expect(page.locator("#faculty")).toHaveAttribute("aria-invalid", "true");
   await expect(page.locator("#faculty")).toHaveAttribute("aria-describedby", "faculty-error");
   await expect(page.locator("#faculty-error")).toHaveText("Khoa không hợp lệ TEST DEMO.");
   await expect(page.locator("#fullName")).toHaveValue("Sinh viên TEST DEMO");
   await expect(page.getByRole("button", { name: "Lưu thông tin", exact: true })).toBeEnabled();
-  await page.locator("#faculty").fill("Khoa TEST DEMO");
+  await page.locator("#faculty").selectOption("Khoa TEST DEMO");
+  await page.locator("#className").selectOption("TEST2");
   await page.getByRole("button", { name: "Lưu thông tin", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/students$/);
   expect(attempts).toBe(2);

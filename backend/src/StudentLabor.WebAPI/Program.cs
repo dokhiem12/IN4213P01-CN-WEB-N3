@@ -21,6 +21,8 @@ var signingKey = builder.Configuration["Jwt:SigningKey"] ?? "";
 if (Encoding.UTF8.GetByteCount(signingKey) < 32)
     throw new InvalidOperationException("Jwt:SigningKey must contain at least 32 UTF-8 bytes.");
 builder.Services.AddInfrastructure(builder.Configuration);
+if (!args.Any(x => x is "--migrate" or "--seed" or "--ingest" or "--encrypt-dev-keys"))
+    builder.Services.AddHostedService<StudentLabor.WebAPI.ReminderWorker>();
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
@@ -111,9 +113,11 @@ builder.Services.AddRateLimiter(options =>
             _ => new() { PermitLimit = anonymousLimit, Window = TimeSpan.FromMinutes(1) });
     });
     options.AddPolicy("recovery", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
-        _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
+        _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("reset", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
-        _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
+        _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("otp-email", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("change-password", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirstValue("sub") ?? context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
@@ -145,6 +149,23 @@ app.Use(async (context, next) =>
     context.Response.Headers.CacheControl = "no-store";
     try { await next(context); }
     catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { }
+    catch (BadHttpRequestException badHttp)
+    {
+        context.Response.StatusCode = badHttp.StatusCode;
+        var isTooLarge = badHttp.StatusCode == StatusCodes.Status413PayloadTooLarge;
+        var message = isTooLarge
+            ? "Dữ liệu gửi lên vượt quá dung lượng cho phép."
+            : "Yêu cầu không hợp lệ.";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            type = "about:blank",
+            title = message,
+            status = context.Response.StatusCode,
+            code = isTooLarge ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST",
+            message,
+            traceId = context.TraceIdentifier
+        });
+    }
     catch (Exception error)
     {
         var known = error as AppException;
@@ -167,9 +188,22 @@ app.UseStatusCodePages(async context =>
 {
     var status = context.HttpContext.Response.StatusCode;
     await context.HttpContext.Response.WriteAsJsonAsync(new {
-        code = status switch { 401 => "UNAUTHENTICATED", 403 => "FORBIDDEN", 429 => "RATE_LIMITED", _ => "REQUEST_FAILED" },
-        message = status switch { 401 => "Vui lòng đăng nhập.", 403 => "Bạn không có quyền truy cập.",
-            429 => "Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.", _ => "Yêu cầu chưa thể xử lý." },
+        code = status switch
+        {
+            401 => "UNAUTHENTICATED",
+            403 => "FORBIDDEN",
+            413 => "PAYLOAD_TOO_LARGE",
+            429 => "RATE_LIMITED",
+            _ => "REQUEST_FAILED"
+        },
+        message = status switch
+        {
+            401 => "Vui lòng đăng nhập.",
+            403 => "Bạn không có quyền truy cập.",
+            413 => "Dữ liệu gửi lên vượt quá dung lượng cho phép.",
+            429 => "Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.",
+            _ => "Yêu cầu chưa thể xử lý."
+        },
         traceId = context.HttpContext.TraceIdentifier
     });
 });
@@ -178,6 +212,13 @@ app.UseRateLimiter();
 app.UseAuthorization();
 app.Use(async (context, next) =>
 {
+    var limitMeta = context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>();
+    var maxBytes = limitMeta is null ? 32_768L : limitMeta.MaxRequestBodySize;
+    if (maxBytes.HasValue && context.Request.ContentLength is long contentLength && contentLength > maxBytes.Value)
+    {
+        context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        return;
+    }
     if (SessionCookies.RequiresCsrfCheck(context.Request) &&
         context.User.Identity?.IsAuthenticated == true &&
         !SessionCookies.HasValidCsrf(context.Request))

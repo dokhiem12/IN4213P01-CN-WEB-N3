@@ -28,7 +28,7 @@ public sealed class EmptyDashboardTests
                 Assert.Equal(0, admin.GetProperty(field).GetInt32());
             Assert.Equal(0, admin.GetProperty("recentActivities").GetArrayLength());
             using var created = await client.PostAsJsonAsync("/api/admin/students", new
-            { studentCode = "EMPTY-DEMO", fullName = "Empty TEST DEMO", className = "DEMO", faculty = "DEMO", username = "empty.demo", initialPassword = "Generated-test-password" });
+            { studentCode = "EMPTY-DEMO", fullName = "Empty TEST DEMO", className = "DEMO01", faculty = "DEMO", username = "empty.demo", initialPassword = "Generated-test-password" });
             created.EnsureSuccessStatusCode();
             var changed = await client.GetFromJsonAsync<JsonElement>("/api/admin/dashboard");
             Assert.Equal(1, changed.GetProperty("studentCount").GetInt32());

@@ -12,8 +12,33 @@ internal static class DemoSeed
     private const string AdminLogin = "admin";
     private const string StudentLogin = "sinhvien1";
     private const string LegacyAdmin = "demo.admin";
+    // A correction slip needs a second organizer to approve it (docs/08, 8.3).
+    private const string SecondAdminLogin = "admin2";
     private const string LegacyStudent = "demo.student.a";
     private const string Location = "Cơ sở DEMO";
+    private static async Task EnsureSecondAdminAsync(IServiceProvider services, LaborDbContext db, string password,
+        CancellationToken ct)
+    {
+        var existing = await db.Users.Where(x => x.Username == SecondAdminLogin).Select(x => (UserRole?)x.Role)
+            .SingleOrDefaultAsync(ct);
+        if (existing == UserRole.Admin) return;
+        if (existing is not null)
+            throw new InvalidOperationException(
+                $"Cannot create the second admin: '{SecondAdminLogin}' is already used by a non-admin account.");
+        if (password.Length is < 6 or > 256)
+            throw new InvalidOperationException(
+                $"Cannot create the second admin '{SecondAdminLogin}': configure Demo:Password with 6–256 characters " +
+                "and run --seed again. No accounts were changed.");
+        var account = new UserAccount
+        {
+            Username = SecondAdminLogin, PasswordHash = "", Role = UserRole.Admin,
+            CreatedAt = services.GetRequiredService<TimeProvider>().GetUtcNow()
+        };
+        account.PasswordHash = services.GetRequiredService<IPasswordAdapter>().Hash(account, password);
+        db.Add(account);
+        await db.SaveChangesAsync(ct);
+    }
+
     private static readonly (string Title, int Sessions)[] ActivityCredits =
     [
         ("Vệ sinh khuôn viên trường", 2), ("Chăm sóc cây xanh", 1), ("Vệ sinh phòng học", 1),
@@ -59,18 +84,27 @@ internal static class DemoSeed
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(421301)", ct);
         if (await db.Users.AnyAsync(x => x.Username == LegacyAdmin && x.Role == UserRole.Admin, ct))
         {
+            var currentNow = services.GetRequiredService<TimeProvider>().GetUtcNow();
             await RenameLegacyAccountsAsync(db, ct);
+            await EnsureSecondAdminAsync(services, db, password, ct);
+            await EnsureDemoCatalogAsync(db, currentNow, ct);
+            await EnsureFreshDemoOpenActivityAsync(db, currentNow, ct);
+            await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return;
         }
         if (await db.Users.AnyAsync(x => x.Username == AdminLogin && x.Role == UserRole.Admin, ct))
         {
-            await EnsureFreshDemoOpenActivityAsync(db, services.GetRequiredService<TimeProvider>().GetUtcNow(), ct);
+            var currentNow = services.GetRequiredService<TimeProvider>().GetUtcNow();
+            await EnsureSecondAdminAsync(services, db, password, ct);
+            await EnsureDemoCatalogAsync(db, currentNow, ct);
+            await EnsureFreshDemoOpenActivityAsync(db, currentNow, ct);
+            await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return;
         }
         if (await db.Users.AnyAsync(ct)) throw new InvalidOperationException("Seed requires an empty demo database.");
-        if (password.Length is < 12 or > 256) throw new InvalidOperationException("Configure Demo:Password with 12–256 characters.");
+        if (password.Length is < 6 or > 256) throw new InvalidOperationException("Configure Demo:Password with 6–256 characters.");
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
         var hasher = services.GetRequiredService<IPasswordAdapter>();
         UserAccount Account(string username, UserRole role)
@@ -81,6 +115,7 @@ internal static class DemoSeed
             return account;
         }
         var admin = Account(AdminLogin, UserRole.Admin);
+        Account(SecondAdminLogin, UserRole.Admin);
         Student CreateStudent(string username, string code, string name)
         {
             var user = Account(username, UserRole.Student);
@@ -149,8 +184,26 @@ internal static class DemoSeed
         db.Add(new SessionCreditEntry { StudentId = completed.StudentId, Sessions = activities[5].CreditSessions ?? 0,
             SourceKind = CreditSourceKind.ActivityResult, SourceId = completed.Id, RecordedBy = admin.Id, RecordedAt = activities[5].EndAt });
         SeedReducedStudent(db, CreateStudent("demo.student.c", "DEMO003", "Sinh viên C (DEMO)"), admin.Id, day);
+        await EnsureDemoCatalogAsync(db, now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    private static async Task EnsureDemoCatalogAsync(LaborDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        const string demoFaculty = "CNTT (DEMO)";
+        const string demoClass = "DEMO01";
+        var faculty = await db.Faculties.SingleOrDefaultAsync(x => x.Name.ToLower() == demoFaculty.ToLower(), ct);
+        if (faculty is null)
+        {
+            faculty = new AcademicFaculty { Name = demoFaculty, IsActive = true, CreatedAt = now };
+            db.Faculties.Add(faculty);
+            await db.SaveChangesAsync(ct);
+        }
+        if (!await db.AcademicClasses.AnyAsync(x => x.FacultyId == faculty.Id && x.Name.ToLower() == demoClass.ToLower(), ct))
+        {
+            db.AcademicClasses.Add(new AcademicClass { FacultyId = faculty.Id, Name = demoClass, IsActive = true, CreatedAt = now });
+        }
     }
 
     // Only upgrade the original pair created together by the development seed.

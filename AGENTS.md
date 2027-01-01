@@ -114,7 +114,7 @@ TV1: nền tảng/auth/student; TV2: activity/Admin dashboard; TV3: registration
 
 Definition of Done: đối chiếu checklist từng nhánh, tiêu chí kiến trúc mục 0.6 và bộ test T01–T36 mục 6. Unit test nghiệp vụ không cần DB/provider thật; integration test ràng buộc, transaction và concurrency dùng PostgreSQL thật (không thay bằng EF InMemory). Kiểm thử AI thật khi có cấu hình và quyền sử dụng, với dữ liệu DEMO; ghi rõ nếu chưa chạy được. Đảm bảo kịch bản demo có thể tái lập và README có cách chạy, migrate, seed, ingest, test, cấu hình secret.
 
-Không mở rộng sang QR, danh sách chờ, nhiều ca, email, CI/CD production hoặc tính năng cuối kỳ ngoài đặc tả. Không tuyên bố đã hoàn thành nếu test thất bại hoặc chưa có bằng chứng; báo trạng thái riêng: đã triển khai, đã xác minh, chưa xác minh, bị chặn.
+Không mở rộng sang danh sách chờ, nhiều ca, SMS, CI/CD production hoặc tính năng cuối kỳ ngoài đặc tả (kênh OTP email trường cho khôi phục mật khẩu sinh viên đã được nhóm duyệt theo `docs/04-quen-mat-khau-otp-email-truong.md`). Không tuyên bố đã hoàn thành nếu test thất bại hoặc chưa có bằng chứng; báo trạng thái riêng: đã triển khai, đã xác minh, chưa xác minh, bị chặn.
 
 ## 10. Mẫu báo cáo sau nhiệm vụ
 

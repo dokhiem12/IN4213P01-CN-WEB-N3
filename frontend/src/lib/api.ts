@@ -84,6 +84,66 @@ export type Activity = {
   longitude?: number | null;
   allowedRadiusMeters?: number | null;
 };
+export type AcademicFaculty = {
+  id: string;
+  name: string;
+  isActive: boolean;
+  createdAt: string;
+};
+export type AcademicClass = {
+  id: string;
+  facultyId: string;
+  facultyName: string;
+  name: string;
+  isActive: boolean;
+  createdAt: string;
+};
+export type CatalogMismatch = {
+  sourceType: "Student" | "ActivityEligible" | "ActivityPriority" | string;
+  faculty: string | null;
+  className: string | null;
+  affectedCount: number;
+  reason: string;
+};
+export type StudentImportRowError = {
+  rowNumber: number;
+  field: string;
+  reason: string;
+};
+export type StudentImportPreviewRow = {
+  rowNumber: number;
+  studentCode: string;
+  username: string;
+  fullName: string;
+  faculty: string;
+  className: string;
+  major?: string | null;
+  cohort?: string | null;
+  gender?: keyof typeof studentGenders | null;
+  schoolEmail?: string | null;
+  phone?: string | null;
+  isValid: boolean;
+};
+export type StudentImportPreview = {
+  totalRows: number;
+  validRows: number;
+  errorRows: number;
+  canConfirm: boolean;
+  rows: StudentImportPreviewRow[];
+  errors: StudentImportRowError[];
+};
+export type StudentImportCredential = {
+  studentCode: string;
+  fullName: string;
+  username: string;
+  initialPassword: string;
+  faculty: string;
+  className: string;
+};
+export type StudentImportConfirm = {
+  createdCount: number;
+  credentials: StudentImportCredential[];
+};
 export type Student = {
   id: string;
   studentCode: string;
@@ -93,6 +153,7 @@ export type Student = {
   major?: string | null;
   cohort?: string | null;
   schoolEmail?: string | null;
+  schoolEmailVerifiedAt?: string | null;
   phone?: string | null;
   gender?: keyof typeof studentGenders | null;
   totalRecognizedSessions: number;
@@ -187,6 +248,7 @@ export type CertificatePrint = {
   className: string;
   faculty: string;
   isReduced: boolean;
+  gender?: keyof typeof studentGenders | null;
 };
 export type ReductionDecision = {
   action: "Set" | "Removed";
@@ -248,7 +310,10 @@ export type NotificationType =
   | "ClassRequestRejected"
   | "ClassRequestApproved"
   | "ClassMemberCancelled"
-  | "ClassRepresentativeChanged";
+  | "ClassRepresentativeChanged"
+  | "ActivityReminder"
+  | "ResultCorrected"
+  | "CorrectionSubmitted";
 export type NotificationItem = {
   id: string;
   type: NotificationType;
@@ -411,6 +476,157 @@ function readCookie(name: string): string | null {
     }
   }
   return null;
+}
+
+export function listCatalogFaculties(session: Session): Promise<AcademicFaculty[]> {
+  return api<AcademicFaculty[]>("admin/catalog/faculties", session);
+}
+
+export function createCatalogFaculty(name: string, session: Session): Promise<AcademicFaculty> {
+  return api<AcademicFaculty>("admin/catalog/faculties", session, "POST", { name });
+}
+
+export function listCatalogClasses(session: Session, facultyId?: string): Promise<AcademicClass[]> {
+  const query = facultyId ? `?facultyId=${encodeURIComponent(facultyId)}` : "";
+  return api<AcademicClass[]>(`admin/catalog/classes${query}`, session);
+}
+
+export function createCatalogClass(
+  facultyId: string,
+  name: string,
+  session: Session,
+): Promise<AcademicClass> {
+  return api<AcademicClass>("admin/catalog/classes", session, "POST", { facultyId, name });
+}
+
+export function listCatalogMismatches(session: Session): Promise<CatalogMismatch[]> {
+  return api<CatalogMismatch[]>("admin/catalog/mismatches", session);
+}
+
+export async function downloadStudentImportTemplate(session: Session): Promise<Blob> {
+  const response = await apiRequest(
+    "admin/students/import/template",
+    session,
+    "GET",
+    undefined,
+    undefined,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+  return response.blob();
+}
+
+async function apiUpload<T>(path: string, file: File, session: Session): Promise<T> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const csrfToken = readCookie("sl_csrf") ?? cachedCsrfToken;
+  const response = await fetch(
+    (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5080") +
+      "/api/" +
+      path,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        ...(session.accessToken ? { Authorization: "Bearer " + session.accessToken } : {}),
+        ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
+      },
+      body: formData,
+      cache: "no-store",
+    },
+  );
+  const headerCsrf = response.headers.get("X-CSRF-Token");
+  if (headerCsrf) cachedCsrfToken = headerCsrf;
+  if (!response.ok) {
+    if (response.status === 401)
+      window.dispatchEvent(new Event("session-expired"));
+    const problem = await response.json().catch(() => null);
+    throw new ApiError(
+      problem?.message ??
+        problem?.title ??
+        (response.status === 403
+          ? "Bạn không có quyền truy cập."
+          : "Yêu cầu thất bại (" + response.status + ")."),
+      response.status,
+      problem?.code,
+      problem?.fieldErrors ?? {},
+    );
+  }
+  return response.json();
+}
+
+export function previewStudentImport(
+  file: File,
+  session: Session,
+): Promise<StudentImportPreview> {
+  return apiUpload<StudentImportPreview>("admin/students/import/preview", file, session);
+}
+
+export function confirmStudentImport(
+  file: File,
+  session: Session,
+): Promise<StudentImportConfirm> {
+  return apiUpload<StudentImportConfirm>("admin/students/import/confirm", file, session);
+}
+
+export type EmailOtpVerifyResponse = {
+  resetToken: string;
+  expiresAt: string;
+};
+
+export async function requestEmailPasswordReset(
+  studentCode: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await apiRequest(
+    "auth/password-recovery/email/request",
+    null,
+    "POST",
+    { studentCode },
+    signal,
+  );
+}
+
+export async function verifyEmailPasswordResetOtp(
+  studentCode: string,
+  otp: string,
+  signal?: AbortSignal,
+): Promise<EmailOtpVerifyResponse> {
+  const response = await apiRequest(
+    "auth/password-recovery/email/verify",
+    null,
+    "POST",
+    { studentCode, otp },
+    signal,
+  );
+  return response.json();
+}
+
+export async function completeEmailPasswordReset(
+  resetToken: string,
+  newPassword: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await apiRequest(
+    "auth/password-recovery/email/complete",
+    null,
+    "POST",
+    { resetToken, newPassword },
+    signal,
+  );
+}
+
+export function verifyStudentSchoolEmail(
+  studentId: string,
+  session: Session,
+): Promise<Student> {
+  return api<Student>(`admin/students/${studentId}/verify-school-email`, session, "POST");
+}
+
+export function unverifyStudentSchoolEmail(
+  studentId: string,
+  session: Session,
+): Promise<Student> {
+  return api<Student>(`admin/students/${studentId}/verify-school-email`, session, "DELETE");
 }
 
 export async function apiRequest(

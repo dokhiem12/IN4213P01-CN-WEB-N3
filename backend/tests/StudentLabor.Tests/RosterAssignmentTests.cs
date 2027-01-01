@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using StudentLabor.Application;
 using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.Identity;
@@ -19,6 +20,7 @@ public sealed class RosterAssignmentTests(PostgresTestDatabase database) : IClas
         var eligible = await database.CreateStudent();
         var wrongClass = await database.CreateStudent();
         var overCapacity = await database.CreateStudent();
+        await EnsureCatalogClassAsync("DEMO", "Lớp khác");
         await database.Use<IdentityService, StudentDto>(service =>
             service.UpdateAsync(wrongClass.Id, new("Sinh viên kiểm thử", "Lớp khác", "DEMO"), default));
         var original = await database.CreateActivity();
@@ -131,10 +133,35 @@ public sealed class RosterAssignmentTests(PostgresTestDatabase database) : IClas
 
     private async Task<ActivityDto> CreateRoster(int capacity, EnrollmentMode mode, string? className = null)
     {
+        if (className is not null) await EnsureCatalogClassAsync("DEMO", className);
         var activity = await database.CreateActivity(capacity);
         return await database.Use<ActivityService, ActivityDto>(service => service.UpdateAsync(activity.Id,
-            (PostgresTestDatabase.Input(activity) with { EnrollmentMode = mode, EligibleClassName = className }), default));
+            (PostgresTestDatabase.Input(activity) with
+            {
+                EnrollmentMode = mode,
+                EligibleFaculty = className is null ? null : "DEMO",
+                EligibleClassName = className
+            }), default));
     }
+
+    private Task EnsureCatalogClassAsync(string facultyName, string className) =>
+        database.Use<LaborDbContext, int>(async db =>
+        {
+            var now = database.Clock.GetUtcNow();
+            var fac = await db.Faculties.SingleOrDefaultAsync(x => x.Name.ToLower() == facultyName.ToLower());
+            if (fac is null)
+            {
+                fac = new AcademicFaculty { Name = facultyName, IsActive = true, CreatedAt = now };
+                db.Faculties.Add(fac);
+                await db.SaveChangesAsync();
+            }
+            if (!await db.AcademicClasses.AnyAsync(x => x.FacultyId == fac.Id && x.Name.ToLower() == className.ToLower()))
+            {
+                db.AcademicClasses.Add(new AcademicClass { FacultyId = fac.Id, Name = className, IsActive = true, CreatedAt = now });
+                return await db.SaveChangesAsync();
+            }
+            return 0;
+        });
 
     private Task<RegistrationDto> Register(Guid userId, Guid activityId) =>
         database.Use<RegistrationService, RegistrationDto>(service => service.RegisterAsync(userId, activityId, default));
