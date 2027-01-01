@@ -2,6 +2,7 @@
 
 import { activityTitle, activityLocation, studentName } from "@/lib/display-labels";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Briefcase, CalendarDays, ClipboardList, MapPin, QrCode, ScanLine, Star } from "lucide-react";
 import { BackLink } from "@/components/ui/back-link";
@@ -29,6 +30,13 @@ import {
 } from "@/lib/api";
 import { Feedback, Pagination } from "@/features/portal-shared";
 
+const historyViews = [
+  ["Credited", "Buổi đã công nhận"],
+  ["Participations", "Đợt đã đăng ký (không gồm lượt hủy)"],
+  ["Completed", "Đã hoàn thành"],
+  ["Upcoming", "Sắp tham gia"],
+];
+
 export function Registrations({
   session,
   activityId,
@@ -36,6 +44,8 @@ export function Registrations({
   session: Session;
   activityId?: string;
 }) {
+  const params = useSearchParams();
+  const view = !activityId && historyViews.find(([value]) => value === params.get("view"))?.[0];
   const [page, setPage] = useState(1),
     [failure, setFailure] = useState(""),
     [message, setMessage] = useState(""),
@@ -48,7 +58,7 @@ export function Registrations({
   const [scannerOpen, setScannerOpen] = useState(false);
   const base = "admin/activities/" + activityId + "/registrations";
   const { data, error, reload } = useData<Page<History>>(
-    (activityId ? base : "students/me/registrations") + "?page=" + page + (activityId && lateOnly ? "&late=true" : ""),
+    (activityId ? base : "students/me/registrations") + "?page=" + page + (activityId && lateOnly ? "&late=true" : "") + (view ? "&view=" + view : ""),
     session,
   );
   const activityResponse = useData<Activity>(activityId ? "admin/activities/" + activityId : null, session);
@@ -56,7 +66,8 @@ export function Registrations({
   // Phase is derived on the server clock, so the UI agrees with what the API will accept.
   const started = activity?.phase === "InProgress" || activity?.phase === "AwaitingResults";
   const ended = activity?.phase === "AwaitingResults";
-  const locked = activity?.status === "Completed" || activity?.status === "Cancelled";
+  const locked = !activity || activity.status === "Draft" || activity.status === "Completed" || activity.status === "Cancelled";
+  const showActions = Boolean(activityId || data?.items.some((item) => item.cancellationDeadline));
   const activeCodes = new Set(data?.items.filter((item) => item.status !== "Cancelled").map((item) => item.studentCode));
   const selectable = (item: History) => item.status === "Registered";
   const areas = [...new Set(data?.items.filter((item) => item.workArea && item.status !== "Cancelled")
@@ -207,6 +218,20 @@ export function Registrations({
           </>
         )}
       />
+      {!activityId && (
+        <div className="filter-card history-filter">
+          <label>Hiển thị
+            <select value={view || ""} onChange={(event) => {
+              const next = event.target.value;
+              setPage(1);
+              window.history.replaceState(null, "", "/student/registrations" + (next ? "?view=" + next : ""));
+            }}>
+              <option value="">Tất cả lượt đăng ký</option>
+              {historyViews.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       {activityId && activity && qrOpen && (
         <AdminQrModal
           session={session}
@@ -223,7 +248,10 @@ export function Registrations({
           onSuccess={() => reload()}
         />
       )}
-      <Feedback error={error} loading={!data} />
+      <Feedback error={error || activityResponse.error} loading={!data || Boolean(activityId && !activity)} />
+      {activityId && activityResponse.error && (
+        <Button variant="outline" onClick={activityResponse.reload}>Tải lại thông tin đợt</Button>
+      )}
       {failure && <p className="error" role="alert">{failure}</p>}
       {message && <p className="success" role="status">{message}</p>}
       {review && activity && session.account.role === "Admin" &&
@@ -249,7 +277,7 @@ export function Registrations({
           Chỉ hiện sinh viên đến muộn
         </label>
       )}
-      {activityId && activity && !locked && activity.status !== "Draft" && data && data.items.length > 0 && (
+      {activityId && activity && !locked && data && data.items.length > 0 && (
         <WorkAreaPanel session={session} activityId={activityId} selected={selected} areas={areas}
           started={started} onDone={fieldDone} onError={fieldError} />
       )}
@@ -257,7 +285,7 @@ export function Registrations({
         <WeatherAction session={session} activityId={activityId} onDone={fieldDone} onError={fieldError} />
       )}
       {data && data.items.length === 0 && (
-        <EmptyState icon={ClipboardList}>{lateOnly ? "Không có sinh viên đến muộn." : "Chưa có đăng ký."}</EmptyState>
+        <EmptyState icon={ClipboardList}>{lateOnly ? "Không có sinh viên đến muộn." : view ? "Chưa có lượt phù hợp với bộ lọc." : "Chưa có đăng ký."}</EmptyState>
       )}
       {data && data.items.length > 0 && (
         <div className="card scroll record-list">
@@ -270,7 +298,7 @@ export function Registrations({
                 <th>Trạng thái</th>
                 <th>Điểm danh</th>
                 <th>Kết quả công nhận</th>
-                <th>Thao tác</th>
+                {showActions && <th>Thao tác</th>}
               </tr>
             </thead>
             <tbody role="rowgroup">
@@ -287,10 +315,12 @@ export function Registrations({
                   <td role="cell" className="record-title">
                     {activityId ? (
                       <>
-                        <span className="cell-title">{studentName(x.fullName)}</span>
-                        <div className="cell-sub">
-                          {x.studentCode} · {x.className}
-                        </div>
+                        {x.studentId ? (
+                          <Link className="cell-title" href={"/admin/students/" + x.studentId}>
+                            {studentName(x.fullName)} <span className="cell-sub">{x.studentCode}</span>
+                          </Link>
+                        ) : <span className="cell-title">{studentName(x.fullName)} · {x.studentCode}</span>}
+                        <div className="cell-sub">{x.className}</div>
                       </>
                     ) : (
                       <>
@@ -378,7 +408,7 @@ export function Registrations({
                     {x.recognitionReason && <div className="cell-sub">{x.recognitionReason}</div>}
                     {x.review && <ParticipationReview review={x.review} />}
                   </td>
-                  <td role="cell" data-label="Thao tác" className="record-actions">
+                  {showActions && <td role="cell" data-label="Thao tác" className="record-actions">
                     {activityId && activity && !locked && !started && x.removalReason && !activeCodes.has(x.studentCode) && (
                       <Button variant="outline" className="sm" disabled={busy} onClick={() => void restore(x)}>
                         Khôi phục
@@ -416,7 +446,7 @@ export function Registrations({
                         </div>
                       </div>
                     )}
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </tbody>

@@ -96,7 +96,7 @@ export function PasswordResets({ session }: { session: Session }) {
             <tbody>{data.items.map(row => (
               <tr key={row.id}>
                 <td className="record-title">
-                  <Link className="cell-title" href={"/admin/students/" + row.studentId + "/edit"}>{studentName(row.fullName)}</Link>
+                  <Link className="cell-title" href={"/admin/students/" + row.studentId}>{studentName(row.fullName)}</Link>
                   <div className="cell-sub">{row.studentCode} · {row.className}</div>
                 </td>
                 <td data-label="Ngày gửi">{time(row.submittedAt)}</td>

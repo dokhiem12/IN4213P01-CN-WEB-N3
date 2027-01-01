@@ -217,6 +217,7 @@ export type History = {
   workArea?: string | null;
   isAreaLeader?: boolean;
   isLate?: boolean;
+  studentId?: string;
   studentCode?: string;
   fullName?: string;
   className?: string;
@@ -317,6 +318,15 @@ export type NotificationType =
   | "ResultCorrected"
   | "CorrectionSubmitted"
   | "ActivityAnnouncement";
+export type Notice = {
+  id: string;
+  title: string;
+  content: string;
+  isPinned: boolean;
+  publishedAt: string;
+  expiresOn: string;
+};
+export type AdminNotice = Notice & { isExpired: boolean; createdByName: string };
 export type AnnouncementInput = {
   kind: "Invitation" | "Participants";
   faculty?: string;

@@ -37,6 +37,7 @@ if (Test-Path $smtpFile) {
     $env:Smtp__Username = $smtp.Address
     $env:Smtp__Password = (New-Object PSCredential 'smtp', (ConvertTo-SecureString $smtp.Password)).GetNetworkCredential().Password
     $env:PasswordRecovery__AllowedEmailDomains__0 = $smtp.Address.Split('@')[1]
+    $env:PasswordRecovery__AllowedEmailDomains__1 = 'student.dthu.edu.vn'
 }
 $aiFile = Join-Path $workspace '.local/ai-provider.json'
 if (Test-Path $aiFile) {

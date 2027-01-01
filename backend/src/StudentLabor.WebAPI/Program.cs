@@ -104,7 +104,11 @@ builder.Services.AddRateLimiter(options =>
         var userId = context.User.FindFirstValue("sub");
         if (!string.IsNullOrEmpty(userId))
         {
-            var authenticatedLimit = config.GetValue("RateLimiting:AuthenticatedPermitLimit", 120);
+            // A busy dashboard must not consume the requests needed to clear the session cookie.
+            if (HttpMethods.IsPost(context.Request.Method) && context.Request.Path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase))
+                return RateLimitPartition.GetFixedWindowLimiter("logout:" + userId,
+                    _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) });
+            var authenticatedLimit = config.GetValue("RateLimiting:AuthenticatedPermitLimit", 300);
             return RateLimitPartition.GetFixedWindowLimiter("user:" + userId,
                 _ => new() { PermitLimit = authenticatedLimit, Window = TimeSpan.FromMinutes(1) });
         }
@@ -262,7 +266,7 @@ if (args.Contains("--ingest"))
     using var scope = app.Services.CreateScope();
     var path = builder.Configuration["KnowledgeFile"] ?? throw new InvalidOperationException("Configure KnowledgeFile.");
     var count = await scope.ServiceProvider.GetRequiredService<KnowledgeService>().IngestAsync(
-        new("demo-process", "Quy trình lao động DEMO", "1.8", true, await File.ReadAllTextAsync(path)), CancellationToken.None);
+        new("demo-process", "Quy trình lao động DEMO", "1.9", true, await File.ReadAllTextAsync(path)), CancellationToken.None);
     app.Logger.LogInformation("Indexed {Count} chunks", count);
     return;
 }

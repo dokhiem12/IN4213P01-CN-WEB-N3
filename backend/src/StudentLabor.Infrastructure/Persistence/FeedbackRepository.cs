@@ -19,7 +19,7 @@ public sealed class FeedbackRepository(LaborDbContext db) : IFeedbackRepository
                           from activity in activities.DefaultIfEmpty()
                           orderby item.SubmittedAt descending, item.Id
                           select new FeedbackItem(item.Id, student.StudentCode, student.FullName, item.ActivityId,
-                              activity.Title, item.Rating, item.Message, item.SubmittedAt, item.Reply, item.RepliedAt))
+                              activity.Title, item.Rating, item.Message, item.SubmittedAt, item.Reply, item.RepliedAt, studentId == null ? student.Id : null))
             .Skip(Page<FeedbackItem>.Offset(page)).Take(Page<FeedbackItem>.Size + 1).ToListAsync(ct);
         return Page<FeedbackItem>.From(rows, page);
     }

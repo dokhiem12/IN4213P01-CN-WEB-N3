@@ -60,7 +60,7 @@ function resolveNotificationHref(item: NotificationItem, role: "Admin" | "Studen
         : "/admin/activities";
     case "StudentCertificateEligible":
       return item.referenceId
-        ? `/admin/students/${item.referenceId}/edit`
+        ? `/admin/students/${item.referenceId}`
         : "/admin/certificates";
     case "ClassRequestSubmitted":
     case "ClassRequestRevisionRequested":

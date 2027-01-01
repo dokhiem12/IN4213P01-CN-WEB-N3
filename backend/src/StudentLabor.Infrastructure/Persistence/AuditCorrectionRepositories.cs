@@ -51,7 +51,9 @@ public sealed class AuditRepository(LaborDbContext db) : IAuditRepository
                                                          join f in db.Faculties on c.FacultyId equals f.Id
                                                          where c.Id == log.TargetId
                                                          select c.Name + " · " + f.Name).FirstOrDefault()
-                                                      : null,
+                                                      : log.TargetType == "notice"
+                                                          ? db.Notices.Where(n => n.Id == log.TargetId).Select(n => n.Title).FirstOrDefault()
+                                                          : null,
                               log.Reason))
             .Skip(Page<AuditRow>.Offset(page)).Take(Page<AuditRow>.Size + 1).ToListAsync(ct);
         return Page<AuditRow>.From(rows, page);

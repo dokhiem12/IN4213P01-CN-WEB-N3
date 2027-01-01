@@ -8,7 +8,7 @@ import { PageHeading } from "@/components/ui/page-heading";
 import { time, type Page, type Session } from "@/lib/api";
 import { useData } from "@/lib/use-data";
 
-const categories = ["Đợt lao động", "Đăng ký", "Kết quả", "Sinh viên", "Giấy xác nhận", "Danh mục"];
+const categories = ["Đợt lao động", "Đăng ký", "Kết quả", "Sinh viên", "Giấy xác nhận", "Danh mục", "Thông báo chung"];
 type Row = {
   id: string; at: string; actor: string; category: string; action: string;
   targetType: string; targetId: string | null; target: string | null; reason: string | null;
@@ -25,7 +25,7 @@ export function AuditLog({ session }: { session: Session }) {
   return (
     <>
       <PageHeading title="Nhật ký thao tác" icon={History} description="Ai đã làm gì, lúc nào và với đối tượng nào." />
-      <div className="row">
+      <div className="filter-card audit-filters">
         <label>Người thực hiện{" "}
           <select value={filter.actorId} onChange={(e) => change("actorId", e.target.value)}>
             <option value="">Tất cả</option>
@@ -38,8 +38,8 @@ export function AuditLog({ session }: { session: Session }) {
             {categories.map((category) => <option key={category}>{category}</option>)}
           </select>
         </label>
-        <label>Từ ngày <input type="date" value={filter.from} onChange={(e) => change("from", e.target.value)} /></label>
-        <label>Đến ngày <input type="date" value={filter.to} onChange={(e) => change("to", e.target.value)} /></label>
+        <label>Từ ngày <input type="date" max={filter.to || undefined} value={filter.from} onChange={(e) => change("from", e.target.value)} /></label>
+        <label>Đến ngày <input type="date" min={filter.from || undefined} value={filter.to} onChange={(e) => change("to", e.target.value)} /></label>
       </div>
       {error ? <p className="error" role="alert">{error}</p> : !data ? <p role="status">Đang tải nhật ký…</p> :
         data.items.length === 0 ? <EmptyState icon={History}>Chưa có thao tác nào.</EmptyState> :
@@ -51,7 +51,7 @@ export function AuditLog({ session }: { session: Session }) {
                 <td className="record-title">{time(row.at)}</td>
                 <td data-label="Người làm">{row.actor}</td>
                 <td data-label="Thao tác">{row.action}<div className="cell-sub">{row.category}</div></td>
-                <td data-label="Đối tượng">{row.target ?? `${row.targetType} ${row.targetId?.slice(0, 8) ?? ""}`}</td>
+                <td data-label="Đối tượng">{row.target ?? `${row.targetType === "activity" ? "Đợt đã xóa" : row.targetType} ${row.targetId?.slice(0, 8) ?? ""}`}</td>
                 <td data-label="Lý do">{row.reason ?? "—"}</td>
               </tr>
             ))}</tbody>

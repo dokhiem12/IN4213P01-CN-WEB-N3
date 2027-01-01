@@ -22,6 +22,108 @@ public sealed class HttpActivityTests(ApiTestFixture fixture) : IClassFixture<Ap
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
+    private async Task<Guid> CreateDraftAsync()
+    {
+        var start = fixture.Database.Clock.GetUtcNow().AddDays(2);
+        while (LaborCalendar.OverlapsReservedTime(start, start.AddHours(2))) start = start.AddDays(1);
+        var draft = await fixture.Database.Use<ActivityService, ActivityDto>(service =>
+            service.CreateAsync(fixture.Database.AdminId,
+                new ActivityInput("Đợt nháp TEST DEMO", "DEMO", "Khu DEMO", start, start.AddHours(2), 1, 10), default));
+        return draft.Id;
+    }
+
+    [Fact]
+    public async Task OnlyAdminCanDeleteDraftAndAuditIsWrittenExactlyOnce()
+    {
+        var id = await CreateDraftAsync();
+        var path = $"admin/activities/{id}";
+        using var anonymous = await fixture.Client.DeleteAsync("/api/" + path);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using var forbidden = await Send(HttpMethod.Delete, path, username: "sinhvien1");
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        using var removed = await Send(HttpMethod.Delete, path);
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        using var missing = await Send(HttpMethod.Get, path);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        using var repeated = await Send(HttpMethod.Delete, path);
+        Assert.Equal(HttpStatusCode.NotFound, repeated.StatusCode);
+        var entry = await fixture.Database.Use<LaborDbContext, AuditLog>(db =>
+            db.AuditLogs.SingleAsync(x => x.TargetId == id));
+        Assert.Equal(fixture.Database.AdminId, entry.ActorId);
+        Assert.Equal("Xóa đợt nháp", entry.Action);
+        Assert.Equal("Tên đợt: Đợt nháp TEST DEMO", entry.Reason);
+    }
+
+    [Theory]
+    [InlineData(ActivityStatus.Open)]
+    [InlineData(ActivityStatus.Closed)]
+    [InlineData(ActivityStatus.Completed)]
+    [InlineData(ActivityStatus.Cancelled)]
+    public async Task DeletionPreservesPublishedActivities(ActivityStatus status)
+    {
+        var id = await CreateDraftAsync();
+        await fixture.Database.Use<LaborDbContext, int>(async db =>
+        {
+            var activity = await db.Activities.SingleAsync(x => x.Id == id);
+            activity.Status = status;
+            if (status == ActivityStatus.Cancelled)
+            {
+                activity.CancelledBy = fixture.Database.AdminId;
+                activity.CancelledAt = fixture.Database.Clock.GetUtcNow();
+                activity.CancellationReason = "TEST DEMO";
+            }
+            return await db.SaveChangesAsync();
+        });
+        using var rejected = await Send(HttpMethod.Delete, $"admin/activities/{id}");
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        Assert.True(await fixture.Database.Use<LaborDbContext, bool>(db =>
+            db.Activities.AnyAsync(x => x.Id == id && x.Status == status)));
+        Assert.False(await fixture.Database.Use<LaborDbContext, bool>(db => db.AuditLogs.AnyAsync(x => x.TargetId == id)));
+    }
+
+    [Fact]
+    public async Task EvenCancelledRegistrationHistoryBlocksDraftDeletion()
+    {
+        var id = await CreateDraftAsync();
+        var student = await fixture.Database.CreateStudent();
+        await fixture.Database.Use<LaborDbContext, int>(db =>
+        {
+            db.Registrations.Add(new LaborRegistration { ActivityId = id, StudentId = student.Id,
+                Status = RegistrationStatus.Cancelled, CancelledAt = fixture.Database.Clock.GetUtcNow() });
+            return db.SaveChangesAsync();
+        });
+        using var rejected = await Send(HttpMethod.Delete, $"admin/activities/{id}");
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        Assert.Contains("ACTIVITY_IN_USE", await rejected.Content.ReadAsStringAsync());
+        Assert.True(await fixture.Database.Use<LaborDbContext, bool>(db => db.Registrations.AnyAsync(r => r.ActivityId == id)));
+    }
+
+    [Fact]
+    public async Task ConcurrentOpeningAndDraftDeletionCannotBothSucceed()
+    {
+        var id = await CreateDraftAsync();
+        var path = $"admin/activities/{id}";
+        await fixture.LoginAsync();
+        var deleting = Send(HttpMethod.Delete, path);
+        var opening = Send(HttpMethod.Post, path + "/open");
+        await Task.WhenAll(deleting, opening);
+        using var deleted = await deleting;
+        using var opened = await opening;
+        using var result = await Send(HttpMethod.Get, path);
+        if (deleted.StatusCode == HttpStatusCode.NoContent)
+        {
+            Assert.Equal(HttpStatusCode.NotFound, opened.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.Conflict, deleted.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            Assert.Equal(ActivityStatus.Open, (await result.Content.ReadFromJsonAsync<ActivityDto>(JsonOptions))!.Status);
+        }
+    }
+
     [Fact]
     public async Task NewActivityRequiresWholeSessionsIndependentOfDuration()
     {

@@ -10,6 +10,7 @@ import { ActivityCover } from "@/components/activity-cover";
 import { GardenTree, type GardenPlant } from "@/components/garden";
 import { Button } from "@/components/ui/button";
 import { StudentCompletionCard } from "@/features/completion";
+import { NoticesCard } from "@/features/notices";
 import { StudentQrScannerModal } from "@/features/qr-attendance";
 import { activityLocation, activityTitle } from "@/lib/display-labels";
 import { useData } from "@/lib/use-data";
@@ -62,7 +63,7 @@ function gardenGroups(data: StudentDashboard, required: number | null, results: 
   if (plannedPlants > 0) groups.push({ key: "planned", title: "Sắp tham gia",
     note: `Dự kiến ${planned} buổi`, tone: "planned", plants: plants(plannedPlants, "planned") });
   if (free !== null && free > plannedPlants) groups.push({ key: "empty", title: "Xem các đợt đang mở",
-    href: "/student/activities?status=Open", note: "Đăng ký thêm buổi lao động", tone: "empty", plants: plants(free - plannedPlants, "empty") });
+    href: "/student/activities?status=Available", note: "Đăng ký thêm buổi lao động", tone: "empty", plants: plants(free - plannedPlants, "empty") });
   return groups;
 }
 
@@ -151,6 +152,7 @@ export function StudentOverview({ session }: { session: Session }) {
             </div>
             <div className="dash-side">
               <StudentCompletionCard data={completion.data} error={completion.error} />
+              <NoticesCard session={session} />
               <UpcomingCard data={data} />
               <Link className="dash-banner" href="/student/recommendations">
                 <span className="dash-banner-icon"><Sparkles size={21} aria-hidden="true" /></span>
@@ -169,19 +171,19 @@ export function StudentOverview({ session }: { session: Session }) {
 }
 
 function GardenStats({ data }: { data: StudentDashboard }) {
-  const stats: [string, number, LucideIcon][] = [
-    ["Buổi đã công nhận", data.totalRecognizedSessions, Leaf],
-    ["Đợt đã đăng ký", data.registrationCount, ClipboardList],
-    ["Đã hoàn thành", data.completedCount, CircleCheck],
-    ["Sắp tham gia", data.upcomingCount, CalendarClock],
+  const stats: [string, number, LucideIcon, string][] = [
+    ["Buổi đã công nhận", data.totalRecognizedSessions, Leaf, "Credited"],
+    ["Đợt đã đăng ký", data.registrationCount, ClipboardList, "Participations"],
+    ["Đã hoàn thành", data.completedCount, CircleCheck, "Completed"],
+    ["Sắp tham gia", data.upcomingCount, CalendarClock, "Upcoming"],
   ];
   return (
     <div className="garden-stats">
-      {stats.map(([label, value, Icon], index) => (
-        <div className={`stat stat-tone-${index + 1}`} key={label}>
+      {stats.map(([label, value, Icon, view], index) => (
+        <Link href={"/student/registrations?view=" + view} className={`stat stat-tone-${index + 1}`} key={label}>
           <span className="stat-icon"><Icon aria-hidden="true" /></span>
           <div><strong>{formatSessions(value)}</strong><small>{label}</small></div>
-        </div>
+        </Link>
       ))}
     </div>
   );
@@ -230,7 +232,7 @@ function UpcomingCard({ data }: { data: StudentDashboard }) {
     <section className="card garden-upcoming" aria-labelledby="upcoming-heading">
       <div className="garden-heading">
         <h2 id="upcoming-heading"><CalendarDays aria-hidden="true" /> Lịch sắp tới</h2>
-        <Link className="panel-link" href="/student/registrations">
+        <Link className="panel-link" href="/student/registrations?view=Upcoming">
           Lao động của tôi <ChevronRight size={14} aria-hidden="true" />
         </Link>
       </div>
@@ -264,15 +266,15 @@ function UpcomingCard({ data }: { data: StudentDashboard }) {
 }
 
 function OpenActivities({ session }: { session: Session }) {
-  const { data, error } = useData<Page<Activity>>("activities?phase=Open", session);
-  // The list endpoint reports activity state only; class, faculty and schedule are checked on the detail page.
+  const { data, error } = useData<Page<Activity>>("activities?phase=Open&availableOnly=true", session);
+  // The server filters open slots before pagination. Personal schedule checks still run on the detail page.
   const open = Array.isArray(data?.items)
     ? data.items.filter((x) => x.remainingSlots > 0 && !x.registrationBlockCode).slice(0, 4) : null;
   return (
     <section className="card open-activities" aria-labelledby="open-activities-heading">
       <div className="garden-heading">
         <h2 id="open-activities-heading"><Briefcase aria-hidden="true" /> Đợt đang mở, còn chỗ</h2>
-        <Link className="panel-link" href="/student/activities">Xem tất cả <ChevronRight size={14} aria-hidden="true" /></Link>
+        <Link className="panel-link" href="/student/activities?status=Available">Xem tất cả <ChevronRight size={14} aria-hidden="true" /></Link>
       </div>
       {error ? <p className="error" role="alert">{error}</p>
         : !open ? <p role="status">Đang tải danh sách đợt…</p>

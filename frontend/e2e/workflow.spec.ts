@@ -107,7 +107,7 @@ test("Real API: assign a roster and notify the registered student when the organ
   page.on("dialog", dialog => dialog.accept());
   await login(page, "admin");
   await navigate(page, "Đợt lao động");
-  await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
+  await page.getByRole("link", { name: "Tạo đợt lao động", exact: true }).click();
   const title = "Lao động theo lớp DEMO " + suffix;
   await fill(page, {
     title, description: "Đợt theo danh sách DEMO.", location: "Khu A DEMO",
@@ -177,7 +177,7 @@ test("Real API: manage an activity, cancel and re-register, record visits and re
 
   const title = "Lao động E2E DEMO " + suffix;
   await navigate(page, "Đợt lao động");
-  await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
+  await page.getByRole("link", { name: "Tạo đợt lao động", exact: true }).click();
   await fill(page, { title, description: "Công việc kiểm thử E2E DEMO", location: "Khu A DEMO",
     startAt: "2030-01-05T08:00", endAt: "2030-01-05T07:00", registrationDeadline: "2030-01-05T07:30",
     creditSessions: "3", capacity: "1" });
@@ -699,4 +699,101 @@ test("Real API: open an activity, invite students below their target and message
   await studentPage.locator(".notification-item").filter({ hasText: `"${title}"` }).click();
   await expect(studentPage).toHaveURL(new RegExp("/student/activities/" + id));
   await expect(studentPage.getByRole("button", { name: "Đăng ký tham gia" })).toBeEnabled();
+});
+
+test("Real API: publish, edit and remove a general notice that guests and students can read", async ({ page, browser, request }) => {
+  page.on("dialog", dialog => dialog.accept());
+  // The expiry date depends on today, so the browser and the API must agree on the day.
+  const now = "2030-04-02T03:00:00Z";
+  const advance = await request.post(apiUrl + "/api/__tests/clock", { headers: bearer(await login(page, "admin")), data: { now } });
+  expect(advance.ok()).toBeTruthy();
+  await page.clock.setFixedTime(new Date(now));
+  await login(page, "admin");
+  await navigate(page, "Thông báo chung");
+  const title = "Tuần thi DEMO " + suffix;
+  await page.getByLabel("Tiêu đề").fill(title);
+  await page.getByLabel("Nội dung ngắn").fill("Không mở đợt mới trong tuần thi DEMO.");
+  await page.getByLabel("Ngày hết hạn").fill("2030-04-02");
+  await page.getByLabel("Ghim lên đầu").check();
+  await page.getByRole("button", { name: "Đăng thông báo" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã đăng thông báo." })).toBeVisible();
+  const row = page.getByRole("row").filter({ hasText: title });
+  await expect(row).toContainText("Đang ghim");
+  await expect(page.getByLabel("Tiêu đề")).toHaveValue("");
+
+  // A browser without any session reads the notice on the homepage.
+  const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const guest = await guestContext.newPage();
+  await guest.goto("/");
+  const section = guest.getByRole("region", { name: "Thông báo chung" });
+  const card = section.getByRole("listitem").filter({ hasText: title });
+  await expect(card).toContainText("Ghim");
+  await section.getByRole("button", { name: "Xem tất cả" }).click();
+  await expect(section.getByRole("button", { name: "Thu gọn" })).toBeVisible();
+  expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+
+  await row.getByRole("button", { name: "Sửa " + title }).click();
+  await expect(page.getByLabel("Tiêu đề")).toBeFocused();
+  await page.getByLabel("Nội dung ngắn").fill("Các đợt đã mở vẫn diễn ra DEMO.");
+  await page.getByLabel("Ghim lên đầu").uncheck();
+  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(row).toContainText("Đang hiện");
+
+  await login(guest, "sinhvien1");
+  const overview = guest.getByRole("region", { name: "Thông báo chung" });
+  await expect(overview).toContainText(title);
+  await overview.getByRole("link", { name: "Xem tất cả" }).click();
+  await expect(guest).toHaveURL(/\/student\/notices$/);
+  const item = guest.getByRole("listitem").filter({ hasText: title });
+  await expect(item).toContainText("Các đợt đã mở vẫn diễn ra DEMO.");
+  await expect(item).not.toContainText("Ghim");
+
+  await row.getByRole("button", { name: "Gỡ " + title }).click();
+  await expect(row).toHaveCount(0);
+  await openSection(guest, "Tổng quan");
+  await expect(guest.getByRole("heading", { name: "Lịch sắp tới" })).toBeVisible();
+  await expect(guest.getByText(title)).toHaveCount(0);
+  await guestContext.close();
+
+  await navigate(page, "Nhật ký");
+  await page.getByRole("combobox", { name: /^Loại/ }).selectOption("Thông báo chung");
+  const log = page.getByRole("row").filter({ hasText: title });
+  await expect(log).toHaveCount(3);
+});
+
+test("Real API: admin can cancel the prompt, then delete a draft and return to the filtered list", async ({ page, request }) => {
+  const headers = bearer(await login(page, "admin"));
+  const title = "Đợt nháp cần xóa DEMO " + suffix;
+  const endpoint = apiUrl + "/api/admin/activities";
+  const created = await request.post(endpoint, { headers, data: {
+    title, description: "TEST DEMO", location: "Khu A DEMO", creditSessions: 2, capacity: 4,
+    startAt: "2030-05-06T07:00:00+07:00", endAt: "2030-05-06T09:00:00+07:00",
+  } });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json();
+  await navigate(page, "Đợt lao động");
+  await page.getByRole("combobox", { name: "Trạng thái" }).selectOption("Draft");
+  await page.getByRole("searchbox", { name: "Tìm tên đợt" }).fill(title);
+  await page.getByRole("button", { name: "Tìm kiếm" }).click();
+  await page.getByRole("link", { name: title, exact: true }).click();
+  const remove = page.getByRole("button", { name: "Xóa đợt nháp" });
+  let confirmation = "";
+  page.once("dialog", async dialog => {
+    confirmation = dialog.message();
+    await dialog.dismiss();
+  });
+  await remove.click();
+  expect(confirmation).toContain(title);
+  expect((await request.get(endpoint + "/" + id, { headers })).status()).toBe(200);
+  page.once("dialog", dialog => dialog.accept());
+  const deleted = page.waitForResponse(r => r.url() === endpoint + "/" + id && r.request().method() === "DELETE");
+  await remove.click();
+  expect((await deleted).status()).toBe(204);
+  await expect(page.getByRole("searchbox")).toHaveValue(title);
+  await expect(page.getByRole("combobox", { name: "Trạng thái" })).toHaveValue("Draft");
+  await expect(page.getByText("Chưa có đợt phù hợp.")).toBeVisible();
+  expect((await request.get(endpoint + "/" + id, { headers })).status()).toBe(404);
+  await navigate(page, "Nhật ký");
+  const entry = page.getByRole("row").filter({ hasText: "Xóa đợt nháp" }).filter({ hasText: title });
+  await expect(entry).toContainText("Đợt đã xóa");
 });

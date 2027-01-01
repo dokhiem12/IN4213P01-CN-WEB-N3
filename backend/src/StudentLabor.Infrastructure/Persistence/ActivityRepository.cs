@@ -88,6 +88,19 @@ public sealed class ActivityRepository(LaborDbContext db) : IActivityRepository
         return Task.CompletedTask;
     }
 
+    public async Task<bool> TryRemoveUnreferencedAsync(LaborActivity activity, CancellationToken ct)
+    {
+        var id = activity.Id;
+        if (await HasRegistrationHistoryAsync(id, ct)
+            || await db.ClassRequests.AnyAsync(x => x.ActivityId == id, ct)
+            || await db.Announcements.AnyAsync(x => x.ActivityId == id, ct)
+            || await db.Feedback.AnyAsync(x => x.ActivityId == id, ct))
+            return false;
+
+        db.Activities.Remove(activity);
+        return true;
+    }
+
     public Task<int> CountRegistrationsAsync(Guid activityId, CancellationToken ct) =>
         RegistrationRepository.NotCancelled(db).CountAsync(x => x.ActivityId == activityId, ct);
 

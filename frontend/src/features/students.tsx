@@ -2,6 +2,7 @@
 
 import { studentName, facultyName } from "@/lib/display-labels";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Building2, FileSpreadsheet, Search, UserPlus, Users, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,21 +14,29 @@ import { useData } from "@/lib/use-data";
 import { laborCreditLabel, type Session, type Page, type Student } from "@/lib/api";
 import { Feedback, Pagination } from "@/features/portal-shared";
 
+export function studentListQuery(search: string, page: number) {
+  const params = new URLSearchParams();
+  if (search) params.set("search", search);
+  if (Number.isInteger(page) && page > 1 && page <= 5000) params.set("page", String(page));
+  return params.size ? "?" + params : "";
+}
+
 export function Students({ session }: { session: Session }) {
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
+  const params = useSearchParams();
+  const query = params.get("search") ?? "";
+  const [search, setSearch] = useState(query);
+  const page = Number(params.get("page")) || 1;
+  const listQuery = studentListQuery(query, page);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  function showList(term: string, nextPage: number) {
+    window.history.replaceState(null, "", "/admin/students" + studentListQuery(term, nextPage));
+  }
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setQuery((prev) => {
-        if (prev !== search) setPage(1);
-        return search;
-      });
-    }, 300);
+    if (search === query) return;
+    const timer = window.setTimeout(() => showList(search, 1), 300);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [search, query]);
   const { data, error, reload } = useData<Page<Student>>(
     "admin/students?page=" + page + (query.trim() ? "&search=" + encodeURIComponent(query.trim()) : ""),
     session,
@@ -56,11 +65,10 @@ export function Students({ session }: { session: Session }) {
       {importOpen && <StudentImportModal session={session} onClose={() => setImportOpen(false)} onImported={reload} />}
       <div className="filter-card">
         <form
-          className="filter"
+          className="filter student-search"
           onSubmit={(e) => {
             e.preventDefault();
-            setQuery(search);
-            setPage(1);
+            showList(search, 1);
           }}
         >
           <div className="input-icon">
@@ -99,14 +107,14 @@ export function Students({ session }: { session: Session }) {
               {data.items.map((x) => (
                 <tr key={x.id} role="row">
                   <td role="cell" data-label="Mã sinh viên">
-                    <span className="code-chip">{x.studentCode}</span>
+                    <Link className="code-chip" href={"/admin/students/" + x.id + listQuery}>{x.studentCode}</Link>
                   </td>
                   <td role="cell" className="record-title">
                     <span className="cell-user">
                       <span className="avatar sm" aria-hidden="true">
                         {x.fullName.slice(0, 1).toUpperCase()}
                       </span>
-                      <Link className="cell-title" href={"/admin/students/" + x.id}>{studentName(x.fullName)}</Link>
+                      <Link className="cell-title" href={"/admin/students/" + x.id + listQuery}>{studentName(x.fullName)}</Link>
                       {x.lockedAt && <span className="badge status-closed">Đã khóa</span>}
                     </span>
                   </td>
@@ -138,7 +146,7 @@ export function Students({ session }: { session: Session }) {
         </div>
       )}
       {data && (page > 1 || data.hasMore) && (
-        <Pagination page={page} hasMore={data.hasMore} onChange={setPage} />
+        <Pagination page={page} hasMore={data.hasMore} onChange={next => showList(query, next)} />
       )}
     </>
   );

@@ -15,6 +15,33 @@ namespace StudentLabor.Tests;
 public sealed class CorrectionPostgresTests(PostgresTestDatabase database) : IClassFixture<PostgresTestDatabase>
 {
     [Fact]
+    public async Task DashboardLinksTrackUpcomingAndCreditedRegistrations()
+    {
+        var student = await database.CreateStudent();
+        var activity = await database.CreateActivity();
+        var registration = await Register(student.UserId, activity.Id);
+        Task<Page<HistoryItem>> History(HistoryView view) => database.Use<RegistrationService, Page<HistoryItem>>(s =>
+            s.MyHistoryAsync(student.UserId, null, 1, null, null, default, view));
+        Task<Page<DashboardRegistration>> List(bool completed) => database.Use<RegistrationService, Page<DashboardRegistration>>(s =>
+            s.DashboardRegistrationsAsync(completed, 1, default));
+
+        Assert.Equal(registration.Id, Assert.Single((await History(HistoryView.Upcoming)).Items).Id);
+        Assert.Equal(student.Id, Assert.Single(await Roster(activity.Id)).StudentId);
+        Assert.Contains((await List(false)).Items, x => x.Id == registration.Id && x.StudentId == student.Id);
+        Assert.Empty((await History(HistoryView.Completed)).Items);
+        database.Clock.Now = activity.StartAt.AddMinutes(40);
+        await Visit(activity, registration, activity.StartAt);
+        await RecordRain(activity.Id);
+        Assert.Empty((await History(HistoryView.Upcoming)).Items);
+        foreach (var view in new[] { HistoryView.Participations, HistoryView.Completed, HistoryView.Credited })
+            Assert.Equal(registration.Id, Assert.Single((await History(view)).Items).Id);
+        Assert.Contains((await List(true)).Items, x => x.Id == registration.Id);
+        await database.Use<ParticipationService, WeatherUndoDto>(s => s.UndoWeatherAsync(activity.Id, default));
+        Assert.Empty((await History(HistoryView.Credited)).Items);
+        Assert.DoesNotContain((await List(true)).Items, x => x.Id == registration.Id);
+    }
+
+    [Fact]
     public async Task RainUndoRemovesLedgerEntriesAndIsBlockedOnceACertificateExists()
     {
         var student = await database.CreateStudent();

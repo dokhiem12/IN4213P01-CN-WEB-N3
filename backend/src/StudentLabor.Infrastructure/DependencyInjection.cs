@@ -14,6 +14,7 @@ using StudentLabor.Application.Features.ClassRequests;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Completion;
 using StudentLabor.Application.Features.Feedback;
+using StudentLabor.Application.Features.Notices;
 using StudentLabor.Application.Features.Notifications;
 using StudentLabor.Application.Features.Registrations;
 using StudentLabor.Application.Features.Recommendations;
@@ -104,6 +105,8 @@ public static class DependencyInjection
         services.AddScoped<FeedbackService>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<NotificationService>();
+        services.AddScoped<INoticeRepository, NoticeRepository>();
+        services.AddScoped<NoticeService>();
         services.AddScoped<IAnnouncementRepository, AnnouncementRepository>();
         services.AddScoped<AnnouncementService>();
         services.AddSingleton(sp => new AnnouncementPolicy(

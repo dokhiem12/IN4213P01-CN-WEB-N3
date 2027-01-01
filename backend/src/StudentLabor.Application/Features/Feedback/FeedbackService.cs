@@ -8,7 +8,7 @@ public sealed record FeedbackInput(string? Message);
 public sealed record ReviewInput(int Rating, string? Comment);
 public sealed record ReplyInput(string? Reply);
 public sealed record FeedbackItem(Guid Id, string StudentCode, string FullName, Guid? ActivityId,
-    string? ActivityTitle, int? Rating, string? Message, DateTimeOffset SubmittedAt, string? Reply, DateTimeOffset? RepliedAt);
+    string? ActivityTitle, int? Rating, string? Message, DateTimeOffset SubmittedAt, string? Reply, DateTimeOffset? RepliedAt, Guid? StudentId = null);
 
 public interface IFeedbackRepository
 {

@@ -57,6 +57,7 @@ Quy định về số buổi và chính sách miễn, giảm được công khai
 | Bán kính vị trí khi quét QR | 200 m nếu cán bộ không nhập; nhập được từ 20 đến 5.000 m | Nhóm tự đặt |
 | Nhắc trước buổi lao động | 48 giờ trước giờ bắt đầu | Nhóm tự đặt; cấu hình được (`Reminders:LeadHours`) |
 | Thông báo do cán bộ gửi | Tối đa 3 lần mỗi đợt, cách nhau ít nhất 6 giờ | Nhóm tự đặt; cấu hình được (`Announcements:MaxPerActivity`, `Announcements:MinHoursBetween`) |
+| Thông báo chung | Ngày hết hạn không quá 365 ngày; hiện đến hết ngày đó theo giờ Việt Nam | Nhóm tự đặt |
 | Hạn lập phiếu điều chỉnh | 30 ngày kể từ lúc hoàn tất đợt | Nhóm tự đặt; cấu hình được (`Corrections:DeadlineDays`) |
 | Phiên đăng nhập | 30 phút không thao tác thì hết hạn; tối đa 8 giờ mỗi lần đăng nhập | Nhóm tự đặt; cấu hình được (`Jwt:Minutes`, `Jwt:MaxSessionHours`) |
 
@@ -154,6 +155,7 @@ stateDiagram-v2
 
 | Thao tác | Điều kiện |
 |---|---|
+| **Xóa đợt nháp** | Chỉ cán bộ, đợt còn ở trạng thái Nháp và chưa có dữ liệu liên quan. Phải xác nhận trước khi xóa; không khôi phục được. Nhật ký giữ tên đợt đã xóa. |
 | **Mở hoặc mở lại đăng ký** | Chưa đến giờ bắt đầu. Đợt chỉ nhận tự đăng ký thì còn phải trong hạn đăng ký |
 | **Đóng đăng ký** | Đợt đang mở |
 | **Hoàn tất đợt** | Đợt đã kết thúc và mọi đăng ký đã có kết quả cuối cùng: được công nhận, vắng hoặc đã hủy |
@@ -451,8 +453,8 @@ Cán bộ xem số lượt gọi AI, số lượt lỗi và lượng token theo 
 
 | Vai trò | Màn hình | Nội dung chính |
 |---|---|---|
-| **Khách** | Trang chủ | Giới thiệu, hướng dẫn nhanh, hỏi đáp, đăng nhập và quên mật khẩu |
-| **Sinh viên** | Tổng quan | Tiến độ số buổi, trạng thái giấy xác nhận, lịch sắp tới, thông báo đợt bị hủy |
+| **Khách** | Trang chủ | Giới thiệu, thông báo chung, hướng dẫn nhanh, hỏi đáp, đăng nhập và quên mật khẩu |
+| **Sinh viên** | Tổng quan | Tiến độ số buổi, trạng thái giấy xác nhận, thông báo chung, lịch sắp tới, thông báo đợt bị hủy |
 | | Đợt lao động | Tìm, lọc, xem chi tiết và đăng ký |
 | | Lao động của tôi | Lịch sử đăng ký, quét mã QR, khu vực, điểm danh, kết quả kèm lý do, đánh giá của cán bộ, tự hủy |
 | | Góp ý & phản hồi | Gửi góp ý chung và đọc trả lời của cán bộ |
@@ -462,8 +464,9 @@ Cán bộ xem số lượt gọi AI, số lượt lỗi và lượng token theo 
 | | Đăng ký theo lớp | Chỉ hiện với lớp phó: lập, sửa, gửi yêu cầu theo lớp; xem kết quả ghi danh và lịch sử xử lý |
 | **Cán bộ** | Tổng quan | Số liệu chung, số đợt chờ xử lý kết quả, số sinh viên chờ cấp giấy |
 | | Sinh viên | Cấp tài khoản, nhập từ Excel, danh mục khoa và lớp, khôi phục mật khẩu, quản lý hồ sơ, khóa tài khoản, giảm lao động, cấp giấy |
-| | Đợt lao động | Tạo, sửa, nhân bản, mở, đóng, hoàn tất, hủy đợt, gán danh sách và gửi thông báo |
+| | Đợt lao động | Tạo, sửa, xóa đợt nháp, nhân bản, mở, đóng, hoàn tất, hủy đợt, gán danh sách và gửi thông báo |
 | | Yêu cầu theo lớp | Xét yêu cầu do lớp phó gửi: duyệt và tạo đợt, trả lại để chỉnh sửa hoặc từ chối; cấp và thu hồi quyền lớp phó ở trang chi tiết sinh viên |
+| | Thông báo chung | Viết, sửa, ghim và gỡ tin ngắn cho mọi người |
 | | Điểm danh & kết quả | Điểm danh, chiếu mã QR, phân khu vực, nghiệm thu, xử lý mưa, công nhận, loại và khôi phục sinh viên, đánh giá từng sinh viên |
 | | Giấy xác nhận | Danh sách chờ cấp, chờ nhận, đã nhận; cấp, in, thu hồi, ghi nhận nhận giấy |
 | | Phiếu điều chỉnh | Xem phiếu theo trạng thái; duyệt, từ chối hoặc hủy phiếu |
@@ -504,9 +507,17 @@ Thông báo hiện ở chuông trên thanh đầu trang. Mỗi người chỉ xe
 - Khi mở đăng ký, cán bộ có thể đánh dấu **Báo cho sinh viên phù hợp khi mở đăng ký** để gửi lời mời ngay. Nếu không gửi được, đợt vẫn mở và hệ thống báo lý do.
 - Mỗi lượt gửi được lưu kèm người gửi, thời điểm, số người nhận và ghi vào nhật ký.
 
+**Thông báo chung.** Cán bộ đăng tin ngắn không gắn với đợt nào, ví dụ lịch nghỉ cấp giấy. Tin không gửi vào chuông của từng người.
+
+- Mỗi tin có tiêu đề (tối đa 150 ký tự), nội dung (tối đa 1.000 ký tự) và ngày hết hạn. Tin tự ẩn khi hết ngày đó.
+- Trang chủ hiện tin theo hàng ngang, bấm nút trái hoặc phải để lật từng tin; khách chưa đăng nhập cũng đọc được. Sinh viên thấy ba tin đầu ở **Tổng quan**. **Xem tất cả** mở các tin còn hạn. Tin ghim đứng trước, sau đó là tin mới nhất.
+- Người đọc không thấy tên cán bộ đăng. Vì ai cũng đọc được, không ghi thông tin cá nhân của sinh viên vào tin.
+- Cán bộ sửa hoặc gỡ tin trong **Thông báo chung**. Tin hết hạn hiện lại được khi sửa sang ngày mới. Tin đã gỡ không khôi phục được.
+- Không có ảnh, bình luận hay chuyên mục. Trợ lý AI chưa đọc thông báo chung.
+
 ### 9.3. Nhật ký thao tác
 
-- Nhật ký ghi thao tác của cán bộ trong sáu nhóm: đợt lao động, đăng ký, kết quả, sinh viên, giấy xác nhận và danh mục.
+- Nhật ký ghi thao tác của cán bộ trong bảy nhóm: đợt lao động, đăng ký, kết quả, sinh viên, giấy xác nhận, danh mục và thông báo chung.
 - Mỗi dòng gồm thời điểm, người thực hiện, thao tác, đối tượng và lý do nếu có. Cán bộ lọc được theo người, nhóm và khoảng ngày.
 - Nhật ký được ghi cùng lúc với thao tác. Thao tác bị từ chối hoặc không thay đổi gì thì không có dòng nào.
 - Hệ thống không có chức năng sửa hay xóa nhật ký. Nhật ký không chứa mật khẩu, mã khôi phục hay nội dung trò chuyện với trợ lý.
@@ -603,3 +614,10 @@ Quy trình hiện tại chưa nêu các nội dung dưới đây. Đây là đ�
 | N54 | Nhắn người đã đăng ký sau khi đóng đăng ký | Chỉ người đang giữ suất nhận; lời mời đăng ký lúc này bị từ chối |
 | N55 | Hai cán bộ gửi cùng lúc / gửi lại trước 6 giờ / gửi lần thứ tư | Chỉ một lượt được gửi / bị từ chối / bị từ chối |
 | N56 | Sinh viên gọi API gửi thông báo | Bị từ chối, không có dòng nhật ký |
+| N57 | Xem thông báo chung vào ngày hết hạn / sang ngày hôm sau | Vẫn hiện / tự ẩn, cán bộ vẫn thấy và gia hạn được |
+| N58 | Có tin ghim và nhiều tin mới hơn | Tin ghim đứng trước, còn lại theo thứ tự mới nhất |
+| N59 | Khách đọc thông báo chung / sinh viên gọi API đăng, sửa, gỡ | Đọc được, không có tên người đăng / bị từ chối |
+| N60 | Đăng tin thiếu nội dung hoặc ngày hết hạn đã qua / sửa tin đã gỡ | Báo lỗi ở đúng ô / báo không tìm thấy |
+| N61 | Cán bộ xóa đợt nháp / sinh viên gọi API xóa | Đợt mất hẳn, nhật ký có đúng một dòng ghi tên đợt / bị từ chối |
+| N62 | Xóa đợt đang mở, đã đóng, hoàn tất, đã hủy hoặc đợt nháp có dữ liệu liên quan | Bị từ chối, dữ liệu giữ nguyên |
+| N63 | Một cán bộ mở đăng ký cùng lúc người khác xóa đợt nháp | Chỉ một thao tác thành công |

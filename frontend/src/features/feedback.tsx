@@ -12,6 +12,7 @@ import { useData } from "@/lib/use-data";
 
 type FeedbackItem = {
   id: string;
+  studentId?: string;
   studentCode: string;
   fullName: string;
   activityId: string | null;
@@ -191,7 +192,9 @@ export function FeedbackPanel({ session }: { session: Session }) {
             </EmptyState> : data.items.map(item => (
               <article className="card feedback-item" key={item.id}>
                 <div className="row between">
-                  <span className="feedback-meta">{admin && <strong>{studentName(item.fullName)} · {item.studentCode} · </strong>}{time(item.submittedAt)}</span>
+                  <span className="feedback-meta">{admin && <strong>{item.studentId
+                    ? <Link className="cell-title" href={"/admin/students/" + item.studentId}>{studentName(item.fullName)} · {item.studentCode}</Link>
+                    : <>{studentName(item.fullName)} · {item.studentCode}</>} · </strong>}{time(item.submittedAt)}</span>
                   <span className={"badge " + (item.reply ? "status-completed" : "status-closed")}>
                     {item.reply ? "Đã phản hồi" : "Chờ phản hồi"}
                   </span>

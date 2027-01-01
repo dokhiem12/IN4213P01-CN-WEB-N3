@@ -235,6 +235,15 @@ test("Certificate print template renders reduced target, blank gender when unset
   await expect(sheet.getByTestId("certificate-male-count")).toHaveText("");
   await expect(sheet).toContainText("10,5 buổi");
   await expect(sheet).toContainText("10 buổi (áp dụng mức giảm lao động)");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 760 });
+    const name = sheet.locator(".certificate-fullname");
+    await expect(name).toBeVisible();
+    expect((await name.boundingBox())!.width).toBeGreaterThan(200);
+    expect(await sheet.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  }
+  await page.emulateMedia({ media: "print" });
+  await expect(sheet.locator(".certificate-fields")).toHaveCSS("display", "grid");
   await expect(sheet).toContainText("DEMO – không có giá trị pháp lý.");
 });
 

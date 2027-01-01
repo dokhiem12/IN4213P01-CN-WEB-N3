@@ -52,22 +52,34 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
     }
 
     public async Task<Page<HistoryItem>> HistoryAsync(Guid studentId, RegistrationStatus? status, int page,
-        DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
+        DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct, HistoryView? view, DateTimeOffset now)
     {
         var query = History(studentId);
+        var completed = CompletedRegistrations();
+        query = view switch
+        {
+            HistoryView.Participations => query.Where(x => x.Status != RegistrationStatus.Cancelled),
+            HistoryView.Upcoming => Upcoming(query, now),
+            HistoryView.Completed => query.Where(x => completed.Any(r => r.Id == x.Id)),
+            HistoryView.Credited => query.Where(x => x.RecognizedSessions > 0),
+            _ => query
+        };
         if (status.HasValue) query = query.Where(x => x.Status == status.Value);
         if (from.HasValue) query = query.Where(x => x.EndAt > from.Value);
         if (to.HasValue) query = query.Where(x => x.StartAt < to.Value);
-        var rows = await query.OrderByDescending(x => x.StartAt).ThenBy(x => x.Id)
+        var ordered = view == HistoryView.Upcoming ? query.OrderBy(x => x.StartAt) : query.OrderByDescending(x => x.StartAt);
+        var rows = await ordered.ThenBy(x => x.Id)
             .Skip(Page<HistoryItem>.Offset(page)).Take(Page<HistoryItem>.Size + 1).ToListAsync(ct);
         return Page<HistoryItem>.From(rows, page);
     }
 
-    public async Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, int page, CancellationToken ct)
+    public async Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, RegistrationStatus? status, int page,
+        CancellationToken ct)
     {
         // Lọc trước, chia trang sau.
-        var rows = await History(studentId)
-            .Where(x => db.ParticipationReviews.Any(r => r.RegistrationId == x.Id))
+        var query = History(studentId).Where(x => db.ParticipationReviews.Any(r => r.RegistrationId == x.Id));
+        if (status.HasValue) query = query.Where(x => x.Status == status.Value);
+        var rows = await query
             .OrderByDescending(x => x.StartAt).ThenBy(x => x.Id)
             .Skip(Page<HistoryItem>.Offset(page)).Take(Page<HistoryItem>.Size + 1).ToListAsync(ct);
         return Page<HistoryItem>.From(rows, page);
@@ -110,7 +122,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                                   new ParticipationReviewDto(review.Rating, review.Comment, review.ReviewedAt), false,
                               (LocationCheckStatus?)attendance.CheckInLocationStatus, attendance.CheckInDistanceMeters,
                               attendance.CheckInAccuracyMeters, (LocationCheckStatus?)attendance.CheckOutLocationStatus,
-                              attendance.CheckOutDistanceMeters, attendance.CheckOutAccuracyMeters))
+                              attendance.CheckOutDistanceMeters, attendance.CheckOutAccuracyMeters, student.Id))
             .Skip(Page<ActivityRegistration>.Offset(page)).Take(Page<ActivityRegistration>.Size + 1).ToListAsync(ct);
         return Page<ActivityRegistration>.From(rows, page);
     }
@@ -211,11 +223,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
                            join result in db.Results on registration.Id equals result.RegistrationId
                            where result.RecognizedSessions == null
                            select result.RecognizedHours).SumAsync(ct) ?? 0;
-        var fixes = EffectiveCorrections();
-        var count = await completed.CountAsync(x =>
-            fixes.Any(c => c.RegistrationId == x.Id && c.NewSessions > 0) ||
-            (!fixes.Any(c => c.RegistrationId == x.Id) && db.Results.Any(r =>
-                r.RegistrationId == x.Id && (r.RecognizedSessions == null || r.RecognizedSessions > 0))), ct);
+        var count = await CompletedRegistrations().CountAsync(x => x.StudentId == studentId, ct);
         return new LaborTotals(hours, count, sessions);
     }
 
@@ -223,7 +231,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
     {
         var totals = await GetTotalsAsync(studentId, ct);
         var registrations = await NotCancelled(db).CountAsync(x => x.StudentId == studentId, ct);
-        var upcomingQuery = History(studentId).Where(x => x.Status == RegistrationStatus.Registered && x.StartAt > now);
+        var upcomingQuery = Upcoming(History(studentId), now);
         var upcomingCount = await upcomingQuery.CountAsync(ct);
         var upcoming = await upcomingQuery.OrderBy(x => x.StartAt).ThenBy(x => x.Id).Take(10).ToListAsync(ct);
         var cancellations = await History(studentId).Where(x => x.ActivityCancellationReason != null)
@@ -237,11 +245,7 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         var students = await db.Students.CountAsync(ct);
         var activities = await db.Activities.CountAsync(ct);
         var registrations = await NotCancelled(db).CountAsync(ct);
-        var fixes = EffectiveCorrections();
-        var completed = await db.Registrations.CountAsync(x => x.Status == RegistrationStatus.Completed && (
-            fixes.Any(c => c.RegistrationId == x.Id && c.NewSessions > 0) ||
-            (!fixes.Any(c => c.RegistrationId == x.Id) && db.Results.Any(r =>
-                r.RegistrationId == x.Id && r.RecognizedSessions != 0))), ct);
+        var completed = await CompletedRegistrations().CountAsync(ct);
         var recent = await ActivityRepository.WithCounts(db.Activities.AsNoTracking()
             .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Take(6), db).ToListAsync(ct);
         // Same rule as LaborActivity.PhaseAt: published, not finalized and already ended.
@@ -249,6 +253,34 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
             (x.Status == ActivityStatus.Open || x.Status == ActivityStatus.Closed) && (x.EndedEarlyAt ?? x.EndAt) <= now, ct);
         return new(students, activities, registrations, completed,
             recent.Select(x => ActivityService.Describe(x.Activity, x.Count, now)).ToArray(), awaitingResults);
+    }
+
+    private static IQueryable<HistoryItem> Upcoming(IQueryable<HistoryItem> items, DateTimeOffset now) =>
+        items.Where(x => x.Status == RegistrationStatus.Registered && x.StartAt > now);
+
+    // Both dashboards and their detail lists count legacy results and the latest approved correction.
+    private IQueryable<LaborRegistration> CompletedRegistrations()
+    {
+        var fixes = EffectiveCorrections();
+        return db.Registrations.Where(x => x.Status == RegistrationStatus.Completed && (
+            fixes.Any(c => c.RegistrationId == x.Id && c.NewSessions > 0) ||
+            (!fixes.Any(c => c.RegistrationId == x.Id) && db.Results.Any(r =>
+                r.RegistrationId == x.Id && (r.RecognizedSessions == null || r.RecognizedSessions > 0)))));
+    }
+
+    public async Task<Page<DashboardRegistration>> DashboardRegistrationsAsync(bool completedOnly, int page, CancellationToken ct)
+    {
+        var completed = CompletedRegistrations();
+        var registrations = completedOnly ? completed : NotCancelled(db);
+        var rows = await (from item in registrations
+                          join student in db.Students on item.StudentId equals student.Id
+                          join activity in db.Activities on item.ActivityId equals activity.Id
+                          orderby item.RegisteredAt descending, item.Id
+                          select new DashboardRegistration(item.Id, student.Id, student.StudentCode, student.FullName,
+                              activity.Id, activity.Title, item.RegisteredAt, item.Status,
+                              !completedOnly && item.Status == RegistrationStatus.Completed && !completed.Any(r => r.Id == item.Id)))
+            .Skip(Page<DashboardRegistration>.Offset(page)).Take(Page<DashboardRegistration>.Size + 1).ToListAsync(ct);
+        return Page<DashboardRegistration>.From(rows, page);
     }
 
     private IQueryable<AttendanceCorrection> EffectiveCorrections() =>
