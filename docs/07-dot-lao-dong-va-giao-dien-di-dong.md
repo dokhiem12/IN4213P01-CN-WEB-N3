@@ -1,5 +1,7 @@
 # 7. Đợt lao động và giao diện di động
 
+**Trạng thái · Đã triển khai (DEMO).** Quy tắc hiện hành nằm ở [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md). Các chỗ ghi “hiện tại”, “đề xuất” bên dưới là bối cảnh lúc lập kế hoạch.
+
 **Mục tiêu.** Cán bộ chuẩn bị nhanh đợt mới. Sinh viên dễ tìm đúng đợt còn nhận đăng ký và hoàn thành thao tác trên điện thoại.
 
 ## 7.1. Nhân bản đợt lao động cũ

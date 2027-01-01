@@ -27,6 +27,9 @@ public enum NotificationType
     ActivityReminder,
     ResultCorrected,
     CorrectionSubmitted,
+
+    // Sent by an organizer to chosen students
+    ActivityAnnouncement,
 }
 
 public sealed class Notification

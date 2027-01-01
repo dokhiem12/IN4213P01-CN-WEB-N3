@@ -51,7 +51,7 @@ public sealed class ClassRequestRepository(LaborDbContext db) : IClassRequestRep
     public async Task<Page<ClassmateDto>> SearchClassmatesAsync(string className, string? search, int page,
         CancellationToken ct)
     {
-        var query = db.Students.AsNoTracking().Where(x => x.ClassName == className);
+        var query = db.Students.AsNoTracking().Where(x => x.ClassName == className && x.LockedAt == null);
         if (!string.IsNullOrEmpty(search))
         {
             var pattern = PostgresSearch.Pattern(search);

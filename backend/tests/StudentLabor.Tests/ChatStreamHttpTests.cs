@@ -51,6 +51,11 @@ public sealed class ChatStreamHttpTests(ApiTestFixture fixture) : IClassFixture<
         foreach (var (client, route, recognized) in new[] { (clientA, routeA, 3), (clientB, routeB, 0) })
         {
             fixture.Database.Ai.Replies.Enqueue(new("", [new("progress", "GetMyLaborTotals", "{}")]));
+            fixture.Database.Ai.Replies.Enqueue(new(JsonSerializer.Serialize(new
+            {
+                answer = $"Bạn đã có {recognized} buổi và còn thiếu {18 - recognized} buổi so với mốc DEMO.",
+                citationChunkIds = Array.Empty<Guid>()
+            }), []));
             using var response = await client.PostAsJsonAsync(route, new { message = "Tôi còn thiếu bao nhiêu buổi?" });
             response.EnsureSuccessStatusCode();
             Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
@@ -83,7 +88,7 @@ public sealed class ChatStreamHttpTests(ApiTestFixture fixture) : IClassFixture<
         var route = await NewConversationAsync(client);
         fixture.Database.Ai.Reset();
         fixture.Database.Ai.FailModerationAt = 2;
-        using var response = await client.PostAsJsonAsync(route, new { message = "Bạn hỗ trợ gì?" });
+        using var response = await client.PostAsJsonAsync(route, new { message = "Khi nào có kết quả lao động?" });
         response.EnsureSuccessStatusCode();
         var events = await response.Content.ReadAsStringAsync();
         Assert.Contains("event: processing\n", events);

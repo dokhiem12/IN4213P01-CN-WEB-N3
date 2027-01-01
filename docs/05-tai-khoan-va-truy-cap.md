@@ -1,5 +1,7 @@
 # 5. Tài khoản và truy cập
 
+**Trạng thái · Đã triển khai (DEMO).** Quy tắc hiện hành nằm ở [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md). Các chỗ ghi “hiện tại”, “đề xuất” bên dưới là bối cảnh lúc lập kế hoạch. Riêng mục 5.4 cần cấu hình SMTP mới gửi được thư.
+
 **Mục tiêu.** Sinh viên và cán bộ có thể sử dụng hệ thống ổn định khi cả lớp dùng chung Wi-Fi. Sinh viên quên mật khẩu có thể tự khôi phục qua email trường.
 
 ## 5.1. Giữ phiên đăng nhập khi tải lại trang

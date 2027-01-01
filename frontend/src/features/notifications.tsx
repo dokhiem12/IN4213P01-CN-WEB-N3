@@ -32,6 +32,7 @@ function resolveNotificationHref(item: NotificationItem, role: "Admin" | "Studen
     case "AssignedToActivity":
     case "ActivityCancelled":
     case "ActivityReminder":
+    case "ActivityAnnouncement":
       return item.referenceId
         ? `${isAdmin ? "/admin" : "/student"}/activities/${item.referenceId}`
         : isAdmin ? "/admin/activities" : "/student/activities";

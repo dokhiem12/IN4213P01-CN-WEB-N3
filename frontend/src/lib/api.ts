@@ -158,6 +158,8 @@ export type Student = {
   gender?: keyof typeof studentGenders | null;
   totalRecognizedSessions: number;
   isClassRepresentative?: boolean;
+  lockedAt?: string | null;
+  lockReason?: string | null;
 };
 export type AttendanceVisitKind = "CheckIn" | "CheckOut";
 export type LocationCheckStatus = "Verified" | "OutOfRange" | "Unavailable" | "NotConfigured";
@@ -313,7 +315,35 @@ export type NotificationType =
   | "ClassRepresentativeChanged"
   | "ActivityReminder"
   | "ResultCorrected"
-  | "CorrectionSubmitted";
+  | "CorrectionSubmitted"
+  | "ActivityAnnouncement";
+export type AnnouncementInput = {
+  kind: "Invitation" | "Participants";
+  faculty?: string;
+  className?: string;
+  onlyMissingSessions?: boolean;
+  note?: string;
+};
+export type Announcement = {
+  id: string;
+  kind: AnnouncementInput["kind"];
+  faculty: string | null;
+  className: string | null;
+  onlyMissingSessions: boolean;
+  note: string | null;
+  recipientCount: number;
+  sentByName: string;
+  sentAt: string;
+};
+export type AnnouncementOverview = {
+  remaining: number;
+  maxPerActivity: number;
+  minHoursBetween: number;
+  nextAllowedAt: string | null;
+  invitationBlock: string | null;
+  canFilterMissingSessions: boolean;
+  items: Announcement[];
+};
 export type NotificationItem = {
   id: string;
   type: NotificationType;
@@ -376,6 +406,7 @@ export const labels: Record<string, string> = {
   ASSIGNMENT_ONLY: "Nhận theo danh sách",
   REMOVED_BY_ORGANIZER: "Đã bị loại khỏi đợt",
   PARTICIPANT_NOT_ELIGIBLE: "Không thuộc đối tượng tham gia",
+  STUDENT_LOCKED: "Tài khoản đang bị khóa",
   GENDER_PROFILE_MISSING: "Chưa cập nhật giới tính",
   GENDER_NOT_ELIGIBLE: "Không thuộc đối tượng giới tính",
   CLASS_PRIORITY_WINDOW: "Đang ưu tiên lớp tổ chức",
@@ -466,6 +497,19 @@ export function redeemQrCheckIn(
 
 let cachedCsrfToken: string | null = null;
 
+// The server extends the session of a user who is still working. Keyed by the token received at login,
+// so every component can keep using the session object it already holds.
+const renewedTokens = new Map<string, string>();
+
+function currentToken(session: Session): string {
+  return renewedTokens.get(session.accessToken) ?? session.accessToken;
+}
+
+function keepRenewedToken(response: Response, session: Session | null) {
+  const token = response.headers.get("X-Renewed-Token");
+  if (token && session?.accessToken) renewedTokens.set(session.accessToken, token);
+}
+
 function readCookie(name: string): string | null {
   if (typeof document === "undefined") return null;
   const prefix = name + "=";
@@ -527,7 +571,7 @@ async function apiUpload<T>(path: string, file: File, session: Session): Promise
       method: "POST",
       credentials: "include",
       headers: {
-        ...(session.accessToken ? { Authorization: "Bearer " + session.accessToken } : {}),
+        ...(session.accessToken ? { Authorization: "Bearer " + currentToken(session) } : {}),
         ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
       },
       body: formData,
@@ -536,6 +580,7 @@ async function apiUpload<T>(path: string, file: File, session: Session): Promise
   );
   const headerCsrf = response.headers.get("X-CSRF-Token");
   if (headerCsrf) cachedCsrfToken = headerCsrf;
+  keepRenewedToken(response, session);
   if (!response.ok) {
     if (response.status === 401)
       window.dispatchEvent(new Event("session-expired"));
@@ -648,7 +693,7 @@ export async function apiRequest(
       method,
       credentials: "include",
       headers: {
-        ...(session?.accessToken ? { Authorization: "Bearer " + session.accessToken } : {}),
+        ...(session?.accessToken ? { Authorization: "Bearer " + currentToken(session) } : {}),
         ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
         ...(accept ? { Accept: accept } : {}),
@@ -660,6 +705,7 @@ export async function apiRequest(
   );
   const headerCsrf = response.headers.get("X-CSRF-Token");
   if (headerCsrf) cachedCsrfToken = headerCsrf;
+  keepRenewedToken(response, session);
   if (!response.ok) {
     if (response.status === 401 && session)
       window.dispatchEvent(new Event("session-expired"));

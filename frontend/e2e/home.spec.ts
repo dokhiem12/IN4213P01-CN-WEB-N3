@@ -3,7 +3,9 @@ import { expect, test } from "@playwright/test";
 test("Khách xem hướng dẫn và hỏi đáp mà không gọi API riêng tư", async ({ page }) => {
   const apiRequests: string[] = [];
   page.on("request", request => {
-    if (new URL(request.url()).pathname.startsWith("/api/")) apiRequests.push(request.method());
+    const path = new URL(request.url()).pathname;
+    // auth/me only asks whether this browser is already signed in.
+    if (path.startsWith("/api/") && path !== "/api/auth/me") apiRequests.push(path);
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

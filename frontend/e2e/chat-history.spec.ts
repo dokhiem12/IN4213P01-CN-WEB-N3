@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { openSection } from "./open-section";
+import { mockSession } from "./mock-session";
 
 test("Chat pagination and switching conversations clear stale messages", async ({ page }) => {
   let releaseHistory: () => void = () => {};
@@ -51,11 +53,12 @@ test("Chat pagination and switching conversations clear stale messages", async (
     await route.fulfill({ json: data });
   });
 
+  await mockSession(page);
   await page.goto("/login");
   await page.getByLabel("Tên đăng nhập").fill("test.demo");
   await page.getByLabel("Mật khẩu", {exact: true}).fill("test-only-password");
   await page.getByRole("button", {name: "Đăng nhập", exact: true}).click();
-  await page.getByRole("navigation").getByRole("link", {name: "Trợ lý AI", exact: true}).click();
+  await openSection(page, "Trợ lý AI");
   await expect(page.getByLabel("Hội thoại", {exact: true})).toHaveValue("conversation-0");
   await expect(page.getByText("Tin mới 0", {exact: true})).toBeVisible();
   await page.getByRole("region", {name: "Phân trang tin nhắn"}).getByRole("button", {name: "Trang sau"}).click();
@@ -71,11 +74,12 @@ test("Chat pagination and switching conversations clear stale messages", async (
   await expect(page.getByLabel("Hội thoại", {exact: true}).locator("option")).toHaveCount(2);
   expect(requestedPages).toContain("conversations:2");
   expect(requestedPages).toContain("messages:2");
+  await mockSession(page);
   await page.goto("/login");
   await page.getByLabel("Tên đăng nhập").fill("test.demo");
   await page.getByLabel("Mật khẩu", {exact: true}).fill("test-only-password");
   await page.getByRole("button", {name: "Đăng nhập", exact: true}).click();
-  await page.getByRole("navigation").getByRole("link", {name: "Trợ lý AI", exact: true}).click();
+  await openSection(page, "Trợ lý AI");
   await expect(page.getByLabel("Hội thoại", {exact: true})).toHaveValue("conversation-0");
   await expect(page.getByText("Tin mới 0", {exact: true})).toBeVisible();
 
@@ -83,7 +87,7 @@ test("Chat pagination and switching conversations clear stale messages", async (
   const buttons = suggestions.getByRole("button");
   const thread = page.getByRole("region", {name: "Tin nhắn hội thoại"});
   const composer = page.getByRole("textbox", {name: "Câu hỏi"});
-  await expect(buttons).toHaveCount(3);
+  await expect(buttons).toHaveCount(6);
   expect(await thread.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
     await thread.evaluate((element) => element.clientHeight)
   );
@@ -111,7 +115,8 @@ test("Chat pagination and switching conversations clear stale messages", async (
     const buttonTops = await buttons.evaluateAll((elements) =>
       elements.map((element) => element.getBoundingClientRect().top)
     );
-    expect(new Set(buttonTops).size).toBe(1);
+    // Six suggestions may take two rows on a phone, never more.
+    expect(new Set(buttonTops).size).toBeLessThanOrEqual(width > 1000 ? 1 : 2);
   }
   await suggestions.getByRole("button", {name: "Đăng ký và điểm danh"}).click();
   await expect(composer).toHaveValue("Quy trình đăng ký và điểm danh lao động như thế nào?");
@@ -177,11 +182,12 @@ test("Chat renders a fragmented SSE frame and reloads the completed progress car
     };
   }, turn);
 
+  await mockSession(page);
   await page.goto("/login");
   await page.getByLabel("Tên đăng nhập").fill("test.demo");
   await page.getByLabel("Mật khẩu", { exact: true }).fill("test-only-password");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await page.getByRole("navigation").getByRole("link", { name: "Trợ lý AI", exact: true }).click();
+  await openSection(page, "Trợ lý AI");
   await page.getByLabel("Hiện dần câu trả lời", { exact: true }).check();
   await page.getByRole("textbox", { name: "Câu hỏi" }).fill(question);
   await page.getByRole("button", { name: "Gửi", exact: true }).click();

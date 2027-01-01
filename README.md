@@ -1,12 +1,12 @@
 # Hệ thống Quản lý & Đăng ký Lao động Sinh viên Số
 
-MVP môn Công nghệ Web, theo đặc tả v1.1 trong repo. Dữ liệu seed và tài liệu kiến thức đều là DEMO.
+Bài tập lớn môn Công nghệ Web, theo [đặc tả nghiệp vụ mở rộng](DAC_TA_NGHIEP_VU_MO_RONG.md). Đặc tả v1.1 là bản demo giữa kỳ. Dữ liệu seed và tài liệu kiến thức đều là DEMO.
 
 ## Hiện trạng
 
 Backend gồm bốn project Domain, Application, Infrastructure, WebAPI, target net10.0. Frontend dùng Next.js 16.4.6 App Router, React 19, TypeScript, Tailwind và Button theo cấu trúc shadcn/ui. PostgreSQL 17 và pgvector 0.8.1 chạy trong Docker Compose.
 
-Đã có API và giao diện đăng nhập, quản lý sinh viên, quản lý đợt, đăng ký, điểm danh, công nhận buổi, dashboard và hội thoại AI. Migration, seed và các test nằm trong repo. Bảng bằng chứng và việc còn lại nằm trong [verification.md](docs/verification.md).
+Đã có API và giao diện đăng nhập, quản lý sinh viên, quản lý đợt, đăng ký, điểm danh, công nhận buổi, điểm danh QR, nhập sinh viên từ Excel, khóa tài khoản, giấy xác nhận, phiếu điều chỉnh, nhắc lịch, nhật ký, báo cáo, dashboard và hội thoại AI. Migration, seed và các test nằm trong repo. Bảng bằng chứng và việc còn lại nằm trong [verification.md](docs/verification.md).
 
 ### Luồng đăng ký và công nhận của bài tập lớn
 
@@ -18,7 +18,7 @@ Backend gồm bốn project Domain, Application, Infrastructure, WebAPI, target 
 - Theo mô tả quy trình hiện tại: form đợt có **Loại công việc** và không cho xếp lịch vào khung giờ dành cho thống kê. Mặc định là chiều thứ Bảy 13:00–17:00 (DEMO); đổi bằng `LaborSchedule__ReservedDay` (tên thứ tiếng Anh, ví dụ `Sunday`, hoặc `None` để tắt), `LaborSchedule__ReservedFrom` và `LaborSchedule__ReservedTo` (định dạng `HH:mm`). Trên **Điểm danh & kết quả**, check-in sau giờ bắt đầu quá 15 phút được đánh dấu đến muộn. Admin chọn sinh viên để **phân khu vực**, bấm **Nghiệm thu** một khu vực để check-out cả khu vực, và dùng **Xử lý khi trời mưa** để công nhận đủ buổi cho người có mặt và kết thúc sớm đợt. Khi ghi nhầm, nút **Hoàn tác ghi nhận mưa** gỡ các kết quả do mưa khỏi sổ buổi, áp dụng khi đợt chưa hoàn tất và chưa sinh viên liên quan nào có giấy còn hiệu lực. Mỗi khu vực có thể có một sinh viên **phụ trách khu vực**. Ô **Chỉ hiện sinh viên đến muộn** lọc danh sách điểm danh.
 - Admin bấm tên sinh viên trong danh sách để mở trang chi tiết, xem hồ sơ, lịch sử lao động, điểm danh, đánh giá, quyết định giảm và giấy xác nhận; **Sửa** vẫn mở riêng form hồ sơ. Tại trang chi tiết, Admin ghi **giảm lao động** (số buổi phải đạt sau giảm và căn cứ minh chứng, không ghi chẩn đoán). Trang **Giấy xác nhận** liệt kê sinh viên đủ buổi để cấp giấy và ghi nhận sinh viên đã nhận giấy từ ngày hôm sau. Bấm số giấy để mở bản in có nhãn "DEMO – không có giá trị pháp lý". Giấy chưa nhận có thể **Thu hồi** kèm lý do rồi cấp lại với số lần cấp tiếp theo. **Tổng quan** của Admin báo số sinh viên đang chờ cấp giấy. Sinh viên xem tiến độ và trạng thái giấy ở **Tổng quan**.
 
-Trước khi chạy nhánh bài tập lớn trên cơ sở dữ liệu đã dùng cho bản giữa kỳ, chạy lệnh `--migrate` ở phần dưới. Các thay đổi schema giữ dữ liệu hiện có. Sau khi migrate, dùng `--ingest` để cập nhật kho hỏi đáp DEMO lên bản 1.7.
+Trước khi chạy nhánh bài tập lớn trên cơ sở dữ liệu đã dùng cho bản giữa kỳ, chạy lệnh `--migrate` ở phần dưới. Các thay đổi schema giữ dữ liệu hiện có. Sau khi migrate, dùng `--ingest` để cập nhật kho hỏi đáp DEMO lên bản 1.8.
 
 ### Đánh giá, góp ý và phản hồi (DEMO)
 
@@ -39,6 +39,18 @@ Với DB đã có dữ liệu, nạp `. ./scripts/local-env.ps1` rồi chạy `d
 - Cán bộ mở **Yêu cầu theo lớp**, xem yêu cầu **Chờ duyệt** rồi **Duyệt và tạo đợt**, **Yêu cầu chỉnh sửa** hoặc **Từ chối** (hai thao tác sau cần lý do). Khi duyệt, hệ thống tạo và mở đợt rồi gán danh sách bằng cùng quy tắc với gán danh sách thông thường. Cán bộ chọn cách bổ sung suất trống: tắt, cùng lớp, cùng khoa, toàn trường, hoặc ưu tiên cùng lớp rồi mở toàn trường.
 - Mốc DEMO nằm trong `ClassRequests` của `appsettings.json`: `SubmitLeadHours` (mặc định 72 giờ trước buổi mong muốn), `ApproveLeadHours` (đợt bắt đầu sau lúc duyệt ít nhất 48 giờ) và `PriorityHours` (ưu tiên lớp 12 giờ kể từ lúc duyệt), giá trị 0–720. Đổi qua biến môi trường `ClassRequests__SubmitLeadHours`, `ClassRequests__ApproveLeadHours` và `ClassRequests__PriorityHours`.
 - API sinh viên: `GET /api/class-requests/status`, `GET /api/class-requests/classmates?search=&page=`, `GET|POST /api/class-requests`, `GET|PUT /api/class-requests/{id}`, `POST /api/class-requests/{id}/submit`. API cán bộ: `GET /api/admin/class-requests?status=&page=`, `GET /api/admin/class-requests/{id}`, `POST .../{id}/approve` với `activity` (thân giống tạo đợt) và `supplement` (`None`, `SameClass`, `SameFaculty`, `WholeSchool`, `ClassPriorityThenSchool`), `POST .../{id}/request-revision` và `POST .../{id}/reject` với `reason`, `PUT /api/admin/students/{id}/class-representative` với `isClassRepresentative`.
+
+### Khóa tài khoản sinh viên đã nghỉ học (DEMO)
+
+Cán bộ mở **Sinh viên → chi tiết sinh viên → Thông tin cá nhân**, ghi lý do rồi khóa. Sinh viên bị đăng xuất ngay và không đăng nhập lại được; lịch sử, số buổi và giấy được giữ nguyên. Đăng ký của đợt sắp tới không tự hủy. Mở khóa ở cùng chỗ.
+
+API: `POST /api/admin/students/{id}/lock` với `reason`, và `DELETE` cùng đường dẫn để mở khóa. Với DB cũ, chạy `--migrate` để thêm hai cột của migration `AddStudentAccountLock`; dữ liệu cũ giữ nguyên.
+
+### Gửi thông báo về đợt lao động (DEMO)
+
+Cán bộ mở chi tiết đợt và bấm **Gửi thông báo**. Chọn **Mời đăng ký** (có thể lọc theo khoa, lớp, người còn thiếu buổi) hoặc **Nhắn người đã đăng ký**, thêm lời nhắn, bấm **Xem trước** rồi gửi. Khi mở đăng ký, đánh dấu **Báo cho sinh viên phù hợp khi mở đăng ký** để mời ngay. Sinh viên nhận ở chuông thông báo.
+
+Mỗi đợt gửi tối đa 3 lần, cách nhau ít nhất 6 giờ; đổi bằng `Announcements__MaxPerActivity` (1–20) và `Announcements__MinHoursBetween` (0–168). API: `GET` và `POST /api/admin/activities/{id}/announcements`, xem trước bằng `POST .../announcements/preview` với `kind` (`Invitation`, `Participants`), `faculty`, `className`, `onlyMissingSessions`, `note`. Với DB cũ, chạy `--migrate` để thêm bảng của migration `AddActivityAnnouncements`.
 
 ## Khởi động local trên Windows
 
@@ -72,7 +84,7 @@ Mở [trang chủ](http://localhost:3000/) để xem hướng dẫn và hỏi đ
 Chỉ cán bộ cấp tài khoản trong **Sinh viên → Thêm sinh viên**. Chọn tên hoặc **Sửa** để xem thông tin tài khoản, cập nhật ngành học, khóa học, email trường và số điện thoại. Dữ liệu bổ sung có thể để trống. Khi thử nghiệm chỉ dùng dữ liệu giả lập DEMO.
 
 1. Tại [Đăng nhập](http://localhost:3000/login), sinh viên chọn **Quên mật khẩu?** rồi gửi mã sinh viên qua `POST /api/auth/forgot-password`. API trả 202 dù mã sinh viên có tồn tại hay không. Gửi lại không làm mất hiệu lực mã đang dùng.
-2. Cán bộ mở **Sinh viên → Khôi phục mật khẩu** (`GET /api/admin/password-resets`), xác minh danh tính qua kênh chính thức của trường rồi chọn **Cấp mã** (`POST /api/admin/password-resets/{id}/issue`). Chuyển mã riêng cho đúng sinh viên. Mã chỉ hiển thị một lần, hệ thống không gửi email hay SMS. Cán bộ có thể hủy yêu cầu và mã qua `DELETE /api/admin/password-resets/{id}`.
+2. Cán bộ mở **Sinh viên → Khôi phục mật khẩu** (`GET /api/admin/password-resets`), xác minh danh tính qua kênh chính thức của trường rồi chọn **Cấp mã** (`POST /api/admin/password-resets/{id}/issue`). Chuyển mã riêng cho đúng sinh viên. Mã này chỉ hiển thị một lần và không được gửi tự động. Cán bộ có thể hủy yêu cầu và mã qua `DELETE /api/admin/password-resets/{id}`.
 3. Sinh viên chọn **Tôi đã có mã**, nhập mã sinh viên, mã khôi phục và mật khẩu mới 6–256 ký tự. `POST /api/auth/reset-password` nhận mã trong 15 phút từ khi cấp, chỉ cho dùng một lần và vô hiệu hóa phiên cũ sau khi đổi thành công. Mỗi IP được gửi tối đa 6 yêu cầu/phút cho từng API công khai này. Khi mã hết hạn, cán bộ tải lại danh sách để cấp lại.
 
 Với DB cũ, nạp `. ./scripts/local-env.ps1` và chạy `dotnet run --project backend/src/StudentLabor.WebAPI -- --migrate` trước khi khởi động lại API. Migration `SchoolAccountsAndPasswordRecovery` giữ hồ sơ cũ và bảng yêu cầu đăng ký cũ để đối chiếu. Các API đăng ký và duyệt đăng ký đã đóng. Không cần seed lại.
@@ -82,6 +94,19 @@ Tại [trang đăng nhập](http://localhost:3000/login), tài khoản seed gồ
 Sau khi lấy thay đổi `package.json`/lockfile, chạy lại `npm ci` trong `frontend`. Next.js và `eslint-config-next` được pin cùng bản 16.4.6; bản vá đã được kiểm tra với Node 24.19.0 và React 19.2.4. `npm run typecheck` chạy `next typegen` trước TypeScript để tự sinh kiểu route. `next-env.d.ts` là file Next tự sinh, không đưa vào Git hoặc chỉnh tay; cache/types của các suite trình duyệt vẫn tách tại `.next-workflow`. Tài liệu dành cho agent được Next tự tạo trong `frontend/AGENTS.md`.
 
 Seed chạy trong Development, chỉ khởi tạo dữ liệu demo trên DB trống. Với DB đã cấp tài khoản cũ, chạy `dotnet run --project backend/src/StudentLabor.WebAPI -- --seed` trong Development sau khi nạp môi trường local. Lệnh đổi tên đăng nhập `demo.admin` thành `admin` và `demo.student.a` thành `sinhvien1` trong một giao dịch, giữ nguyên ID, mật khẩu, quyền và lịch sử. Lệnh dừng nếu tên mới bị trùng hoặc không nhận diện được cặp gốc. Chạy lại sau khi đổi tên sẽ giữ nguyên dữ liệu. `DemoPassword` trong file local cần khớp mật khẩu tài khoản DEMO trong DB; chỉ sửa file không tự đổi mật khẩu trong DB. Yêu cầu mật khẩu seed dài 6–256 ký tự được kiểm tra khi khởi tạo DB trống, và khi phải tạo thêm `admin2` cho DB cũ (người duyệt phiếu điều chỉnh). Máy đã có dữ liệu cũ cần chạy lại `--seed` để có `admin2`; `admin2` dùng `Demo:Password` hiện tại, nếu mật khẩu này không đủ dài thì lệnh báo lỗi và không đổi gì. Các ngày hoạt động dựa trên ngày Việt Nam lúc seed lần đầu. Đổi ngày demo cần một DB demo trống riêng. Script không có thao tác reset DB.
+
+### Gửi OTP qua email
+
+Mặc định gửi email đang tắt, khi đó sinh viên dùng mã do cán bộ cấp. Để thử gửi thư thật, chuẩn bị một hộp thư phụ và **mật khẩu ứng dụng** của nó (với Gmail: bật xác minh hai bước rồi tạo tại `https://myaccount.google.com/apppasswords`), sau đó chạy tại gốc repo
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+./scripts/test-live-email.ps1
+```
+
+Lần đầu script hỏi địa chỉ và mật khẩu ứng dụng, lưu vào `.local/smtp.json` (đã mã hóa theo tài khoản Windows và gitignore), rồi gửi một thư OTP thật về chính hộp thư đó. Thêm `-To dia-chi@example.com` để gửi tới nơi khác, `-Reconfigure` để nhập lại tài khoản.
+
+Từ đó `scripts/local-env.ps1` tự bật gửi email khi chạy web. Sinh viên chỉ nhận OTP khi cán bộ đã xác minh email trường trong hồ sơ và tên miền nằm trong `PasswordRecovery__AllowedEmailDomains__0`. Script local đặt sẵn tên miền của hộp thư gửi để thử nghiệm; khi dùng thật cần đổi thành tên miền trường.
 
 ### VS Code báo lỗi restore NuGet
 
@@ -104,7 +129,7 @@ Nếu Solution Explorer chưa tải project, dùng `Ctrl + Shift + P` → `.NET:
 
 Backend đọc biến môi trường hoặc user-secrets. `.env.example` liệt kê các khóa cấu hình. Backend không tự đọc file `.env`. Script `local-env.ps1` tạo cấu hình phục vụ local gồm mật khẩu DB, khóa JWT và mật khẩu tài khoản DEMO. Khi dùng môi trường riêng, cung cấp `ConnectionStrings__DefaultConnection` và `Jwt__SigningKey` có ít nhất 32 byte UTF-8.
 
-Frontend giữ JWT trong bộ nhớ qua AuthProvider chung. Điều hướng giữ phiên, reload yêu cầu đăng nhập lại. Đăng xuất xóa phiên ứng dụng. JWT đã phát hành có TTL mặc định 30 phút và còn hiệu lực đến khi hết hạn. API dùng Bearer header, CORS giới hạn origin, xác thực role và quyền sở hữu tại backend.
+Phiên đăng nhập nằm trong cookie `HttpOnly` nên tải lại trang (F5) không phải đăng nhập lại. Phiên có hạn 30 phút (`Jwt__Minutes`) và tự gia hạn khi người dùng còn thao tác. Không thao tác đến khi hết hạn thì bị đăng xuất, kể cả khi vẫn mở trang, vì việc chuông thông báo tự kiểm tra định kỳ không tính là thao tác. Sau tối đa 8 giờ kể từ lúc nhập mật khẩu (`Jwt__MaxSessionHours`), người dùng phải đăng nhập lại. Đăng xuất xóa cookie; JWT đã phát hành còn hiệu lực đến khi hết hạn. Đổi hoặc đặt lại mật khẩu vô hiệu hóa ngay các phiên cũ. API nhận cookie (kèm mã CSRF cho thao tác ghi) hoặc Bearer header, CORS giới hạn origin, xác thực role và quyền sở hữu tại backend.
 
 Ở Development trên Windows, khóa DataProtection được mã hóa bằng DPAPI theo tài khoản Windows hiện tại. Keyring được lưu trong thư mục .local/data-protection/<tên-tài-khoản> của WebAPI, đã được gitignore. Tách theo tài khoản giúp tiến trình sandbox và tiến trình chạy bằng tài khoản người dùng đọc đúng keyring của mình. Các file khóa cũ của môi trường này đã được mã hóa và chuyển vào thư mục tài khoản đã tạo chúng.
 
@@ -153,6 +178,8 @@ Cùng một key xác thực Chat Completions của Gemini 3.1 Flash-Lite qua Ope
 
 ### Cloudflare Workers AI Free cho bản DEMO
 
+Khi chưa đặt `STUDENT_LABOR_AI_PROVIDER` mà `.local` có đủ hai file Cloudflare bên dưới, `local-env.ps1` tự dùng Cloudflare. Muốn dùng cấu hình trong `.local/ai-provider.json`, đặt `$env:STUDENT_LABOR_AI_PROVIDER = 'openai'` trước khi chạy script.
+
 Trong Cloudflare Dashboard, mở [Workers AI](https://developers.cloudflare.com/workers-ai/get-started/rest-api/), chọn **Use REST API** và tạo token giới hạn trong tài khoản Workers AI. Lưu token vào `.local/cloudflare-workers-ai-token.txt` và Account ID vào `.local/cloudflare-account-id.txt`. Có thể dùng biến môi trường backend `CLOUDFLARE_API_TOKEN` và `CLOUDFLARE_ACCOUNT_ID`. Gói [Workers Free](https://developers.cloudflare.com/workers-ai/platform/pricing/) có hạn mức 10.000 Neurons/ngày.
 
 Mỗi thành viên có thể tạo token riêng. Nếu nhóm dùng chung một token DEMO, chủ tài khoản chia sẻ qua kênh riêng và thành viên lưu vào `.local` trên máy của mình. Sau khi chạy migrate/seed theo phần khởi động local và bật Ollama theo mục bên dưới, chạy từ thư mục gốc để nạp kho kiến thức và mở API bằng profile Cloudflare.
@@ -197,11 +224,11 @@ Cấu hình embedding tương ứng trong object OpenAI của `.local/ai-provide
 }
 ~~~
 
-Sau khi warmup, dùng lệnh ingest bên dưới. Model/dimension được lưu cùng document, truy xuất lọc đúng không gian vector. Truy xuất ưu tiên câu hỏi gốc, rồi dùng truy vấn do model đề xuất khi chưa tìm thấy đoạn đạt ngưỡng.
+Sau khi warmup, dùng lệnh ingest bên dưới. Model/dimension được lưu cùng document, truy xuất lọc đúng không gian vector. Truy xuất bằng cả câu hỏi gốc và truy vấn do model viết lại, gộp kết quả và giữ tối đa 8 đoạn gần nhất.
 
 Profile Qwen hiện đặt `UseJsonResponseFormat=false` do router đôi lúc trả 400 khi ép JSON mode, và `RequireInitialToolCall=true` để lượt tra cứu đầu đi qua công cụ. Backend vẫn parse/validate payload có đúng answer và citationChunkIds, kiểm tra ID nguồn thật, kiểm duyệt đầu ra. Parser hỗ trợ JSON được model bọc Markdown hoặc kèm lời dẫn, từ chối payload có nhiều object/field thừa/ID sai định dạng. Có tối đa một lượt yêu cầu sửa định dạng sau retrieval. FreeLLMAPI có thể trả 429/cooldown, API báo trạng thái thật để thử lại sau.
 
-Các tùy chọn `AiPolicy` có thể cấu hình qua biến môi trường, gồm `TopK` (5), `MaxCosineDistance` (0.45), `PendingMinutes` (5), `RequestTimeoutSeconds` (30), `MaxToolRounds` (4), `MaxInputCharacters` (4000). Ngưỡng cosine distance là cấu hình thử nghiệm và còn cần hiệu chỉnh bằng câu hỏi DEMO. `OpenAI__MaxOutputTokens` mặc định 800. Chat giới hạn 12 request/phút/user, toàn API 600 request/phút.
+Các tùy chọn `AiPolicy` có thể cấu hình qua biến môi trường, gồm `TopK` (6), `MaxCosineDistance` (0.6), `PendingMinutes` (5), `RequestTimeoutSeconds` (30), `MaxToolRounds` (4), `MaxInputCharacters` (4000). Ngưỡng 0.6 được chọn bằng 32 câu hỏi ngắn có đáp án và 12 câu lạc đề trên tài liệu 1.8 với `embeddinggemma:300m`: mức 0.45 chỉ giữ được đoạn đúng của 9/32 câu, mức 0.6 giữ 30/32 câu và cùng để lọt 1/12 câu lạc đề. Đổi model embedding thì cần đo lại. `OpenAI__MaxOutputTokens` mặc định 800. Chat giới hạn 12 request/phút/user, toàn API 600 request/phút.
 
 `AiPolicy__MaxContextTokens` mặc định 32768 và `AiPolicy__ReservedContextTokens` mặc định 1024. Ứng dụng dành trước output và framing rồi kiểm tra toàn bộ system/input/history/schema/tool arguments/results trước mỗi lần gọi chat, kể cả lần sửa phản hồi RAG. Text dùng số byte UTF-8 làm cận trên bảo thủ cho token byte-level BPE, không dùng phép chia ký tự cho 4. Cách đếm phù hợp họ [Qwen byte-level BPE](https://github.com/QwenLM/Qwen3/blob/main/docs/source/getting_started/concepts.md), nhưng không phải tokenizer chính xác của alias router và không phải usage tính phí. Token thực tế vẫn lấy metadata provider. Ngưỡng context là ngân sách ứng dụng, cần đặt phù hợp provider đã xác minh, không phải tuyên bố cửa sổ tối đa của model.
 
@@ -215,7 +242,7 @@ Bật **Truyền luồng** trước khi gửi để gọi `POST /api/ai/conversa
 
 Khi cần rút gọn, chỉ loại cặp hội thoại cũ hoàn chỉnh, giữ system policy, câu hỏi hiện tại và tool-call/result cùng nhau. Nếu vẫn vượt ngân sách, trả `AI_CONTEXT_LIMIT` 422 và đề nghị thu hẹp câu hỏi/tạo hội thoại mới. Có tối đa 8 tool call tổng cộng trong một request. Sau retrieval chính sách, lượt sinh câu trả lời không được phép thực thi tool. RAG kiểm tra ID citation thuộc lượt truy xuất, số liệu có trong cited content và phản hồi bằng tiếng Việt. Có tối đa một lượt sửa; nếu vẫn không hợp lệ thì từ chối trả lời có nguồn. Khi không có nguồn phù hợp, không gọi thêm model chỉ để sinh câu từ chối.
 
-Ingest [tài liệu DEMO](docs/knowledge-demo.md) sau khi chọn provider đang dùng. Bản 1.5 bổ sung gán danh sách, giới hạn đối tượng và hủy cả đợt trước giờ bắt đầu. Bản 1.6 bổ sung loại và khôi phục sinh viên trước giờ bắt đầu, hủy điểm danh nhập nhầm, ghi vắng và công nhận hàng loạt. Bản 1.7 bám theo mô tả quy trình hiện tại: đơn vị phụ trách, đi theo lớp hoặc đi lẻ, chiều thứ Bảy không tổ chức lao động, phân khu vực và nghiệm thu, xử lý khi mưa, giảm lao động và giấy xác nhận hoàn thành. Mục **Mở rộng DEMO** tóm tắt các đề xuất chưa có trong quy trình hiện tại (mục 10 của [đặc tả mở rộng](DAC_TA_NGHIEP_VU_MO_RONG.md)).
+Ingest [tài liệu DEMO](docs/knowledge-demo.md) sau khi chọn provider đang dùng. Bản 1.5 bổ sung gán danh sách, giới hạn đối tượng và hủy cả đợt trước giờ bắt đầu. Bản 1.6 bổ sung loại và khôi phục sinh viên trước giờ bắt đầu, hủy điểm danh nhập nhầm, ghi vắng và công nhận hàng loạt. Bản 1.7 bám theo mô tả quy trình hiện tại: đơn vị phụ trách, đi theo lớp hoặc đi lẻ, chiều thứ Bảy không tổ chức lao động, phân khu vực và nghiệm thu, xử lý khi mưa, giảm lao động và giấy xác nhận hoàn thành. Bản 1.8 bổ sung các chức năng đã triển khai: quét QR, giới tính và mức độ công việc, yêu cầu theo lớp, khôi phục và đổi mật khẩu, phiếu điều chỉnh, nhắc lịch, góp ý, gợi ý đợt, ý nghĩa trạng thái và vị trí các trang. Mục **Mở rộng DEMO** tóm tắt các đề xuất chưa có trong quy trình hiện tại (mục 10 của [đặc tả mở rộng](DAC_TA_NGHIEP_VU_MO_RONG.md)).
 
 ```powershell
 . ./scripts/local-env.ps1
@@ -223,7 +250,7 @@ $env:KnowledgeFile = Join-Path (Get-Location) 'docs/knowledge-demo.md'
 dotnet run --project backend/src/StudentLabor.WebAPI -- --ingest
 ```
 
-Ingest chuẩn hóa nội dung, chia đoạn theo đề mục, gọi embedding và xuất bản nguyên tử theo source. Cùng nội dung/model/metadata được bỏ qua khi ingest lại. Truy xuất chỉ chọn tài liệu active đúng model và kích thước vector. Nếu model bỏ qua công cụ ở câu hỏi nghiệp vụ, backend thử truy xuất trực tiếp một lần và chỉ gọi model tổng hợp khi có nguồn phù hợp. Citation được kiểm tra theo chunk thực đã truy xuất. Khi đổi model/dimension, ingest lại tài liệu trước khi dùng chỉ mục mới.
+Ingest chuẩn hóa nội dung, chia đoạn theo đề mục, gọi embedding và xuất bản nguyên tử theo source. Cùng nội dung/model/metadata được bỏ qua khi ingest lại. Truy xuất chỉ chọn tài liệu active đúng model và kích thước vector. Nếu model bỏ qua công cụ, backend thử truy xuất trực tiếp một lần và chỉ gọi model tổng hợp khi có nguồn phù hợp. Citation được kiểm tra theo chunk thực đã truy xuất. Khi đổi model/dimension, ingest lại tài liệu trước khi dùng chỉ mục mới.
 
 Log kỹ thuật chứa request ID, model, thao tác, trạng thái, thời gian và token khi SDK cung cấp. Bảng `ai_usage_logs` lưu các lần gọi provider. Adapter embedding đọc input token từ usage của phản hồi SDK, token thiếu metadata giữ null. Chưa có báo cáo chi phí hoặc đơn giá được xác minh.
 
@@ -275,9 +302,11 @@ npm run test:e2e
 
 Test PostgreSQL cần DB demo chạy và quyền CREATE DATABASE. Mỗi fixture tạo DB riêng có prefix `student_labor_test_`, lưu lại để kiểm tra dữ liệu. Unit test độc lập DB có thể chạy bằng `dotnet test backend/StudentLaborManagement.slnx --filter "Category!=Postgres"`. Provider giả lập chỉ đăng ký trong fixture test cho các case xác định lỗi, sử dụng clock điều khiển được. Các test này chạy độc lập cấu hình provider thật.
 
-Trợ lý AI lưu hội thoại và tin nhắn theo tài khoản. Khi mở Trợ lý AI lần đầu sau khi đăng nhập, giao diện tự mở hội thoại có hoạt động gần nhất. Dùng ô **Hội thoại** và các nút chuyển trang để xem những cuộc khác. E2E với API mock kiểm tra mở lại lịch sử sau khi đăng nhập và chuyển hội thoại khi phản hồi đến chậm. Hai E2E portal còn lại dùng backend thật.
+Trợ lý AI lưu hội thoại và tin nhắn theo tài khoản. Khi mở Trợ lý AI lần đầu sau khi đăng nhập, giao diện tự mở hội thoại có hoạt động gần nhất. Dùng ô **Hội thoại** và các nút chuyển trang để xem những cuộc khác. E2E với API mock kiểm tra mở lại lịch sử sau khi đăng nhập và chuyển hội thoại khi phản hồi đến chậm. Năm E2E trong `portal.spec.ts` dùng backend thật.
 
-Smoke HTTP cần API chạy và baseline seed chưa bị thao tác demo thay đổi. E2E cần API, Chrome cài sẵn và `.local/demo-secrets.json` khớp mật khẩu seed, hoặc biến `DEMO_PASSWORD`. Playwright tự khởi động frontend dev server nếu cần.
+Smoke HTTP cần API chạy và baseline seed chưa bị thao tác demo thay đổi. E2E portal cần API ở cổng 5080, các E2E khác dùng API mock nên chỉ cần frontend. Tất cả cần Chrome cài sẵn và `.local/demo-secrets.json` khớp mật khẩu seed, hoặc biến `DEMO_PASSWORD`. Playwright tự khởi động frontend dev server nếu cần.
+
+Test gửi email chạy với máy chủ SMTP nhỏ dựng ngay trong test, không gửi thư ra ngoài. Thư thật chỉ được gửi khi chạy `scripts/test-live-email.ps1`.
 
 ### E2E trên database riêng
 
@@ -296,7 +325,7 @@ Workflow kiểm tra tạo/sửa sinh viên và đợt qua form, ẩn Draft, mở
 
 Kịch bản thẻ AI đi qua chatbot/tool/backend thật nhưng phản hồi provider được giả lập có ghi nhãn trong test. Nó kiểm tra chưa có đăng ký trước xác nhận, xác nhận qua UI, retry không tạo trùng và không cộng giờ. Không dùng kết quả này làm bằng chứng provider AI thật. Môi trường tiến trình frontend được loại khóa OpenAI, JWT, connection string và mật khẩu DB của người dùng.
 
-Lượt `dotnet test` thông thường bỏ qua browser harness, vẫn chạy các test PostgreSQL/HTTP khác. Script trên bật `RUN_BROWSER_E2E=1` cho đúng lượt chạy và khôi phục giá trị cũ khi kết thúc. Nếu cần chạy toàn bộ backend kèm browser harness, đặt biến này trước lệnh `dotnet test`. Bốn workflow trình duyệt dùng cấu hình `playwright.workflow.config.ts`, không nằm trong `npm run test:e2e` thông thường. Kịch bản gợi ý kiểm tra JSON của provider giả lập bị loại, hiển thị nhãn danh sách lọc cơ bản, mở chi tiết, hủy/xác nhận đăng ký và giữ nguyên số giờ. Kịch bản thống kê dùng metadata TEST tạo trong database riêng, kiểm tra cộng số liệu qua API/UI thật và giữ nguyên token thiếu metadata; không dùng dữ liệu TEST này làm bằng chứng AI thật.
+Lượt `dotnet test` thông thường bỏ qua browser harness, vẫn chạy các test PostgreSQL/HTTP khác. Script trên bật `RUN_BROWSER_E2E=1` cho đúng lượt chạy và khôi phục giá trị cũ khi kết thúc. Nếu cần chạy toàn bộ backend kèm browser harness, đặt biến này trước lệnh `dotnet test`. Mười hai workflow trình duyệt (khoảng 4–5 phút) dùng cấu hình `playwright.workflow.config.ts`, không nằm trong `npm run test:e2e` thông thường. Kịch bản gợi ý kiểm tra JSON của provider giả lập bị loại, hiển thị nhãn danh sách lọc cơ bản, mở chi tiết, hủy/xác nhận đăng ký và giữ nguyên số giờ. Kịch bản thống kê dùng metadata TEST tạo trong database riêng, kiểm tra cộng số liệu qua API/UI thật và giữ nguyên token thiếu metadata; không dùng dữ liệu TEST này làm bằng chứng AI thật.
 
 ### Browser với provider AI thật
 
@@ -315,5 +344,7 @@ Unit Application với fake ports nằm trong `backend/tests/StudentLabor.Tests/
 ## Phối hợp nhóm
 
 Domain độc lập, Application chỉ tham chiếu Domain. Infrastructure cài các port của Application, WebAPI tham chiếu Infrastructure tại composition root. Controller chỉ lấy principal, nhận DTO và gọi use case. API giữ các đường dẫn của mục 4 đặc tả. Hội thoại được lưu theo cặp lượt hỏi/đáp với ngữ cảnh kết quả đã xác minh, không phát lại tool call chưa ghép kết quả.
+
+Ở frontend, `frontend/src/features/portal.tsx` chỉ giữ khung trang, menu và điều hướng. Mỗi màn hình nằm trong tệp riêng cùng thư mục, ví dụ `activities.tsx`, `activity-detail.tsx`, `registrations.tsx`, `students.tsx`, `record-editor.tsx`, `chat-panel.tsx`. Phần dùng chung nằm ở `portal-shared.tsx`.
 
 Mỗi thành viên làm feature branch theo module TV1–TV5, review dependency, transaction, quyền và dữ liệu nhạy cảm trước khi ghép vào nhánh tích hợp của nhóm. Thao tác commit, push và deploy thực hiện theo quyết định của nhóm.

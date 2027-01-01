@@ -1,6 +1,6 @@
 # Đăng ký lao động tập thể theo lớp
 
-**Bản tổng hợp ngày 22/12/2026** · Phương án đã thống nhất trong trao đổi, chưa triển khai. Các mốc DEMO dùng để nhóm thảo luận, không phải quy định chính thức của trường.
+**Bản tổng hợp ngày 22/12/2026** · Đã triển khai. Quy tắc hiện hành nằm ở mục 4.2 của [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md); bản này giữ lại để đối chiếu. Các mốc DEMO dùng để nhóm thảo luận, không phải quy định chính thức của trường.
 
 > Lớp phó hỏi ý kiến trước và chỉ chọn những bạn đã đồng ý. Khi Admin duyệt đúng lịch và công việc đã thống nhất, hệ thống ghi danh những bạn hợp lệ. Sinh viên không phải bấm xác nhận lần nữa và có thể tự hủy đúng hạn.
 

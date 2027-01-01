@@ -220,6 +220,7 @@ public sealed class EmailPasswordRecoveryService(
     private bool IsEligibleForEmailOtp(StudentRecoveryTarget? target) =>
         target is not null &&
         target.Account.Role == UserRole.Student &&
+        target.Student.LockedAt is null &&
         !string.IsNullOrWhiteSpace(target.Student.SchoolEmail) &&
         target.Student.SchoolEmailVerifiedAt is not null &&
         target.EmailIsUnique &&

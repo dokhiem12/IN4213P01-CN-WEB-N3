@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
 using StudentLabor.Application;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Application.Features.Activities;
@@ -59,14 +60,14 @@ public sealed class AuthController(IdentityService service) : AuthenticatedContr
         await recovery.CompleteResetAsync(input, ct);
         return NoContent();
     }
-    [HttpPost("login"), EnableRateLimiting("login")]
+    [HttpPost("login"), EnableRateLimiting("login"), SkipSessionRenewal]
     public async Task<LoginDto> Login(LoginInput input, CancellationToken ct)
     {
         var session = await service.LoginAsync(input, ct);
         SessionCookies.Issue(HttpContext, session);
         return session;
     }
-    [HttpPost("change-password"), Authorize, EnableRateLimiting("change-password")]
+    [HttpPost("change-password"), Authorize, EnableRateLimiting("change-password"), SkipSessionRenewal]
     public async Task<LoginDto> ChangePassword(ChangePasswordInput input, CancellationToken ct)
     {
         var session = await service.ChangePasswordAsync(UserId, input, ct);
@@ -80,7 +81,7 @@ public sealed class AuthController(IdentityService service) : AuthenticatedContr
         SessionCookies.EnsureCsrf(HttpContext);
         return account;
     }
-    [HttpPost("logout"), Authorize]
+    [HttpPost("logout"), Authorize, SkipSessionRenewal]
     public IActionResult Logout()
     {
         SessionCookies.Clear(HttpContext);
@@ -88,26 +89,66 @@ public sealed class AuthController(IdentityService service) : AuthenticatedContr
     }
 }
 
+/// <summary>
+/// Marks requests that must not keep a session alive: automatic polling and the calls that replace or end the session.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class SkipSessionRenewalAttribute : Attribute;
+
 public static class SessionCookies
 {
+    public const string RenewedTokenHeaderName = "X-Renewed-Token";
     public const string SessionCookieName = "sl_session";
     public const string CsrfCookieName = "sl_csrf";
     public const string CsrfHeaderName = "X-CSRF-Token";
 
     public static void Issue(HttpContext context, LoginDto session)
     {
-        var isHttps = context.Request.IsHttps;
-        context.Response.Cookies.Append(SessionCookieName, session.AccessToken, new CookieOptions
+        WriteSessionCookie(context, session.AccessToken, session.ExpiresAt);
+        WriteCsrfCookie(context, session.ExpiresAt);
+    }
+
+    /// <summary>Extends the session of a user who is still working. The token was already validated by the pipeline.</summary>
+    public static void RenewIfNeeded(HttpContext context, ISessionRenewer renewer)
+    {
+        var user = context.User;
+        if (user.Identity?.IsAuthenticated != true ||
+            !Guid.TryParse(user.FindFirstValue("sub"), out var userId) ||
+            !Enum.TryParse<UserRole>(user.FindFirstValue(ClaimTypes.Role), out var role) ||
+            !int.TryParse(user.FindFirstValue("session_version"), out var version) ||
+            !long.TryParse(user.FindFirstValue("auth_time"), out var signedInAt) ||
+            !long.TryParse(user.FindFirstValue("exp"), out var expiresAt))
+            return;
+        var renewed = renewer.TryRenew(userId, role, version,
+            DateTimeOffset.FromUnixTimeSeconds(signedInAt), DateTimeOffset.FromUnixTimeSeconds(expiresAt));
+        if (renewed is null) return;
+
+        var usesHeader = context.Request.Headers.ContainsKey("Authorization");
+        if (usesHeader) context.Response.Headers[RenewedTokenHeaderName] = renewed.AccessToken;
+        // Another tab may have signed in with a different account; its cookie must stay untouched.
+        if (usesHeader && CookieUserId(context.Request) != userId) return;
+        WriteSessionCookie(context, renewed.AccessToken, renewed.ExpiresAt);
+        context.Request.Cookies.TryGetValue(CsrfCookieName, out var csrf);
+        WriteCsrfCookie(context, renewed.ExpiresAt, csrf);
+    }
+
+    private static Guid? CookieUserId(HttpRequest request)
+    {
+        if (!request.Cookies.TryGetValue(SessionCookieName, out var token)) return null;
+        var handler = new JsonWebTokenHandler();
+        return handler.CanReadToken(token) && Guid.TryParse(handler.ReadJsonWebToken(token).Subject, out var id) ? id : null;
+    }
+
+    private static void WriteSessionCookie(HttpContext context, string token, DateTimeOffset expiresAt) =>
+        context.Response.Cookies.Append(SessionCookieName, token, new CookieOptions
         {
             HttpOnly = true,
-            Secure = isHttps,
+            Secure = context.Request.IsHttps,
             SameSite = SameSiteMode.Lax,
-            Expires = session.ExpiresAt,
+            Expires = expiresAt,
             Path = "/",
             IsEssential = true
         });
-        WriteCsrfCookie(context, session.ExpiresAt);
-    }
 
     public static void EnsureCsrf(HttpContext context)
     {
@@ -116,7 +157,7 @@ public static class SessionCookies
         {
             if (context.Request.Cookies.TryGetValue(CsrfCookieName, out var existing) && !string.IsNullOrWhiteSpace(existing))
                 context.Response.Headers[CsrfHeaderName] = existing;
-            else
+            else if (!context.Response.Headers.ContainsKey(CsrfHeaderName))
                 WriteCsrfCookie(context, DateTimeOffset.UtcNow.AddHours(1));
         }
     }
@@ -149,9 +190,9 @@ public static class SessionCookies
                CryptographicOperations.FixedTimeEquals(cookieBytes, headerBytes);
     }
 
-    private static void WriteCsrfCookie(HttpContext context, DateTimeOffset expiresAt)
+    private static void WriteCsrfCookie(HttpContext context, DateTimeOffset expiresAt, string? current = null)
     {
-        var csrf = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+        var csrf = !string.IsNullOrWhiteSpace(current) ? current : Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         context.Response.Cookies.Append(CsrfCookieName, csrf, new CookieOptions
         {
@@ -206,6 +247,12 @@ public sealed class StudentsAdminController(IdentityService service, Registratio
     [Audit("Sinh viên", "Bỏ xác minh email trường", "student")]
     public Task<StudentDto> UnverifySchoolEmail(Guid id, CancellationToken ct) =>
         service.UnverifySchoolEmailAsync(id, ct);
+    [HttpPost("{id:guid}/lock")]
+    [Audit("Sinh viên", "Khóa tài khoản", "student")]
+    public Task<StudentDto> Lock(Guid id, LockStudentInput input, CancellationToken ct) => service.LockAsync(id, input, ct);
+    [HttpDelete("{id:guid}/lock")]
+    [Audit("Sinh viên", "Mở khóa tài khoản", "student")]
+    public Task<StudentDto> Unlock(Guid id, CancellationToken ct) => service.UnlockAsync(id, ct);
     [HttpGet("{id:guid}/completion")]
     public Task<LaborProgress> Completion(Guid id, [FromServices] CompletionService completion, CancellationToken ct) =>
         completion.ForStudentAsync(id, ct);

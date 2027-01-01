@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { StudentCertificatePanel, StudentLaborReductionPanel } from "@/features/completion";
+import { AccountLockPanel } from "@/features/account-lock";
 import { RepresentativeToggle } from "@/features/class-requests";
 import { useData } from "@/lib/use-data";
 import { facultyName, studentName } from "@/lib/display-labels";
@@ -218,6 +219,7 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
           <div>
             <h1>{student.data ? studentName(student.data.fullName) : "Chi tiết sinh viên"}</h1>
             {student.data && <span className="code-chip">{student.data.studentCode}</span>}
+            {student.data?.lockedAt && <span className="badge status-closed">Đã khóa</span>}
           </div>
         </div>
         <LoadingError error={student.error} loading={!student.data} />
@@ -272,12 +274,13 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
       >
         {activeTab === 0 && (
           student.data ? (
+            <>
             <section className="card profile-card">
               <div className="panel-head">
                 <h2>Thông tin cá nhân</h2>
                 <div className="row">
-                  <RepresentativeToggle session={session} studentId={studentId}
-                    active={!!student.data.isClassRepresentative} className={student.data.className} onDone={student.reload} />
+                  {!student.data.lockedAt && <RepresentativeToggle session={session} studentId={studentId}
+                    active={!!student.data.isClassRepresentative} className={student.data.className} onDone={student.reload} />}
                   <Link className="btn sm" href={`/admin/students/${studentId}/edit`}>Sửa</Link>
                 </div>
               </div>
@@ -298,6 +301,8 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
                 <div><dt>Số điện thoại</dt><dd>{student.data.phone || "Chưa cập nhật"}</dd></div>
               </dl>
             </section>
+            <AccountLockPanel session={session} student={student.data} onDone={student.reload} />
+            </>
           ) : <LoadingError error={student.error} loading={!student.data} />
         )}
         {showingHistory && (
