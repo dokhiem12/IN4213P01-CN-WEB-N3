@@ -3,9 +3,16 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 // UI regression tests with explicitly mocked APIs. No real records are created.
 async function loginAdmin(page: Page, handle: (route: Route, path: string) => Promise<boolean>) {
+  let signedIn = false;
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname.replace("/api/", "");
     if (await handle(route, path)) return;
+    // The app restores an existing session from auth/me, so it must be rejected until the test signs in.
+    if (path === "auth/me" && !signedIn) {
+      await route.fulfill({ status: 401, json: { code: "UNAUTHENTICATED", message: "Vui lòng đăng nhập." } });
+      return;
+    }
+    if (path === "auth/login") signedIn = true;
     let data: unknown = { items: [], pageNumber: 1, hasMore: false };
     const account = { id: "test-admin", username: "TEST DEMO", role: "Admin" };
     if (path === "auth/login")
@@ -134,4 +141,18 @@ test("Bộ lọc đợt hiển thị màu theo trạng thái và giữ từ khó
     colors.add(color);
   }
   expect(colors.size).toBe(6);
+});
+
+test("Excel import dialog stays open when the file picker is cancelled and closes on Escape", async ({ page }) => {
+  await loginAdmin(page, async () => false);
+  await page.getByRole("navigation").getByRole("link", { name: "Sinh viên", exact: true }).click();
+  await page.getByRole("button", { name: "Nhập từ Excel", exact: true }).click();
+  const fileInput = page.locator("#student-import-file");
+  await expect(fileInput).toBeVisible();
+  // Browsers fire this when the picker is dismissed or the same file is chosen again.
+  await fileInput.evaluate((element) => element.dispatchEvent(new Event("cancel", { bubbles: true })));
+  await page.waitForTimeout(300);
+  await expect(fileInput).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(fileInput).toHaveCount(0);
 });

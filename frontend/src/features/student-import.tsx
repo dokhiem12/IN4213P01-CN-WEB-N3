@@ -204,6 +204,8 @@ export function StudentImportModal({
       style={{ width: "min(860px, calc(100% - 28px))", maxHeight: "90vh", overflowY: "auto" }}
       aria-labelledby="student-import-modal-title"
       onCancel={(event) => {
+        // The file input also fires a bubbling cancel event when its picker is dismissed; only Esc should close this.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         onClose();
       }}
