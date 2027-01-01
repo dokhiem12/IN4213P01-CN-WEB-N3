@@ -1,5 +1,7 @@
 import { fillDateTime } from "./date-time";
 import { expect, test } from "@playwright/test";
+import { openSection } from "./open-section";
+import { mockSession } from "./mock-session";
 
 // UI state verification only: API responses are deliberately mocked here.
 test("Recommendation form handles validation, loading, AI/basic/empty results and provider errors on mobile", async ({ page }) => {
@@ -42,11 +44,12 @@ test("Recommendation form handles validation, loading, AI/basic/empty results an
     return route.fulfill({ json: { items: [], pageNumber: 1, hasMore: false } });
   });
   await page.clock.setFixedTime(new Date("2029-12-30T18:00:00Z"));
+  await mockSession(page);
   await page.goto("/login");
   await page.getByLabel("Tên đăng nhập").fill("test.demo");
   await page.getByLabel("Mật khẩu", { exact: true }).fill("test-only-password");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await page.getByRole("navigation").getByRole("link", { name: "Gợi ý phù hợp", exact: true }).click();
+  await openSection(page, "Gợi ý phù hợp");
   // Midnight has passed in Việt Nam even when the browser is on UTC.
   await expect(page.locator("#availableFrom")).toHaveValue("2030-01-01");
   await page.getByRole("button", { name: "7 ngày tới" }).click();

@@ -22,12 +22,12 @@ test("Mobile recovery supports an existing admin backup code (N02), errors, conf
   await modal.getByLabel("Mã sinh viên").fill("DEMO42");
   await modal.getByLabel("Mã khôi phục").fill("a".repeat(32));
   await modal.getByLabel("Mật khẩu mới", { exact: true }).fill("test-only-password");
-  await modal.getByLabel("Nhập lại mật khẩu mới").fill("test-only-mismatch");
+  await modal.getByLabel("Nhập lại mật khẩu mới", { exact: true }).fill("test-only-mismatch");
   const send = modal.getByRole("button", { name: "Đặt lại mật khẩu" });
   await send.click();
   await expect(modal.getByText("Mật khẩu nhập lại chưa khớp.")).toBeVisible();
   expect(attempts).toBe(0);
-  await modal.getByLabel("Nhập lại mật khẩu mới").fill("test-only-password");
+  await modal.getByLabel("Nhập lại mật khẩu mới", { exact: true }).fill("test-only-password");
   await send.click();
   await expect(modal.getByRole("alert")).toContainText("hết hạn");
   await modal.getByLabel("Mã khôi phục").fill("b".repeat(32));
@@ -101,7 +101,7 @@ test("OTP12: Mobile 5-step email OTP preserves leading zero on paste, supports k
   expect(leakedInStorage).toBe(false);
 
   await modal.getByLabel("Mật khẩu mới", { exact: true }).fill("abc987");
-  await modal.getByLabel("Nhập lại mật khẩu mới").fill("abc987");
+  await modal.getByLabel("Nhập lại mật khẩu mới", { exact: true }).fill("abc987");
   await modal.getByRole("button", { name: "Đặt lại mật khẩu" }).click();
   expect(completedPayload).toEqual({ resetToken: "ephemeral-reset-token-demo", newPassword: "abc987" });
 

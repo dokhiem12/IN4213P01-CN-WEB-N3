@@ -165,6 +165,7 @@ public static class RegistrationRules
         "ASSIGNMENT_ONLY" => new(code, "Đợt này nhận sinh viên qua danh sách do cán bộ gán."),
         "ASSIGNMENT_NOT_ALLOWED" => new(code, "Cách nhận danh sách của đợt chỉ cho phép sinh viên tự đăng ký."),
         "PARTICIPANT_NOT_ELIGIBLE" => new(code, "Sinh viên không thuộc khoa hoặc lớp được nhận vào đợt."),
+        "STUDENT_LOCKED" => new(code, "Tài khoản sinh viên đang bị khóa."),
         "GENDER_PROFILE_MISSING" => new(code, "Hồ sơ của bạn chưa có thông tin giới tính. Vui lòng liên hệ Admin để cập nhật hồ sơ."),
         "GENDER_NOT_ELIGIBLE" => new(code, "Bạn không thuộc đối tượng giới tính được đăng ký đợt này."),
         "ALREADY_REGISTERED" => new(code, "Bạn đã đăng ký đợt này."),
@@ -261,6 +262,8 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
                     outcomes.Add(new(code, null, "INPUT_DUPLICATE", "Mã này đã xuất hiện trong danh sách vừa nhập."));
                 else if (!students.TryGetValue(code, out var student))
                     outcomes.Add(new(code, null, "STUDENT_NOT_FOUND", "Không tìm thấy sinh viên theo mã này."));
+                else if (student.LockedAt is not null)
+                    outcomes.Add(new(code, null, "STUDENT_LOCKED", RegistrationRules.Error("STUDENT_LOCKED").Message));
                 else if (await GetParticipantBlockAsync(activity, student.Id, count, now, token, student.Gender, true) is { } reason)
                     outcomes.Add(new(code, null, reason, RegistrationRules.Error(reason).Message));
                 else
@@ -393,6 +396,8 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
             if (activity.Status is ActivityStatus.Draft or ActivityStatus.Completed or ActivityStatus.Cancelled)
                 throw new AppException("REGISTRATION_RESTORE_LOCKED", "Đợt đã chốt hoặc đã hủy.");
             if (now >= activity.StartAt) throw RegistrationRules.Started();
+            if ((await identity.FindAsync(studentId, token)).LockedAt is not null)
+                throw RegistrationRules.Error("STUDENT_LOCKED");
             var count = await activityRepository.CountRegistrationsAsync(activityId, token);
             if (await GetParticipantBlockAsync(activity, studentId, count, now, token) is { } reason)
                 throw RegistrationRules.Error(reason);

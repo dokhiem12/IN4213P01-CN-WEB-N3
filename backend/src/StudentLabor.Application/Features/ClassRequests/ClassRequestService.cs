@@ -302,6 +302,8 @@ public sealed class ClassRequestService(IClassRequestRepository repository, Iden
             var student = await repository.LockStudentAsync(id, token)
                 ?? throw AppException.Missing("STUDENT_NOT_FOUND", "Không tìm thấy sinh viên.");
             if (student.IsClassRepresentative == input.IsClassRepresentative) return await identity.FindAsync(id, token);
+            if (input.IsClassRepresentative && student.LockedAt is not null)
+                throw RegistrationRules.Error("STUDENT_LOCKED");
             if (input.IsClassRepresentative &&
                 await repository.FindRepresentativeAsync(student.ClassName, student.Id, token) is { } current)
                 throw new AppException("CLASS_REPRESENTATIVE_EXISTS",
@@ -430,6 +432,8 @@ public sealed class ClassRequestService(IClassRequestRepository repository, Iden
         var found = await repository.FindClassmatesAsync(className, ids, ct);
         if (found.Count != ids.Length)
             throw AppException.Invalid(new() { ["memberIds"] = [$"Chỉ chọn được sinh viên thuộc lớp {className}."] });
+        if (found.Where(x => x.LockedAt is not null).Select(x => x.StudentCode).ToArray() is { Length: > 0 } locked)
+            throw AppException.Invalid(new() { ["memberIds"] = [$"Tài khoản đang bị khóa, hãy bỏ chọn: {string.Join(", ", locked)}."] });
         return found.Select(x => x.Id).ToHashSet();
     }
 

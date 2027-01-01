@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockSession } from "./mock-session";
 
 // Test-only API fixtures for the completion flow of the current process (DEMO data, no real backend).
 const certificate = {
@@ -238,10 +239,12 @@ test("Certificate print template renders reduced target, blank gender when unset
 });
 
 async function login(page: Page) {
+  await mockSession(page);
   await page.goto("/login");
   await page.getByLabel("Tên đăng nhập").fill("test.demo");
   await page.getByLabel("Mật khẩu", { exact: true }).fill("test-only-password");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Tổng quan", exact: true })).toBeVisible();
 }
 
 async function mock(page: Page, role: "Student" | "Admin",

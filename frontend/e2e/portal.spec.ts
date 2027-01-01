@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSection } from "./open-section";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -12,7 +13,7 @@ test("Admin usage screen renders the actual API report from stored provider logs
   await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   const pending = page.waitForResponse(response => response.url().includes("/api/admin/ai/usage?") && response.request().method() === "GET");
-  await page.getByRole("navigation").getByRole("link", { name: "Thống kê AI", exact: true }).click();
+  await openSection(page, "Thống kê AI");
   const response = await pending;
   expect(response.ok()).toBeTruthy();
   const report = await response.json();
@@ -37,7 +38,7 @@ test("Student portal remains usable at mobile viewport without page overflow", a
   await expect(page.getByRole("navigation").getByRole("link", { name: "Thống kê AI", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Tổng quan", exact: true })).toBeVisible();
   for (const [name, heading] of [["Đợt lao động", "Đợt lao động"], ["Lao động của tôi", "Lao động của tôi"], ["Hồ sơ", "Hồ sơ sinh viên"]]) {
-    await page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
+    await openSection(page, name);
     await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: "Đang tải dữ liệu" })).toHaveCount(0);
     await expect(page.locator(".error[role=alert]")).toHaveCount(0);
@@ -51,13 +52,13 @@ test("Student login, navigation, profile and logout", async ({ page }) => {
   await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Tổng quan", exact: true })).toBeVisible();
-  await page.getByRole("navigation").getByRole("link", { name: "Hồ sơ", exact: true }).click();
+  await openSection(page, "Hồ sơ");
   await expect(page.getByRole("heading", { name: "Hồ sơ sinh viên" })).toBeVisible();
   await expect(page.getByText("DEMO001", {exact:true})).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sinh viên A", exact: true })).toBeVisible();
   await expect(page.locator("header.topbar")).toContainText("sinhvien1");
   await expect(page.locator(".side-note, .workspace-footer").filter({hasText:"DEMO"})).toHaveCount(0);
-  await page.getByRole("navigation").getByRole("link", {name:"Đợt lao động",exact:true}).click();
+  await openSection(page, "Đợt lao động");
   await expect(page.getByRole("heading",{name:"Đợt lao động",exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Vệ sinh khuôn viên trường"})).toBeVisible();
   await expect(page.locator(".activity-card").filter({hasText:/\[DEMO GK\]|Cơ sở DEMO/})).toHaveCount(0);
@@ -73,7 +74,7 @@ test("Admin dashboard and student management",async ({page})=>{
   await page.getByLabel("Mật khẩu",{exact:true}).fill(password);
   await page.getByRole("button",{name:"Đăng nhập",exact:true}).click();
   await expect(page.getByText("Đợt lao động",{exact:true}).first()).toBeVisible();
-  await page.getByRole("navigation").getByRole("link",{name:"Sinh viên",exact:true}).click();
+  await openSection(page, "Sinh viên");
   await expect(page.getByRole("cell",{name:"DEMO001",exact:true})).toBeVisible();
 });
 

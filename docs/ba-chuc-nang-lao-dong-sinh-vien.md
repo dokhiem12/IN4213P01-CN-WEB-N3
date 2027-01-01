@@ -1,3 +1,5 @@
+> Bản trao đổi cũ, giữ lại để đối chiếu. Cả ba chức năng đã được triển khai; nội dung hiện hành nằm ở các tài liệu [01](01-diem-danh-qr.md), [02](02-dang-ky-theo-gioi-tinh.md) và [03](03-dang-ky-theo-lop.md).
+
 # 1. Điểm danh bằng mã QR
 
 **Trạng thái · Đề xuất mở rộng.** Hiện cán bộ ghi nhận check-in, check-out và nghiệm thu trên hệ thống. Nhóm đang cân nhắc dùng mã QR để rút ngắn thời gian điểm danh đầu buổi khi có nhiều sinh viên.

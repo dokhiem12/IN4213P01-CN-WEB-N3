@@ -11,7 +11,7 @@ public sealed class NotificationsController(NotificationService service) : Authe
     public Task<NotificationPage> List(int page = 1, CancellationToken ct = default) =>
         service.ListAsync(UserId, page, ct);
 
-    [HttpGet("unread-count")]
+    [HttpGet("unread-count"), SkipSessionRenewal]
     public Task<UnreadCountDto> UnreadCount(CancellationToken ct) =>
         service.UnreadCountAsync(UserId, ct);
 

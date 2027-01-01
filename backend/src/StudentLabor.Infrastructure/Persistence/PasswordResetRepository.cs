@@ -13,7 +13,7 @@ public sealed class PasswordResetRepository(LaborDbContext db) : IPasswordResetR
             INSERT INTO password_reset_requests ("Id", "StudentId", "SubmittedAt")
             SELECT {Guid.NewGuid()}, s."Id", {now}
             FROM students s JOIN users u ON s."UserId" = u."Id"
-            WHERE s."StudentCode" = {studentCode} AND u."Role" = 'Student'
+            WHERE s."StudentCode" = {studentCode} AND u."Role" = 'Student' AND s."LockedAt" IS NULL
             ON CONFLICT ("StudentId") DO NOTHING
             """, ct) > 0;
 
@@ -37,7 +37,7 @@ public sealed class PasswordResetRepository(LaborDbContext db) : IPasswordResetR
         var row = await (from request in db.PasswordResets
                          join student in db.Students on request.StudentId equals student.Id
                          join account in db.Users on student.UserId equals account.Id
-                         where student.StudentCode == studentCode && account.Role == UserRole.Student
+                         where student.StudentCode == studentCode && account.Role == UserRole.Student && student.LockedAt == null
                          select new { request, account }).SingleOrDefaultAsync(ct);
         return row is null ? null : (row.request, row.account);
     }
