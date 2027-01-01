@@ -224,11 +224,14 @@ internal sealed class MemoryPorts : IIdentityRepository, IAcademicCatalogReposit
     public Task AddRegistrationAsync(LaborRegistration item, CancellationToken ct) { Registrations.Add(item); return Task.CompletedTask; }
     public Task<bool> StudentExistsAsync(Guid studentId, CancellationToken ct) => Task.FromResult(studentId == Student.Id);
     public Task<Page<HistoryItem>> HistoryAsync(Guid studentId, RegistrationStatus? status, int page,
-        DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct) =>
+        DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct, HistoryView? view, DateTimeOffset now) =>
         Task.FromResult(PageOf(History(studentId).Where(x => (status == null || x.Status == status) &&
             (from == null || x.EndAt > from) && (to == null || x.StartAt < to)), page));
-    public Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, int page, CancellationToken ct) =>
-        Task.FromResult(PageOf(History(studentId).Where(x => x.Review != null), page));
+    public Task<Page<DashboardRegistration>> DashboardRegistrationsAsync(bool completedOnly, int page, CancellationToken ct) => throw Unused();
+    public Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, RegistrationStatus? status, int page,
+        CancellationToken ct) =>
+        Task.FromResult(PageOf(History(studentId).Where(x => x.Review != null &&
+            (status == null || x.Status == status)), page));
     public Task<ReviewSummary> ReviewSummaryAsync(Guid studentId, CancellationToken ct)
     {
         var ratings = History(studentId).Where(x => x.Review != null).Select(x => (decimal)x.Review!.Rating).ToArray();

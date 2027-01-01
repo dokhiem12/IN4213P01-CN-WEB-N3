@@ -700,3 +700,63 @@ test("Real API: open an activity, invite students below their target and message
   await expect(studentPage).toHaveURL(new RegExp("/student/activities/" + id));
   await expect(studentPage.getByRole("button", { name: "Đăng ký tham gia" })).toBeEnabled();
 });
+
+test("Real API: publish, edit and remove a general notice that guests and students can read", async ({ page, browser, request }) => {
+  page.on("dialog", dialog => dialog.accept());
+  // The expiry date depends on today, so the browser and the API must agree on the day.
+  const now = "2030-04-02T03:00:00Z";
+  const advance = await request.post(apiUrl + "/api/__tests/clock", { headers: bearer(await login(page, "admin")), data: { now } });
+  expect(advance.ok()).toBeTruthy();
+  await page.clock.setFixedTime(new Date(now));
+  await login(page, "admin");
+  await navigate(page, "Thông báo chung");
+  const title = "Tuần thi DEMO " + suffix;
+  await page.getByLabel("Tiêu đề").fill(title);
+  await page.getByLabel("Nội dung ngắn").fill("Không mở đợt mới trong tuần thi DEMO.");
+  await page.getByLabel("Ngày hết hạn").fill("2030-04-02");
+  await page.getByLabel("Ghim lên đầu").check();
+  await page.getByRole("button", { name: "Đăng thông báo" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã đăng thông báo." })).toBeVisible();
+  const row = page.getByRole("row").filter({ hasText: title });
+  await expect(row).toContainText("Đang ghim");
+  await expect(page.getByLabel("Tiêu đề")).toHaveValue("");
+
+  // A browser without any session reads the notice on the homepage.
+  const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const guest = await guestContext.newPage();
+  await guest.goto("/");
+  const section = guest.getByRole("region", { name: "Thông báo chung" });
+  const card = section.getByRole("listitem").filter({ hasText: title });
+  await expect(card).toContainText("Ghim");
+  await section.getByRole("button", { name: "Xem tất cả" }).click();
+  await expect(section.getByRole("button", { name: "Thu gọn" })).toBeVisible();
+  expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+
+  await row.getByRole("button", { name: "Sửa " + title }).click();
+  await expect(page.getByLabel("Tiêu đề")).toBeFocused();
+  await page.getByLabel("Nội dung ngắn").fill("Các đợt đã mở vẫn diễn ra DEMO.");
+  await page.getByLabel("Ghim lên đầu").uncheck();
+  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(row).toContainText("Đang hiện");
+
+  await login(guest, "sinhvien1");
+  const overview = guest.getByRole("region", { name: "Thông báo chung" });
+  await expect(overview).toContainText(title);
+  await overview.getByRole("link", { name: "Xem tất cả" }).click();
+  await expect(guest).toHaveURL(/\/student\/notices$/);
+  const item = guest.getByRole("listitem").filter({ hasText: title });
+  await expect(item).toContainText("Các đợt đã mở vẫn diễn ra DEMO.");
+  await expect(item).not.toContainText("Ghim");
+
+  await row.getByRole("button", { name: "Gỡ " + title }).click();
+  await expect(row).toHaveCount(0);
+  await openSection(guest, "Tổng quan");
+  await expect(guest.getByRole("heading", { name: "Lịch sắp tới" })).toBeVisible();
+  await expect(guest.getByText(title)).toHaveCount(0);
+  await guestContext.close();
+
+  await navigate(page, "Nhật ký");
+  await page.getByRole("combobox", { name: /^Loại/ }).selectOption("Thông báo chung");
+  const log = page.getByRole("row").filter({ hasText: title });
+  await expect(log).toHaveCount(3);
+});

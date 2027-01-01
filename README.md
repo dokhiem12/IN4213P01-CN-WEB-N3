@@ -52,6 +52,12 @@ Cán bộ mở chi tiết đợt và bấm **Gửi thông báo**. Chọn **Mời
 
 Mỗi đợt gửi tối đa 3 lần, cách nhau ít nhất 6 giờ; đổi bằng `Announcements__MaxPerActivity` (1–20) và `Announcements__MinHoursBetween` (0–168). API: `GET` và `POST /api/admin/activities/{id}/announcements`, xem trước bằng `POST .../announcements/preview` với `kind` (`Invitation`, `Participants`), `faculty`, `className`, `onlyMissingSessions`, `note`. Với DB cũ, chạy `--migrate` để thêm bảng của migration `AddActivityAnnouncements`.
 
+### Thông báo chung (DEMO)
+
+Cán bộ mở **Thông báo chung**, viết tiêu đề, nội dung, ngày hết hạn và chọn ghim nếu cần. Tin hiện ở trang chủ (khách cũng đọc được) và **Tổng quan** của sinh viên, tự ẩn khi hết hạn.
+
+API: `GET /api/notices?page=` không cần đăng nhập. Cán bộ dùng `GET` và `POST /api/admin/notices`, `PUT` và `DELETE /api/admin/notices/{id}` với `title`, `content`, `expiresOn` (`yyyy-MM-dd`), `isPinned`. Với DB cũ, chạy `--migrate` để thêm bảng của migration `AddGeneralNotices`; thiếu bước này trang chủ báo chưa tải được thông báo.
+
 ## Khởi động local trên Windows
 
 Yêu cầu SDK .NET 10, Node.js 22 trở lên, npm và Docker Desktop. Môi trường đã kiểm tra dùng SDK 10.0.404 được cài riêng trong `.local/dotnet`, Node 24.19.0, npm 11.17.0. Script ưu tiên SDK local khi có. Các máy khác cài SDK .NET 10 trước khi chạy.
@@ -325,7 +331,7 @@ Workflow kiểm tra tạo/sửa sinh viên và đợt qua form, ẩn Draft, mở
 
 Kịch bản thẻ AI đi qua chatbot/tool/backend thật nhưng phản hồi provider được giả lập có ghi nhãn trong test. Nó kiểm tra chưa có đăng ký trước xác nhận, xác nhận qua UI, retry không tạo trùng và không cộng giờ. Không dùng kết quả này làm bằng chứng provider AI thật. Môi trường tiến trình frontend được loại khóa OpenAI, JWT, connection string và mật khẩu DB của người dùng.
 
-Lượt `dotnet test` thông thường bỏ qua browser harness, vẫn chạy các test PostgreSQL/HTTP khác. Script trên bật `RUN_BROWSER_E2E=1` cho đúng lượt chạy và khôi phục giá trị cũ khi kết thúc. Nếu cần chạy toàn bộ backend kèm browser harness, đặt biến này trước lệnh `dotnet test`. Mười hai workflow trình duyệt (khoảng 4–5 phút) dùng cấu hình `playwright.workflow.config.ts`, không nằm trong `npm run test:e2e` thông thường. Kịch bản gợi ý kiểm tra JSON của provider giả lập bị loại, hiển thị nhãn danh sách lọc cơ bản, mở chi tiết, hủy/xác nhận đăng ký và giữ nguyên số giờ. Kịch bản thống kê dùng metadata TEST tạo trong database riêng, kiểm tra cộng số liệu qua API/UI thật và giữ nguyên token thiếu metadata; không dùng dữ liệu TEST này làm bằng chứng AI thật.
+Lượt `dotnet test` thông thường bỏ qua browser harness, vẫn chạy các test PostgreSQL/HTTP khác. Script trên bật `RUN_BROWSER_E2E=1` cho đúng lượt chạy và khôi phục giá trị cũ khi kết thúc. Nếu cần chạy toàn bộ backend kèm browser harness, đặt biến này trước lệnh `dotnet test`. Mười ba workflow trình duyệt (khoảng 4–5 phút) dùng cấu hình `playwright.workflow.config.ts`, không nằm trong `npm run test:e2e` thông thường. Kịch bản gợi ý kiểm tra JSON của provider giả lập bị loại, hiển thị nhãn danh sách lọc cơ bản, mở chi tiết, hủy/xác nhận đăng ký và giữ nguyên số giờ. Kịch bản thống kê dùng metadata TEST tạo trong database riêng, kiểm tra cộng số liệu qua API/UI thật và giữ nguyên token thiếu metadata; không dùng dữ liệu TEST này làm bằng chứng AI thật.
 
 ### Browser với provider AI thật
 

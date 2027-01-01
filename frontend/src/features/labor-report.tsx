@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { exportExcel, exportPdf } from "./labor-report-export";
 import {
@@ -178,7 +179,7 @@ const [exportError, setExportError] = useState("");
 }
 
   const maxMonthly = Math.max(
-    1,
+    0,
     ...(data?.monthly.map(
       (x) => x.participatedCount
     ) ?? [])
@@ -239,7 +240,7 @@ const [exportError, setExportError] = useState("");
 )}
 
       <div className="filter-card">
-        <div className="filter">
+        <div className="filter report-filters">
 
           {filterFields.map((field) => {
             const selected = filter[field.key];
@@ -282,7 +283,7 @@ const [exportError, setExportError] = useState("");
           })}
 
           <div>
-            <label htmlFor="report-year">Năm thống kê lượt tham gia</label>
+            <label htmlFor="report-year">Năm thống kê</label>
 
             <select
               id="report-year"
@@ -348,7 +349,7 @@ const [exportError, setExportError] = useState("");
       {data && (
         <>
           {/* Thong ke tong quan */}
-          <div className="stats">
+          <div className="stats report-stats">
             {([
               ["Tổng sinh viên", data.summary.totalStudents, Users],
               ["Đã đủ buổi", data.summary.completedStudents, CheckCircle2],
@@ -378,47 +379,21 @@ const [exportError, setExportError] = useState("");
               Thống kê các lượt được điểm danh có mặt.
             </p>
 
-            <div className="overflow-x-auto">
-              <div
-                className="flex items-end gap-3"
-                style={{ minWidth: 520 }}
-              >
-                {data.monthly.map((month) => (
-                  <div
-                    key={month.month}
-                    className="flex min-w-0 flex-1 flex-col items-center"
-                  >
-                    <div
-                      className="flex w-full flex-col justify-end"
-                      style={{ height: 180 }}
-                    >
-                      <span className="mb-1 text-center font-semibold">
-                        {number(month.participatedCount)}
-                      </span>
-
-                      <div
-                        style={{
-                          backgroundColor: "var(--accent)",
-                          height:
-                            month.participatedCount === 0
-                              ? 0
-                              : Math.max(
-                                  4,
-                                  month.participatedCount /
-                                    maxMonthly * 145
-                                ),
-                          borderRadius: "5px 5px 0 0",
-                        }}
-                      />
+            {maxMonthly === 0 ? (
+              <p className="muted">Chưa ghi nhận lượt tham gia nào trong năm {data.year} với bộ lọc này.</p>
+            ) : (
+              <div className="monthly-chart">
+                {data.monthly.map(({ month, participatedCount }) => (
+                  <div key={month}>
+                    <span>T{month}</span>
+                    <div className="monthly-track" aria-hidden="true">
+                      <div style={{ width: (participatedCount / maxMonthly) * 100 + "%" }} />
                     </div>
-
-                    <span className="mt-2 text-xs">
-                      T{month.month}
-                    </span>
+                    <strong>{number(participatedCount)}</strong>
                   </div>
                 ))}
               </div>
-            </div>
+            )}
           </section>
 
           {/* Ty le ket qua */}
@@ -484,8 +459,8 @@ const [exportError, setExportError] = useState("");
               ))}
             </div>
 
-            <div className="scroll">
-              <table>
+            <div className="scroll record-list report-list">
+              <table role="table">
                 <thead>
                   <tr>
                     <th>{dimensions[dimension]}</th>
@@ -496,20 +471,20 @@ const [exportError, setExportError] = useState("");
                   </tr>
                 </thead>
 
-                <tbody>
+                <tbody role="rowgroup">
                   {data[dimension].map((group) => (
-                    <tr key={group.name ?? "unknown"}>
-                      <td>{group.name ?? "Chưa cập nhật"}</td>
-                      <td>{number(group.summary.totalStudents)}</td>
-                      <td>{number(group.summary.completedStudents)}</td>
-                      <td>{number(group.summary.incompleteStudents)}</td>
-                      <td>{number(group.summary.noPolicyStudents)}</td>
+                    <tr role="row" key={group.name ?? "unknown"}>
+                      <td role="cell" data-label={dimensions[dimension]} className="record-title">{group.name ?? "Chưa cập nhật"}</td>
+                      <td role="cell" data-label="Tổng SV">{number(group.summary.totalStudents)}</td>
+                      <td role="cell" data-label="Đủ buổi">{number(group.summary.completedStudents)}</td>
+                      <td role="cell" data-label="Thiếu buổi">{number(group.summary.incompleteStudents)}</td>
+                      <td role="cell" data-label="Chưa có chính sách">{number(group.summary.noPolicyStudents)}</td>
                     </tr>
                   ))}
 
                   {data[dimension].length === 0 && (
                     <tr>
-                      <td colSpan={5}>
+                      <td className="record-title" colSpan={5}>
                         Không có dữ liệu phù hợp.
                       </td>
                     </tr>
@@ -536,8 +511,8 @@ const [exportError, setExportError] = useState("");
                 Không có sinh viên thiếu buổi trong trang này.
               </EmptyState>
             ) : (
-              <div className="scroll">
-                <table>
+              <div className="scroll record-list report-list">
+                <table role="table">
                   <thead>
                     <tr>
                       <th>Mã SV</th>
@@ -551,19 +526,19 @@ const [exportError, setExportError] = useState("");
                     </tr>
                   </thead>
 
-                  <tbody>
+                  <tbody role="rowgroup">
                     {data.students.items.map((student) => (
-                      <tr key={student.studentId}>
-                        <td>{student.studentCode}</td>
-                        <td>{student.fullName}</td>
-                        <td>{student.faculty}</td>
-                        <td>{student.className}</td>
-                        <td>{student.cohort ?? "—"}</td>
-                        <td>
+                      <tr role="row" key={student.studentId}>
+                        <td role="cell" data-label="Mã SV"><Link className="cell-title" href={"/admin/students/" + student.studentId}>{student.studentCode}</Link></td>
+                        <td role="cell" data-label="Họ và tên"><Link className="cell-title" href={"/admin/students/" + student.studentId}>{student.fullName}</Link></td>
+                        <td role="cell" data-label="Khoa">{student.faculty}</td>
+                        <td role="cell" data-label="Lớp">{student.className}</td>
+                        <td role="cell" data-label="Khóa">{student.cohort ?? "—"}</td>
+                        <td role="cell" data-label="Đã đạt">
                           {formatSessions(student.totalSessions)}
                         </td>
-                        <td>{student.requiredSessions}</td>
-                        <td className="font-semibold text-red-700">
+                        <td role="cell" data-label="Yêu cầu">{student.requiredSessions}</td>
+                        <td role="cell" data-label="Còn thiếu" className="font-semibold text-red-700">
                           {formatSessions(student.missingSessions)}
                         </td>
                       </tr>

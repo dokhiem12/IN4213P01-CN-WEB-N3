@@ -2,9 +2,9 @@
 import { useEffect, useState } from "react";
 import { api, type Session } from "@/lib/api";
 
-/** Loads an API resource for the signed-in account; pass null to skip loading. */
-export function useData<T>(path: string | null, session: Session) {
-  const key = session.account.id + "/" + path;
+/** Loads an API resource for the signed-in account, or a public one without a session; pass a null path to skip loading. */
+export function useData<T>(path: string | null, session: Session | null) {
+  const key = (session?.account.id ?? "guest") + "/" + path;
   const [response, setResponse] = useState<{ key: string; data: T | null; error: string } | null>(null);
   const [revision, setRevision] = useState(0);
   useEffect(() => {

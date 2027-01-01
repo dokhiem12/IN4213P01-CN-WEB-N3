@@ -35,6 +35,7 @@ Trang **Nhật ký** chỉ dành cho Admin, cho biết ai đã làm gì, lúc n�
 | Kết quả | Điểm danh, công nhận buổi, ghi nhận và hoàn tác mưa, phiếu điều chỉnh |
 | Sinh viên | Tạo, sửa hồ sơ, nhập Excel, cấp quyền lớp phó, giảm lao động, cấp mã khôi phục |
 | Giấy xác nhận | Cấp, thu hồi, ghi nhận đã nhận |
+| Thông báo chung | Đăng, sửa, gỡ |
 
 Mỗi dòng gồm thời điểm, người thực hiện, thao tác, đối tượng và lý do nếu có. Trang có bộ lọc theo người, loại thao tác, khoảng ngày và có phân trang.
 

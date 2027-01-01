@@ -9,6 +9,7 @@ import {
   CalendarDays,
   ClipboardList,
   FileText,
+  Megaphone,
   Menu,
   Users,
   X,
@@ -43,12 +44,14 @@ import { AiUsagePanel } from "@/features/ai-usage";
 import { LaborReportPanel } from "@/features/labor-report";
 import { CertificatePrintView, CertificatesPanel } from "@/features/completion";
 import { StudentOverview } from "@/features/student-overview";
+import { AdminNotices, StudentNotices } from "@/features/notices";
 import { NotificationBell } from "@/features/notifications";
 import { StudentDetail } from "@/features/student-detail";
 import { useData } from "@/lib/use-data";
 import { api, type Session } from "@/lib/api";
 import { Activities } from "@/features/activities";
 import { ActivityDetail } from "@/features/activity-detail";
+import { DashboardRegistrations } from "@/features/dashboard-registrations";
 import { AdminOverview } from "@/features/admin-overview";
 import { ChatPanel } from "@/features/chat-panel";
 import { Profile } from "@/features/profile";
@@ -69,6 +72,7 @@ const navIcons: Record<string, LucideIcon> = {
   chat: MessageSquare,
   feedback: MessagesSquare,
   "class-requests": Users,
+  notices: Megaphone,
   corrections: ClipboardList,
   "audit-logs": FileText,
 };
@@ -77,9 +81,14 @@ export function Portal() {
   const router = useRouter();
   const path = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutFailed, setLogoutFailed] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const clear = () => {
+      setMobileMenuOpen(false);
+      setLogoutFailed(false);
       setSession(null);
       router.replace("/login");
     };
@@ -87,21 +96,38 @@ export function Portal() {
     return () => window.removeEventListener("session-expired", clear);
   }, [router, setSession]);
   useEffect(() => {
-    if (!mobileMenuOpen) return;
+    const drawer = drawerRef.current;
+    const trigger = menuButtonRef.current;
+    if (!mobileMenuOpen || !drawer || !session) return;
+    const mobile = window.matchMedia("(max-width: 760px)");
+    const close = () => setMobileMenuOpen(false);
+    mobile.addEventListener("change", close);
+    const frame = requestAnimationFrame(() => {
+      drawer.querySelector<HTMLButtonElement>(".mobile-menu-close")?.focus({ preventScroll: true });
+    });
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setMobileMenuOpen(false);
-        menuButtonRef.current?.focus();
+        close();
+      } else if (event.key === "Tab") {
+        const links = drawer.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)");
+        const first = links[0], last = links[links.length - 1];
+        if (!drawer.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      cancelAnimationFrame(frame);
       document.body.style.overflow = prevOverflow;
+      mobile.removeEventListener("change", close);
       window.removeEventListener("keydown", onKeyDown);
+      if (mobile.matches) trigger?.focus({ preventScroll: true });
     };
-  }, [mobileMenuOpen]);
+  }, [mobileMenuOpen, session]);
   useEffect(() => {
     if (!loading && session && path === "/login") {
       router.replace("/" + session.account.role.toLowerCase() + "/dashboard");
@@ -131,6 +157,7 @@ export function Portal() {
         ["activities", "Đợt lao động"],
         ["certificates", "Giấy xác nhận"],
         ["class-requests", "Yêu cầu theo lớp"],
+        ["notices", "Thông báo chung"],
         ["feedback", "Góp ý & phản hồi"],
         ["ai-usage", "Thống kê AI"],
         ["labor-report", "Báo cáo & thống kê"],
@@ -146,7 +173,6 @@ export function Portal() {
         ["chat", "Trợ lý AI"],
         ["feedback", "Góp ý & phản hồi"],
       ];
-  const valid = path.startsWith("/" + role + "/");
   const isChat = role === "student" && path === "/student/chat";
   return (
     <div id="trang-chu" data-role={role} className={isChat ? "shell shell--chat" : "shell"}>
@@ -159,6 +185,10 @@ export function Portal() {
       )}
       <aside
         id="portal-mobile-drawer"
+        ref={drawerRef}
+        role={mobileMenuOpen ? "dialog" : undefined}
+        aria-modal={mobileMenuOpen || undefined}
+        aria-label="Menu điều hướng"
         className={"portal-sidebar" + (mobileMenuOpen ? " open" : "")}
       >
         <div className="sidebar-head">
@@ -167,10 +197,7 @@ export function Portal() {
             type="button"
             className="mobile-menu-close"
             aria-label="Đóng menu"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              menuButtonRef.current?.focus();
-            }}
+            onClick={() => setMobileMenuOpen(false)}
           >
             <X size={20} aria-hidden="true" />
           </button>
@@ -190,7 +217,7 @@ export function Portal() {
           </Link>
         </p>
       </aside>
-      <div className="workspace-col">
+      <div className="workspace-col" inert={mobileMenuOpen}>
         <header className="topbar">
           <div className="topbar-left">
             <button
@@ -208,39 +235,46 @@ export function Portal() {
               {new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date())}
             </span>
           </div>
-            <div className="topbar-right">
+          <div className="topbar-right">
             <NotificationBell session={session} />
-            <span className="user">
+            <Link className="user" href={"/" + role + "/profile"} aria-label={role === "admin" ? "Tài khoản cán bộ" : "Hồ sơ của tôi"}>
               <span className="avatar" aria-hidden="true">
                 {session.account.username.slice(0, 1).toUpperCase()}
               </span>
               <span>{session.account.username}
-                  <small>{role === "admin" ? "Quản trị viên" : "Sinh viên"}</small>
-                </span>
-            </span>
+                <small>{role === "admin" ? "Quản trị viên" : "Sinh viên"}</small>
+              </span>
+            </Link>
             <Button
               variant="outline"
               className="sm"
+              disabled={loggingOut}
               onClick={async () => {
+                setLoggingOut(true);
+                setLogoutFailed(false);
                 try {
                   await api("auth/logout", session, "POST");
-                } finally {
                   setSession(null);
                   router.replace("/login");
+                } catch {
+                  setLogoutFailed(true);
+                } finally {
+                  setLoggingOut(false);
                 }
               }}
             >
               <LogOut size={14} strokeWidth={1.75} aria-hidden="true" />
-              Đăng xuất
+              {loggingOut ? "Đang thoát…" : "Đăng xuất"}
             </Button>
           </div>
+          {logoutFailed && (
+            <p className="logout-error" role="alert">
+              Chưa xác nhận được việc đăng xuất. Hãy bấm Đăng xuất lần nữa trước khi rời máy.
+            </p>
+          )}
         </header>
         <main key={path} className={isChat ? "chat-workspace" : undefined}>
-          {valid ? (
-            <Workspace path={path} session={session} />
-          ) : (
-            <p>Chọn một mục trong thanh điều hướng để tiếp tục.</p>
-          )}
+          <Workspace path={path} session={session} />
         </main>
         {!isChat && <CampusFooter />}
       </div>
@@ -294,38 +328,60 @@ function Workspace({ path, session }: { path: string; session: Session }) {
   const admin = session.account.role === "Admin";
   const section = parts[1];
   const id = parts[2];
+  const action = parts[3];
+  const role = session.account.role.toLowerCase();
+  const unavailable = (
+    <section className="card">
+      <h1>Trang không khả dụng</h1>
+      <p>Đường dẫn không đúng hoặc tài khoản của bạn không có quyền xem trang này.</p>
+      <Link className="btn" href={`/${role}/dashboard`}>Về tổng quan</Link>
+    </section>
+  );
+  if (parts[0] !== role || parts.length > 4) return unavailable;
+  if (action) {
+    if (id === "new") return unavailable;
+    if (admin && section === "activities" && action === "registrations")
+      return <Registrations session={session} activityId={id} />;
+    if (action !== "edit") return unavailable;
+    if (admin && (section === "activities" || section === "students"))
+      return <Editor session={session} kind={section} id={id} />;
+    if (!admin && section === "class-requests") return <ClassRequestEditor session={session} id={id} />;
+    return unavailable;
+  }
+  if (id && !["activities", "students", "class-requests", "certificates"].includes(section)) return unavailable;
+  if (id === "new" && (admin ? section === "class-requests" || section === "certificates" : section !== "class-requests"))
+    return unavailable;
   if (section === "ai-usage" && admin) return <AiUsagePanel key={session.account.id} session={session} />;
   if (section === "labor-report" && admin) return <LaborReportPanel key={session.account.id} session={session} />;
   if (section === "certificates" && admin)
     return id ? <CertificatePrintView session={session} id={id} /> : <CertificatesPanel session={session} />;
   if (section === "recommendations" && !admin) return <Recommendations key={session.account.id} session={session} />;
-  if (section === "chat") return <ChatPanel session={session} />;
+  if (section === "chat" && !admin) return <ChatPanel session={session} />;
   if (section === "class-requests" && admin)
     return id ? <AdminClassRequestView session={session} id={id} /> : <AdminClassRequests session={session} />;
   if (section === "class-requests") {
     if (!id) return <StudentClassRequests session={session} />;
     if (id === "new") return <ClassRequestEditor session={session} />;
-    if (parts[3] === "edit") return <ClassRequestEditor session={session} id={id} />;
     return <StudentClassRequestView session={session} id={id} />;
   }
   if (section === "corrections" && admin) return <Corrections session={session} />;
+  if (section === "notices") return admin ? <AdminNotices session={session} /> : <StudentNotices session={session} />;
   if (section === "audit-logs" && admin) return <AuditLog session={session} />;
   if (section === "feedback") return <FeedbackPanel key={session.account.id} session={session} />;
   if (section === "dashboard")
     return admin ? <AdminOverview session={session} /> : <StudentOverview key={session.account.id} session={session} />;
   if (section === "profile") return <Profile session={session} />;
-  if (section === "registrations" || parts[3] === "registrations")
-    return <Registrations session={session} activityId={id} />;
+  if (section === "registrations" && admin) return <DashboardRegistrations session={session} />;
+  if (section === "registrations") return <Registrations session={session} />;
   if (admin && section === "students" && id === "password-resets") return <PasswordResets session={session} />;
   if (admin && section === "students" && id === "signups") return <Students session={session} />;
-  if (section === "students") {
+  if (admin && section === "students") {
     if (!id) return <Students session={session} />;
-    if (id === "new" || parts[3] === "edit")
+    if (id === "new")
       return <Editor session={session} kind="students" id={id} />;
-    if (admin) return <StudentDetail session={session} studentId={id} />;
-    return <p>Chọn một mục trong thanh điều hướng.</p>;
+    return <StudentDetail session={session} studentId={id} />;
   }
-  if (section === "activities" && (id === "new" || parts[3] === "edit"))
+  if (admin && section === "activities" && id === "new")
     return <Editor session={session} kind="activities" id={id} />;
   if (section === "activities")
     return id ? (
@@ -333,5 +389,5 @@ function Workspace({ path, session }: { path: string; session: Session }) {
     ) : (
       <Activities session={session} admin={admin} />
     );
-  return <p>Chọn một mục trong thanh điều hướng.</p>;
+  return unavailable;
 }

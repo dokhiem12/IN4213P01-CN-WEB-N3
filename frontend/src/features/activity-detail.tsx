@@ -32,6 +32,11 @@ export function ActivityDetail({ session, id }: { session: Session; id: string }
   const admin = session.account.role === "Admin";
   const params = useSearchParams();
   const fromWeek = !admin && params.get("view") === "week";
+  const listParams = new URLSearchParams();
+  for (const key of ["search", "status", "phase", "page", ...(fromWeek ? ["view", "from"] : [])]) {
+    const value = params.get(key);
+    if (value) listParams.set(key, value);
+  }
   const base = admin ? "admin/activities" : "activities";
   const { data, error, reload } = useData<Activity>(base + "/" + id, session);
   const description = data && activityDescription(data.description);
@@ -75,7 +80,7 @@ export function ActivityDetail({ session, id }: { session: Session; id: string }
   }
   return (
     <>
-      <BackLink href={admin ? "/admin/activities" : "/student/activities" + (fromWeek ? "?" + params : "")}>
+      <BackLink href={(admin ? "/admin/activities" : "/student/activities") + (listParams.size ? "?" + listParams : "")}>
         {fromWeek ? "Về lịch tuần" : "Về danh sách đợt lao động"}
       </BackLink>
       <Feedback error={error} loading={!data} />
@@ -188,12 +193,12 @@ export function ActivityDetail({ session, id }: { session: Session; id: string }
               <div className="row detail-actions">
                 {admin ? (
                   <>
-                    <Link
+                    {data.status !== "Draft" && <Link
                       className="btn primary"
                       href={"/admin/activities/" + id + "/registrations"}
                     >
                       Điểm danh & kết quả
-                    </Link>
+                    </Link>}
                     <Link className="btn" href={"/admin/activities/new?clone=" + id}>
                       <Copy size={15} aria-hidden="true" />
                       Nhân bản

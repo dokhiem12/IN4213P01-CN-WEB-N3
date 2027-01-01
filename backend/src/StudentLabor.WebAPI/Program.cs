@@ -104,6 +104,10 @@ builder.Services.AddRateLimiter(options =>
         var userId = context.User.FindFirstValue("sub");
         if (!string.IsNullOrEmpty(userId))
         {
+            // A busy dashboard must not consume the requests needed to clear the session cookie.
+            if (HttpMethods.IsPost(context.Request.Method) && context.Request.Path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase))
+                return RateLimitPartition.GetFixedWindowLimiter("logout:" + userId,
+                    _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) });
             var authenticatedLimit = config.GetValue("RateLimiting:AuthenticatedPermitLimit", 120);
             return RateLimitPartition.GetFixedWindowLimiter("user:" + userId,
                 _ => new() { PermitLimit = authenticatedLimit, Window = TimeSpan.FromMinutes(1) });

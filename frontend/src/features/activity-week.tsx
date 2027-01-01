@@ -77,7 +77,8 @@ type Props = { session: Session; start: string; query: string; status: string; o
 export function ActivityWeek({ session, start, query, status, onNavigate }: Props) {
   const [revision, setRevision] = useState(0);
   const filters = new URLSearchParams({ search: query });
-  if (status) filters.set("status", status);
+  if (status === "Available") filters.set("availableOnly", "true");
+  else if (status) filters.set("status", status);
   const key = [session.account.id, start, filters, revision].join("/");
   const [response, setResponse] = useState<{ key: string; data?: WeekData; error?: string }>();
   const progress = useData<LaborProgress>("students/me/completion", session);

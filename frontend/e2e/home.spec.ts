@@ -4,8 +4,8 @@ test("Khách xem hướng dẫn và hỏi đáp mà không gọi API riêng tư"
   const apiRequests: string[] = [];
   page.on("request", request => {
     const path = new URL(request.url()).pathname;
-    // auth/me only asks whether this browser is already signed in.
-    if (path.startsWith("/api/") && path !== "/api/auth/me") apiRequests.push(path);
+    // auth/me only asks whether this browser is already signed in; general notices are public.
+    if (path.startsWith("/api/") && !["/api/auth/me", "/api/notices"].includes(path)) apiRequests.push(path);
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -15,7 +15,7 @@ test("Khách xem hướng dẫn và hỏi đáp mà không gọi API riêng tư"
   }
   await page.getByRole("link", { name: "Hỏi đáp", exact: true }).click();
   await page.getByText("Tôi có thể hủy đăng ký khi nào?").click();
-  await expect(page.getByText(/ít nhất 24 giờ/)).toBeVisible();
+  await expect(page.locator("#hoi-dap").getByText(/ít nhất 24 giờ/)).toBeVisible();
   expect(apiRequests).toEqual([]);
 });
 
@@ -109,6 +109,48 @@ test("Đăng nhập ngay trên trang chủ và đóng khung bằng Esc, nền ho
   await modal.getByRole("button", { name: "Đóng hộp thoại" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(modal).toHaveCount(0);
+});
+
+test("Thông báo chung lỗi hoặc trả dữ liệu lạ không làm hỏng trang chủ", async ({ page }) => {
+  const answers = [{ status: 500, json: {} }, { json: { unexpected: true } }, { json: { items: [], pageNumber: 1, hasMore: false } }];
+  const texts = ["Chưa tải được thông báo", "Chưa tải được thông báo", "Hiện chưa có thông báo nào."];
+  for (const [index, answer] of answers.entries()) {
+    await page.route("**/api/notices?*", route => route.fulfill(answer));
+    await page.goto("/login");
+    await expect(page.locator("#thong-bao")).toContainText(texts[index]);
+    await expect(page.getByLabel("Tên đăng nhập")).toBeEditable();
+    await page.unroute("**/api/notices?*");
+  }
+});
+
+test("Nút trái phải lật từng thông báo và dừng ở hai đầu", async ({ page }) => {
+  const items = [1, 2, 3, 4, 5].map(n => ({ id: String(n), title: "Tin DEMO " + n, content: "Nội dung DEMO", isPinned: n === 1,
+    publishedAt: "2027-01-01T00:00:00Z", expiresOn: "2027-01-20" }));
+  let shown = items;
+  await page.route("**/api/notices?*", route => route.fulfill({ json: { items: shown, pageNumber: 1, hasMore: false } }));
+  const section = page.locator("#thong-bao");
+  const card = (n: number) => section.getByRole("listitem").filter({ hasText: "Tin DEMO " + n });
+  const previous = section.getByRole("button", { name: "Thông báo trước" });
+  const next = section.getByRole("button", { name: "Thông báo tiếp theo" });
+  for (const [width, visible] of [[1280, 3], [800, 2], [320, 1]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    await expect(previous).toHaveAttribute("aria-disabled", "true");
+    await section.scrollIntoViewIfNeeded();
+    for (let first = 1; first + visible <= items.length; first++) {
+      await next.click();
+      await expect(card(first + visible)).toBeInViewport({ ratio: 0.95 });
+      await expect(card(first)).not.toBeInViewport();
+    }
+    await expect(next).toHaveAttribute("aria-disabled", "true");
+    await previous.click();
+    await expect(next).toHaveAttribute("aria-disabled", "false");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  }
+  shown = items.slice(0, 1);
+  await page.reload();
+  await expect(card(1)).toBeVisible();
+  await expect(next).toHaveCount(0);
 });
 
 test("Đăng nhập sai vẫn ở trong khung, cho nhập lại trên điện thoại", async ({ page }) => {

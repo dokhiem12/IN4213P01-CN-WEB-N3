@@ -8,6 +8,7 @@ import { CampusFooter } from "@/components/campus-footer";
 import { CampusBrand } from "@/components/campus-brand";
 import { ServiceArt } from "@/components/service-art";
 import { Login } from "@/features/login";
+import { PublicNotices } from "@/features/notices";
 import { useSession } from "@/features/auth-context";
 import "@/app/home.css";
 
@@ -31,14 +32,14 @@ const steps = [
 
 const questions = [
   ["Tôi chưa có tài khoản thì làm thế nào?", "Nhà trường cấp tài khoản cho sinh viên. Nếu chưa nhận được tài khoản, hãy liên hệ cán bộ phụ trách để kiểm tra hồ sơ."],
-  ["Tôi quên mật khẩu thì làm thế nào?", "Chọn Đăng nhập rồi chọn Quên mật khẩu. Gửi mã sinh viên và liên hệ cán bộ để xác minh danh tính. Sau khi nhận mã khôi phục, chọn Tôi đã có mã để đặt mật khẩu mới."],
+  ["Tôi quên mật khẩu thì làm thế nào?", "Chọn Đăng nhập → Quên mật khẩu? và nhập mã sinh viên. Nhập mã OTP 6 chữ số gửi đến email trường đã xác minh trong vòng 5 phút để đặt mật khẩu mới. Nếu không truy cập được email, chọn Nhờ cán bộ hỗ trợ. Khi đã nhận mã dự phòng, chọn Tôi đã có mã của cán bộ."],
   ["Tôi có thể đăng ký hai đợt cùng giờ không?", "Bạn có thể chọn một trong hai đợt. Hệ thống kiểm tra lịch riêng của bạn và cho phép hai đợt liền nhau nếu giờ kết thúc đợt trước trùng giờ bắt đầu đợt sau."],
   ["Tôi có thể hủy đăng ký khi nào?", "Vào mục Lao động của tôi và chọn Tự hủy ít nhất 24 giờ trước khi đợt bắt đầu. Suất trống sẽ được trả lại ngay."],
   ["Tôi xem tiến độ và giấy xác nhận ở đâu?", "Mở Tổng quan sau khi đăng nhập. Mục Tiến độ lao động hiển thị số buổi đã được công nhận và tình trạng giấy xác nhận. Khi nhận giấy, bạn nộp lại cho khoa."],
 ];
 
 const anchors = [
-  ["trang-chu", "Trang chủ"], ["tien-ich", "Tiện ích"], ["huong-dan", "Hướng dẫn"], ["hoi-dap", "Hỏi đáp"],
+  ["trang-chu", "Trang chủ"], ["tien-ich", "Tiện ích"], ["thong-bao", "Thông báo"], ["huong-dan", "Hướng dẫn"], ["hoi-dap", "Hỏi đáp"],
 ] as const;
 
 function HomeNav() {
@@ -162,6 +163,7 @@ export function Home({ loginOpen = false }: { loginOpen?: boolean }) {
             ))}
           </div>
         </section>
+        <PublicNotices />
         <section className="welcome-wrap guest-info">
           <div id="huong-dan">
             <h2><BookOpen size={24}/>Hướng dẫn tham gia</h2>

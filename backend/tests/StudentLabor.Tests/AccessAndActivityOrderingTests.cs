@@ -123,6 +123,12 @@ public sealed class AccessAndActivityOrderingTests(ApiTestFixture fixture) : ICl
         var limitedResponse = await client.SendAsync(overLimit);
         Assert.Equal((HttpStatusCode)429, limitedResponse.StatusCode);
 
+        using var logout = new HttpRequestMessage(HttpMethod.Post, "/api/auth/logout");
+        logout.Headers.Authorization = new("Bearer", studentA.AccessToken);
+        var ended = await client.SendAsync(logout);
+        Assert.Equal(HttpStatusCode.NoContent, ended.StatusCode);
+        Assert.Equal("", ExtractCookieValue(ended.Headers.GetValues("Set-Cookie"), "sl_session"));
+
         using var reqB = new HttpRequestMessage(HttpMethod.Get, "/api/activities");
         reqB.Headers.Authorization = new("Bearer", studentB.AccessToken);
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(reqB)).StatusCode);
@@ -154,6 +160,16 @@ public sealed class AccessAndActivityOrderingTests(ApiTestFixture fixture) : ICl
         var page = (await res.Content.ReadFromJsonAsync<Page<ActivityDto>>(JsonOptions))!;
 
         Assert.Equal(["ORDER-OPEN-LATER", "ORDER-FULL-SOON"], page.Items.Select(x => x.Title).ToArray());
+
+        using var available = new HttpRequestMessage(HttpMethod.Get, "/api/activities?search=ORDER-&availableOnly=true");
+        available.Headers.Authorization = new("Bearer", student.AccessToken);
+        var filtered = await fixture.Client.SendAsync(available);
+        filtered.EnsureSuccessStatusCode();
+        Assert.Equal(openLater.Id, Assert.Single((await filtered.Content.ReadFromJsonAsync<Page<ActivityDto>>(JsonOptions))!.Items).Id);
+
+        using var restricted = new HttpRequestMessage(HttpMethod.Get, "/api/admin/dashboard/registrations");
+        restricted.Headers.Authorization = new("Bearer", student.AccessToken);
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Client.SendAsync(restricted)).StatusCode);
     }
 
     private static string ExtractCookieValue(IEnumerable<string> setCookieHeaders, string cookieName)

@@ -27,10 +27,10 @@ import { ActivityBadge, Feedback, stage } from "@/features/portal-shared";
 export function AdminOverview({ session }: { session: Session }) {
   const { data, error } = useData<AdminDashboard>("admin/dashboard", session);
   const completionRate = data ? progressPercent(data.completedCount, data.registrationCount) : 0;
-  const metrics: [string, number | undefined, LucideIcon, string][] = [
-    ["Sinh viên", data?.studentCount, Users, "Hồ sơ đang quản lý"],
-    ["Đợt lao động", data?.activityCount, Briefcase, "Tổng số đợt đã tạo"],
-    ["Lượt đăng ký", data?.registrationCount, FileText, "Tổng lượt tham gia"],
+  const metrics: [string, number | undefined, LucideIcon, string, string][] = [
+    ["Sinh viên", data?.studentCount, Users, "Hồ sơ đang quản lý", "/admin/students"],
+    ["Đợt lao động", data?.activityCount, Briefcase, "Tổng số đợt đã tạo", "/admin/activities"],
+    ["Lượt đăng ký", data?.registrationCount, FileText, "Tổng lượt tham gia", "/admin/registrations"],
     [
       "Lượt hoàn thành",
       data?.completedCount,
@@ -38,6 +38,7 @@ export function AdminOverview({ session }: { session: Session }) {
       data?.registrationCount
         ? `Đạt ${completionRate}% lượt đăng ký`
         : "Chưa có lượt đăng ký",
+      "/admin/registrations?completedOnly=true",
     ],
   ];
   const recentStages = data?.recentActivities.map(stage) ?? [];
@@ -83,8 +84,8 @@ export function AdminOverview({ session }: { session: Session }) {
       {data && (
         <>
           <div className="stats dashboard-metrics">
-            {metrics.map(([label, value, Icon, note], idx) => (
-              <div className={"card stat stat-tone-" + (idx + 1)} key={label}>
+            {metrics.map(([label, value, Icon, note, href], idx) => (
+              <Link href={href} className={"card stat stat-tone-" + (idx + 1)} key={label}>
                 <div className="stat-head">
                   <small>{label}</small>
                   <span className="stat-icon" aria-hidden="true">
@@ -93,7 +94,7 @@ export function AdminOverview({ session }: { session: Session }) {
                 </div>
                 <strong>{value === undefined ? "" : formatSessions(value)}</strong>
                 <small className="stat-sub">{note}</small>
-              </div>
+              </Link>
             ))}
           </div>
           <div className="dash-grid">
@@ -161,10 +162,10 @@ export function AdminOverview({ session }: { session: Session }) {
                             <Link
                               className="btn sm"
                               href={
-                                "/admin/activities/" + x.id + "/registrations"
+                                "/admin/activities/" + x.id + (x.status === "Draft" || x.status === "Cancelled" ? "" : "/registrations")
                               }
                             >
-                              Điểm danh
+                              {x.status === "Draft" || x.status === "Cancelled" ? "Xem đợt" : x.status === "Completed" ? "Xem kết quả" : "Điểm danh"}
                             </Link>
                           </div>
                         </li>

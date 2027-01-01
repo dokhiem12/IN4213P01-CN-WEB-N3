@@ -367,8 +367,9 @@ public sealed class StudentController(IdentityService identity, RegistrationServ
     [HttpGet] public Task<StudentDto> Profile(CancellationToken ct) => identity.MyProfileAsync(UserId, ct);
     [HttpGet("registrations")]
     public Task<StudentLabor.Application.Page<HistoryItem>> History(RegistrationStatus? status,
-        int page = 1, DateOnly? from = null, DateOnly? to = null, CancellationToken ct = default) =>
-        registrations.MyHistoryAsync(UserId, status, page, from, to, ct);
+        int page = 1, DateOnly? from = null, DateOnly? to = null, CancellationToken ct = default,
+        HistoryView? view = null) =>
+        registrations.MyHistoryAsync(UserId, status, page, from, to, ct, view);
     [HttpGet("labor-results")] public Task<ResultsDto> Results(int page = 1, CancellationToken ct = default) => registrations.MyResultsAsync(UserId, page, ct);
     [HttpGet("dashboard")] public Task<StudentDashboard> Dashboard(CancellationToken ct) => registrations.StudentDashboardAsync(UserId, ct);
     [HttpGet("completion")] public Task<LaborProgress> Completion(CancellationToken ct) => registrations.MyProgressAsync(UserId, ct);
@@ -470,8 +471,10 @@ public sealed class ActivitiesController(RegistrationService registrations,
     QrAttendanceService qrAttendance) : AuthenticatedController
 {
     [HttpGet]
-    public Task<StudentLabor.Application.Page<ActivityDto>> List([FromQuery] ActivityFilter filter, CancellationToken ct) =>
-        registrations.ListForStudentAsync(UserId, filter, ct);
+    public Task<StudentLabor.Application.Page<ActivityDto>> List([FromQuery] ActivityFilter filter, CancellationToken ct,
+        bool availableOnly = false) => availableOnly
+            ? registrations.AvailableActivitiesAsync(UserId, filter, ct)
+            : registrations.ListForStudentAsync(UserId, filter, ct);
     [HttpGet("{id:guid}")] public Task<ActivityDto> Get(Guid id, CancellationToken ct) => registrations.GetDetailsAsync(UserId, id, ct);
     [HttpPost("{id:guid}/registrations")] public Task<RegistrationDto> Register(Guid id, CancellationToken ct) => registrations.RegisterAsync(UserId, id, ct);
     [HttpPost("{id:guid}/registrations/{registrationId:guid}/cancel")]
@@ -485,6 +488,11 @@ public sealed class ActivitiesController(RegistrationService registrations,
 public sealed class DashboardController(RegistrationService service) : ControllerBase
 {
     [HttpGet] public Task<AdminDashboard> Get(CancellationToken ct) => service.AdminDashboardAsync(ct);
+
+    [HttpGet("registrations")]
+    public Task<StudentLabor.Application.Page<DashboardRegistration>> Registrations(
+        CancellationToken ct, bool completedOnly = false, int page = 1) =>
+        service.DashboardRegistrationsAsync(completedOnly, page, ct);
 }
 [Authorize(Roles = "Student"), Route("api/ai")]
 public sealed class AiController(ChatService chat, AiActions actions, AiSettings settings) : AuthenticatedController

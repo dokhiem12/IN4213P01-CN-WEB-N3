@@ -38,11 +38,11 @@ import { ActivityBadge, Feedback, Pagination } from "@/features/portal-shared";
 
 function ActivityCard({
   activity,
-  base,
+  href,
   showAvailability,
 }: {
   activity: Activity;
-  base: string;
+  href: string;
   showAvailability: boolean;
 }) {
   const date = dateParts(activity.startAt);
@@ -66,7 +66,7 @@ function ActivityCard({
           <span>{date.month}</span>
           <strong>{date.day}</strong>
         </div>
-        <h2><Link href={base + "/" + activity.id}>{activityTitle(activity.title)}</Link></h2>
+        <h2><Link href={href}>{activityTitle(activity.title)}</Link></h2>
       </div>
       <ul className="meta">
         <li>
@@ -119,10 +119,10 @@ function ActivityCard({
             {activity.remainingSlots} / {activity.capacity} chỗ còn lại
           </small>
         </div>
-        <div className="row between" style={{ gap: 8 }}>
+        <div className="activity-card-actions">
           <Link
             className="btn sm"
-            href={base + "/" + activity.id}
+            href={href}
           >
             Xem chi tiết
           </Link>
@@ -144,17 +144,21 @@ export function Activities({ session, admin }: { session: Session; admin: boolea
   const searchParams = useSearchParams();
   const weekly = !admin && searchParams.get("view") === "week";
   const start = weekStart(searchParams.get("from"));
-  const initialQuery = weekly ? searchParams.get("search") ?? "" : "";
-  const initialStatus = admin && searchParams.get("phase") === "AwaitingResults"
-    ? "AwaitingResults"
-    : (searchParams.get("status") ?? "");
-  const [search, setSearch] = useState(initialQuery),
-    [query, setQuery] = useState(initialQuery),
-    [status, setStatus] = useState(initialStatus),
-    [page, setPage] = useState(1);
+  const query = searchParams.get("search") ?? "";
+  const [search, setSearch] = useState(query);
+  const options = admin
+    ? ["Draft", "Open", "Closed", "AwaitingResults", "Completed", "Cancelled"]
+    : ["Available", "Open", "Closed", "Completed", "Cancelled"];
+  const selected = admin && searchParams.get("phase") === "AwaitingResults"
+    ? "AwaitingResults" : searchParams.get("status");
+  const status = selected && options.includes(selected) ? selected : "";
+  const requestedPage = Number(searchParams.get("page"));
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const listPath = admin ? "/admin/activities" : "/student/activities";
   const base = admin ? "admin/activities" : "activities";
   const statusQuery = status === "AwaitingResults"
     ? "&phase=AwaitingResults"
+    : !admin && status === "Available" ? "&availableOnly=true"
     : (status ? "&status=" + encodeURIComponent(status) : "");
   const { data, error } = useData<Page<Activity>>(
     weekly ? null : base +
@@ -165,15 +169,20 @@ export function Activities({ session, admin }: { session: Session; admin: boolea
     statusQuery,
     session,
   );
-  function changeView(showWeek: boolean, from = start, term = query, state = status) {
+  function listQuery(showWeek: boolean, from = start, term = query, state = status, number = 1) {
     const params = new URLSearchParams();
     if (showWeek) {
       params.set("view", "week");
       params.set("from", from);
-      if (term) params.set("search", term);
     }
-    if (state) params.set("status", state);
-    window.history.replaceState(null, "", "/student/activities" + (params.size ? "?" + params : ""));
+    if (term) params.set("search", term);
+    if (state) params.set(state === "AwaitingResults" ? "phase" : "status", state);
+    if (number > 1) params.set("page", String(number));
+    return params.size ? "?" + params : "";
+  }
+  const listSearch = listQuery(false, start, query, status, page);
+  function changeView(showWeek: boolean, from = start, term = query, state = status, number = 1) {
+    window.history.replaceState(null, "", listPath + listQuery(showWeek, from, term, state, number));
   }
   return (
     <>
@@ -203,9 +212,7 @@ export function Activities({ session, admin }: { session: Session; admin: boolea
           className="filter activity-filter"
           onSubmit={(e) => {
             e.preventDefault();
-            setQuery(search);
-            if (weekly) changeView(true, start, search);
-            setPage(1);
+            changeView(weekly, start, search);
           }}
         >
           <div className="input-icon activity-search">
@@ -223,18 +230,11 @@ export function Activities({ session, admin }: { session: Session; admin: boolea
             <select
               aria-label="Trạng thái"
               value={status}
-              onChange={(event) => {
-                setStatus(event.target.value);
-                if (weekly) changeView(true, start, query, event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) => changeView(weekly, start, query, event.target.value)}
             >
               <option value="" data-activity-status="">Mọi trạng thái</option>
-              {(admin
-                ? ["Draft", "Open", "Closed", "AwaitingResults", "Completed", "Cancelled"]
-                : ["Open", "Closed", "Completed", "Cancelled"]
-              ).map((value) => (
-                <option key={value} value={value} data-activity-status={value}>{labels[value]}</option>
+              {options.map((value) => (
+                <option key={value} value={value} data-activity-status={value}>{value === "Available" ? "Đang mở, còn chỗ" : labels[value]}</option>
               ))}
             </select>
             <ChevronDown size={16} aria-hidden="true" />
@@ -254,13 +254,13 @@ export function Activities({ session, admin }: { session: Session; admin: boolea
                 key={x.id}
                 activity={x}
                 showAvailability={!admin}
-                base={admin ? "/admin/activities" : "/student/activities"}
+                href={listPath + "/" + x.id + listSearch}
               />
             ))}
           </div>
           {data && !data.items.length && <EmptyState icon={Search}>Chưa có đợt phù hợp.</EmptyState>}
           {data && (page > 1 || data.hasMore) && (
-            <Pagination page={page} hasMore={data.hasMore} onChange={setPage} />
+            <Pagination page={page} hasMore={data.hasMore} onChange={(next) => changeView(false, start, query, status, next)} />
           )}
         </>
       )}

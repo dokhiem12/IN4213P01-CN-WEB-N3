@@ -1,6 +1,6 @@
 # Bằng chứng triển khai và kiểm thử
 
-Kết quả mới nhất và bảng đối chiếu N01–N56 nằm ở [mục 01/01/2027](#01012027--kiểm-tra-toàn-bộ-và-đối-chiếu-n01n56) cuối tài liệu. Các mục phía trên là lịch sử, số test và hành vi ghi ở đó đúng tại thời điểm viết.
+Kết quả mới nhất và bảng đối chiếu N01–N60 nằm ở [mục 01/01/2027](#01012027--kiểm-tra-toàn-bộ-và-đối-chiếu-n01n60) cuối tài liệu. Các mục phía trên là lịch sử, số test và hành vi ghi ở đó đúng tại thời điểm viết.
 
 Cập nhật phần giữa kỳ ngày 29/11/2026, giờ Việt Nam. Phần thống kê request/token P0 đã được bổ sung và xác minh; các giới hạn vận hành và bằng chứng theo từng đợt được ghi dưới đây.
 
@@ -457,7 +457,7 @@ Chrome mở 18 màn hình trên dữ liệu DEMO của hai vai trò, gồm đăn
 - Bộ Chrome với API và PostgreSQL thật đạt 5/5. Luồng mới kiểm tra tạo đợt theo danh sách, ghi danh theo mã, Student bị từ chối khi gọi API gán, Admin hủy đợt, thông báo trên Tổng quan và lý do trong lịch sử.
 - Migration trên bản sao local giữ nguyên 18 đợt, 6 lượt đăng ký và 1 kết quả. Kho RAG DEMO 1.5 đã nạp 20 đoạn. Cloudflare AI thật trả lời câu hỏi về người ghi danh và nơi gán danh sách, có trích nguồn từ bản 1.5.
 
-## 01/01/2027 — kiểm tra toàn bộ và đối chiếu N01–N56
+## 01/01/2027 — kiểm tra toàn bộ và đối chiếu N01–N60
 
 Chạy trên Windows, PostgreSQL 17/pgvector trong Docker, Chrome cài sẵn. Dữ liệu đều là DEMO hoặc TEST.
 
@@ -465,16 +465,17 @@ Chạy trên Windows, PostgreSQL 17/pgvector trong Docker, Chrome cài sẵn. D�
 |---|---|
 | Build backend | 0 warning, 0 error |
 | Test backend không cần DB | 306/306 đạt |
-| Test backend với PostgreSQL thật | 202 đạt, 3 test tùy chọn bỏ qua (trình duyệt, AI thật, gửi thư thật) |
-| Migration | Model khớp migration; `AddStudentAccountLock` chỉ thêm hai cột và một ràng buộc, `AddActivityAnnouncements` chỉ thêm một bảng |
+| Test backend với PostgreSQL thật | 206 đạt, 3 test tùy chọn bỏ qua (trình duyệt, AI thật, gửi thư thật) |
+| Migration | Model khớp migration; `AddStudentAccountLock` chỉ thêm hai cột và một ràng buộc, `AddActivityAnnouncements` và `AddGeneralNotices` mỗi migration chỉ thêm một bảng |
 | Frontend typecheck, lint, build | Đạt |
-| Test giao diện (`npm run test:e2e`) | 36/36 đạt |
-| Workflow trình duyệt với API và PostgreSQL thật | 12/12 đạt, AI dùng provider giả lập có ghi nhãn |
+| Test giao diện (`npm run test:e2e`) | 38/38 đạt |
+| Workflow trình duyệt với API và PostgreSQL thật | 13/13 đạt, AI dùng provider giả lập có ghi nhãn |
 
 Các thay đổi được kiểm tra trong đợt này:
 
 - Khóa và mở khóa tài khoản sinh viên đã nghỉ học.
 - Cán bộ gửi thông báo mời đăng ký hoặc nhắn người đã đăng ký.
+- Cán bộ đăng thông báo chung, hiện ở trang chủ và Tổng quan của sinh viên.
 - Phiên đăng nhập tự gia hạn khi còn thao tác. Ghi chú cũ nói tải lại trang phải đăng nhập lại không còn đúng.
 - Gửi OTP qua SMTP: test dựng một máy chủ thư trên máy, nhận thư thật sự đi qua giao thức SMTP, lấy mã trong thư, đặt lại mật khẩu rồi đăng nhập. Ứng dụng từ chối gửi mật khẩu hộp thư khi máy chủ không hỗ trợ mã hóa.
 - `portal.tsx` tách thành các tệp theo màn hình, hành vi giữ nguyên.
@@ -486,7 +487,7 @@ Các thay đổi được kiểm tra trong đợt này:
 - Quét QR bằng camera trên điện thoại thật chưa có bằng chứng tự động; test kiểm tra mã, quyền, thời hạn và vị trí ở máy chủ.
 - Chưa triển khai lên môi trường chạy thật.
 
-### Đối chiếu N01–N56
+### Đối chiếu N01–N60
 
 Mã tình huống theo mục 11 của [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md). Các test dưới đây đều nằm trong lượt chạy ở trên và đạt.
 
@@ -548,5 +549,9 @@ Mã tình huống theo mục 11 của [đặc tả nghiệp vụ](../DAC_TA_NGHI
 | N54 | Nhắn người đã đăng ký | `AnnouncementPostgresTests.ParticipantsAreNotifiedAfterRegistrationClosesButInvitationsAreRefused` |
 | N55 | Giới hạn số lần gửi | `AnnouncementPostgresTests.LimitsHoldForSimultaneousRequestsAndAcrossTheDay` |
 | N56 | Quyền gửi và nhật ký | `AnnouncementPostgresTests.OnlyAdminsCanSendAndOnlySuccessfulSendsAreAudited` |
+| N57 | Thông báo chung tự ẩn khi hết hạn | `NoticePostgresTests.NoticeIsShownUntilTheEndOfItsLastDayInVietnam` |
+| N58 | Thứ tự tin ghim và tin mới | `NoticePostgresTests.PinnedNoticesComeFirstThenTheNewest` |
+| N59 | Khách đọc, chỉ cán bộ đăng | `NoticePostgresTests.GuestsReadWithoutAuthorWhileOnlyAdminsWriteAndEachChangeIsAudited` |
+| N60 | Kiểm tra dữ liệu và tin đã gỡ | `NoticePostgresTests.InputIsValidatedAndRemovedNoticesCannotBeChanged` |
 
-N02, N03, N12–N16, N19, N25, N28, N39, N41, N52, N53 và N55 còn được đi qua trên giao diện trong `frontend/e2e/workflow.spec.ts`.
+N02, N03, N12–N16, N19, N25, N28, N39, N41, N52, N53, N55 và N59 còn được đi qua trên giao diện trong `frontend/e2e/workflow.spec.ts`.

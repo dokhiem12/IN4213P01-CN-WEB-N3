@@ -137,3 +137,14 @@ test("Bộ lọc đợt hiển thị màu theo trạng thái và giữ từ khó
   }
   expect(colors.size).toBe(6);
 });
+
+test("Cancelling the Excel picker leaves the import dialog open until Escape", async ({ page }) => {
+  await loginAdmin(page, async () => false);
+  await page.locator("a.stat").filter({ hasText: "Sinh viên" }).click();
+  await page.getByRole("button", { name: "Nhập từ Excel", exact: true }).click();
+  const input = page.locator("#student-import-file");
+  await input.evaluate(element => element.dispatchEvent(new Event("cancel", { bubbles: true })));
+  await expect(input).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveCount(0);
+});
