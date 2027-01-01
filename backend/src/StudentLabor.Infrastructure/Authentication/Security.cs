@@ -1,12 +1,64 @@
+using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using StudentLabor.Application;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Domain;
 namespace StudentLabor.Infrastructure.Authentication;
+
+public sealed class LoginAttemptGuard : ILoginAttemptGuard
+{
+    private const int MaxFailures = 5;
+    private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(1);
+    private readonly ConcurrentDictionary<string, AttemptState> attempts = new(StringComparer.Ordinal);
+
+    public void EnsureAllowed(string username, DateTimeOffset now)
+    {
+        if (!attempts.TryGetValue(username, out var state)) return;
+        lock (state)
+        {
+            if (state.LockedUntil is { } until && until > now)
+                throw new AppException("TOO_MANY_LOGIN_ATTEMPTS",
+                    "Tài khoản tạm thời bị giới hạn đăng nhập do nhập sai nhiều lần. Vui lòng thử lại sau.", 429);
+        }
+    }
+
+    public void RecordFailure(string username, DateTimeOffset now)
+    {
+        var state = attempts.GetOrAdd(username, _ => new AttemptState(now));
+        lock (state)
+        {
+            if (state.LockedUntil is { } until && until <= now)
+            {
+                state.LockedUntil = null;
+                state.Failures = 0;
+                state.WindowStart = now;
+            }
+            if (now - state.WindowStart >= Window)
+            {
+                state.WindowStart = now;
+                state.Failures = 0;
+            }
+            state.Failures++;
+            if (state.Failures >= MaxFailures)
+                state.LockedUntil = now + Cooldown;
+        }
+    }
+
+    public void RecordSuccess(string username) => attempts.TryRemove(username, out _);
+
+    private sealed class AttemptState(DateTimeOffset windowStart)
+    {
+        public DateTimeOffset WindowStart { get; set; } = windowStart;
+        public int Failures { get; set; }
+        public DateTimeOffset? LockedUntil { get; set; }
+    }
+}
 
 public sealed class JwtOptions
 {

@@ -87,6 +87,5 @@
   .feedback-layout { grid-template-columns: minmax(0, 1fr); gap: 6px }
 }
 @media (max-width: 760px) {
-  [data-role="student"] .portal-sidebar nav a[href="/student/feedback"] { grid-column: 1 / -1; justify-content: center }
   .feedback-item, .feedback-compose { padding: 16px }
 }

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -11,6 +12,7 @@ using StudentLabor.Application;
 using StudentLabor.Application.Features.AI;
 using StudentLabor.Application.Features.Identity;
 using StudentLabor.Infrastructure;
+using StudentLabor.WebAPI.Controllers;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
@@ -45,6 +47,17 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
     options.MapInboundClaims = false;
     options.Events = new JwtBearerEvents
     {
+        OnMessageReceived = context =>
+        {
+            if (string.IsNullOrEmpty(context.Token) &&
+                !context.Request.Headers.ContainsKey("Authorization") &&
+                context.Request.Cookies.TryGetValue(SessionCookies.SessionCookieName, out var cookieToken) &&
+                !string.IsNullOrWhiteSpace(cookieToken))
+            {
+                context.Token = cookieToken;
+            }
+            return Task.CompletedTask;
+        },
         OnTokenValidated = async context =>
         {
             var principal = context.Principal!;
@@ -73,12 +86,32 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 builder.Services.AddAuthorization();
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3000"])
-    .AllowAnyHeader().AllowAnyMethod()));
+    .AllowAnyHeader().AllowAnyMethod().AllowCredentials().WithExposedHeaders("Retry-After", "X-CSRF-Token")));
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
-    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(_ =>
-        RateLimitPartition.GetFixedWindowLimiter("global", _ => new() { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+    options.OnRejected = (context, _) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+            context.HttpContext.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return ValueTask.CompletedTask;
+    };
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    {
+        var config = context.RequestServices.GetRequiredService<IConfiguration>();
+        var userId = context.User.FindFirstValue("sub");
+        if (!string.IsNullOrEmpty(userId))
+        {
+            var authenticatedLimit = config.GetValue("RateLimiting:AuthenticatedPermitLimit", 120);
+            return RateLimitPartition.GetFixedWindowLimiter("user:" + userId,
+                _ => new() { PermitLimit = authenticatedLimit, Window = TimeSpan.FromMinutes(1) });
+        }
+        var anonymousLimit = config.GetValue("RateLimiting:AnonymousPermitLimit", 300);
+        var ip = context.Connection.RemoteIpAddress?.ToString() ?? "local";
+        return RateLimitPartition.GetFixedWindowLimiter("anon:" + ip,
+            _ => new() { PermitLimit = anonymousLimit, Window = TimeSpan.FromMinutes(1) });
+    });
     options.AddPolicy("recovery", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("reset", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
@@ -88,8 +121,13 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("change-password", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirstValue("sub") ?? context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new() { PermitLimit = 6, Window = TimeSpan.FromMinutes(1) }));
-    options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
-        _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("login", context =>
+    {
+        var loginIpLimit = context.RequestServices.GetRequiredService<IConfiguration>()
+            .GetValue("RateLimiting:LoginIpPermitLimit", 120);
+        return RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+            _ => new() { PermitLimit = loginIpLimit, Window = TimeSpan.FromMinutes(1) });
+    });
     options.AddPolicy("chat", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirstValue("sub") ?? "anonymous",
         _ => new() { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("qr-check-in", context => RateLimitPartition.GetFixedWindowLimiter(
@@ -179,6 +217,22 @@ app.Use(async (context, next) =>
     if (maxBytes.HasValue && context.Request.ContentLength is long contentLength && contentLength > maxBytes.Value)
     {
         context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        return;
+    }
+    if (SessionCookies.RequiresCsrfCheck(context.Request) &&
+        context.User.Identity?.IsAuthenticated == true &&
+        !SessionCookies.HasValidCsrf(context.Request))
+    {
+        context.Response.StatusCode = 403;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            type = "about:blank",
+            title = "Phiên làm việc không hợp lệ hoặc thiếu mã bảo vệ CSRF.",
+            status = 403,
+            code = "CSRF_INVALID",
+            message = "Phiên làm việc không hợp lệ hoặc thiếu mã bảo vệ CSRF. Vui lòng tải lại trang.",
+            traceId = context.TraceIdentifier
+        });
         return;
     }
     await next(context);

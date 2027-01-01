@@ -84,17 +84,21 @@ internal static class DemoSeed
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(421301)", ct);
         if (await db.Users.AnyAsync(x => x.Username == LegacyAdmin && x.Role == UserRole.Admin, ct))
         {
+            var currentNow = services.GetRequiredService<TimeProvider>().GetUtcNow();
             await RenameLegacyAccountsAsync(db, ct);
             await EnsureSecondAdminAsync(services, db, password, ct);
-            await EnsureDemoCatalogAsync(db, services.GetRequiredService<TimeProvider>().GetUtcNow(), ct);
+            await EnsureDemoCatalogAsync(db, currentNow, ct);
+            await EnsureFreshDemoOpenActivityAsync(db, currentNow, ct);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return;
         }
         if (await db.Users.AnyAsync(x => x.Username == AdminLogin && x.Role == UserRole.Admin, ct))
         {
+            var currentNow = services.GetRequiredService<TimeProvider>().GetUtcNow();
             await EnsureSecondAdminAsync(services, db, password, ct);
-            await EnsureDemoCatalogAsync(db, services.GetRequiredService<TimeProvider>().GetUtcNow(), ct);
+            await EnsureDemoCatalogAsync(db, currentNow, ct);
+            await EnsureFreshDemoOpenActivityAsync(db, currentNow, ct);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return;
@@ -282,5 +286,39 @@ internal static class DemoSeed
             StudentId = student.Id, Action = ReductionAction.Set, RequiredSessions = required, EvidenceReference = evidence,
             DecidedBy = adminId, DecidedAt = decidedAt
         });
+    }
+
+    // Ensures an already-seeded DEMO database still has an open activity with slots when older demo dates have passed,
+    // without modifying existing activities or registration history.
+    private static async Task EnsureFreshDemoOpenActivityAsync(LaborDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        var hasOpenAvailable = await ActivityRepository.WithCounts(ActivityRepository.OpenForRegistration(db.Activities, now), db)
+            .AnyAsync(x => x.Count < x.Activity.Capacity, ct);
+        if (hasOpenAvailable) return;
+
+        var adminId = await db.Users.Where(x => x.Username == AdminLogin && x.Role == UserRole.Admin)
+            .Select(x => x.Id).FirstOrDefaultAsync(ct);
+        if (adminId == Guid.Empty) return;
+
+        var day = DateOnly.FromDateTime(now.ToOffset(VietnamTime.Offset).DateTime);
+        var start = VietnamTime.StartOfDay(day.AddDays(2)).AddHours(8);
+        const string title = "Vệ sinh khuôn viên bổ sung (DEMO)";
+        if (await db.Activities.AnyAsync(x => x.Title == title && x.StartAt == start, ct)) return;
+
+        db.Add(new LaborActivity
+        {
+            Title = title,
+            Description = "Đợt lao động mở đăng ký bổ sung theo ngày chạy DEMO.",
+            Location = Location,
+            StartAt = start,
+            EndAt = start.AddHours(2),
+            Capacity = 20,
+            CreditSessions = 2,
+            CreatedBy = adminId,
+            CreatedAt = now,
+            UpdatedAt = now,
+            Status = ActivityStatus.Open
+        });
+        await db.SaveChangesAsync(ct);
     }
 }
