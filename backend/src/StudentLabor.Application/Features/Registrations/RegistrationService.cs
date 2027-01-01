@@ -97,7 +97,7 @@ public interface IRegistrationRepository
     Task AddRegistrationAsync(LaborRegistration registration, CancellationToken ct);
     Task<Page<HistoryItem>> HistoryAsync(Guid studentId, RegistrationStatus? status, int page,
         DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct);
-    Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, int page, CancellationToken ct);
+    Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, RegistrationStatus? status, int page, CancellationToken ct);
     Task<ReviewSummary> ReviewSummaryAsync(Guid studentId, CancellationToken ct);
     Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page, DateTimeOffset? checkedInAfter,
         CancellationToken ct);
@@ -175,6 +175,19 @@ public static class RegistrationRules
         "CLASS_PRIORITY_WINDOW" => new(code,
             "Đợt đang trong thời gian ưu tiên lớp đề nghị tổ chức. Bạn đăng ký được khi hết thời gian ưu tiên nếu còn chỗ."),
         _ => throw new ArgumentOutOfRangeException(nameof(code))
+    };
+
+    /// <summary>
+    /// Same rules as <see cref="Error"/>, worded for someone acting on a student's behalf (Admin, class representative),
+    /// so the message never calls the reader "bạn" when the problem is with the student.
+    /// </summary>
+    public static AppException ErrorForStaff(string code) => code switch
+    {
+        "GENDER_PROFILE_MISSING" => new(code, "Hồ sơ sinh viên chưa có thông tin giới tính. Cần cập nhật hồ sơ trước."),
+        "GENDER_NOT_ELIGIBLE" => new(code, "Sinh viên không thuộc đối tượng giới tính của đợt này."),
+        "ALREADY_REGISTERED" => new(code, "Sinh viên đã đăng ký đợt này."),
+        "SCHEDULE_CONFLICT" => new(code, "Đợt này trùng lịch với một đợt sinh viên đã đăng ký."),
+        _ => Error(code)
     };
 
     public static AppException Started() => new("ACTIVITY_STARTED", "Đợt lao động đã bắt đầu.");
@@ -262,7 +275,7 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
                 else if (!students.TryGetValue(code, out var student))
                     outcomes.Add(new(code, null, "STUDENT_NOT_FOUND", "Không tìm thấy sinh viên theo mã này."));
                 else if (await GetParticipantBlockAsync(activity, student.Id, count, now, token, student.Gender, true) is { } reason)
-                    outcomes.Add(new(code, null, reason, RegistrationRules.Error(reason).Message));
+                    outcomes.Add(new(code, null, reason, RegistrationRules.ErrorForStaff(reason).Message));
                 else
                 {
                     var registration = await AddAsync(activityId, student.Id, now, adminId, token);
@@ -395,7 +408,7 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
             if (now >= activity.StartAt) throw RegistrationRules.Started();
             var count = await activityRepository.CountRegistrationsAsync(activityId, token);
             if (await GetParticipantBlockAsync(activity, studentId, count, now, token) is { } reason)
-                throw RegistrationRules.Error(reason);
+                throw RegistrationRules.ErrorForStaff(reason);
 
             var registration = await AddAsync(activityId, studentId, now, adminId, token);
             return new RegistrationDto(registration.Id, activityId, registration.Status, activity.Capacity - count - 1);
@@ -443,7 +456,7 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
             throw AppException.Missing("STUDENT_NOT_FOUND", "Không tìm thấy sinh viên.");
 
         var history = reviewedOnly
-            ? await repository.ReviewedHistoryAsync(studentId, page, ct)
+            ? await repository.ReviewedHistoryAsync(studentId, status, page, ct)
             : await repository.HistoryAsync(studentId, status, page, null, null, ct);
         var summary = await repository.ReviewSummaryAsync(studentId, ct);
         var items = history.Items.Select(item => item with

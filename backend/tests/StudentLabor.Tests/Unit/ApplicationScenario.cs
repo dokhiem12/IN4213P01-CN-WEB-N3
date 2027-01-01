@@ -227,8 +227,10 @@ internal sealed class MemoryPorts : IIdentityRepository, IAcademicCatalogReposit
         DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct) =>
         Task.FromResult(PageOf(History(studentId).Where(x => (status == null || x.Status == status) &&
             (from == null || x.EndAt > from) && (to == null || x.StartAt < to)), page));
-    public Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, int page, CancellationToken ct) =>
-        Task.FromResult(PageOf(History(studentId).Where(x => x.Review != null), page));
+    public Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, RegistrationStatus? status, int page,
+        CancellationToken ct) =>
+        Task.FromResult(PageOf(History(studentId).Where(x => x.Review != null &&
+            (status == null || x.Status == status)), page));
     public Task<ReviewSummary> ReviewSummaryAsync(Guid studentId, CancellationToken ct)
     {
         var ratings = History(studentId).Where(x => x.Review != null).Select(x => (decimal)x.Review!.Rating).ToArray();
