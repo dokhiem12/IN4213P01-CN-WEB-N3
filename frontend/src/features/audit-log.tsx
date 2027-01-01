@@ -51,7 +51,7 @@ export function AuditLog({ session }: { session: Session }) {
                 <td className="record-title">{time(row.at)}</td>
                 <td data-label="Người làm">{row.actor}</td>
                 <td data-label="Thao tác">{row.action}<div className="cell-sub">{row.category}</div></td>
-                <td data-label="Đối tượng">{row.target ?? `${row.targetType} ${row.targetId?.slice(0, 8) ?? ""}`}</td>
+                <td data-label="Đối tượng">{row.target ?? `${row.targetType === "activity" ? "Đợt đã xóa" : row.targetType} ${row.targetId?.slice(0, 8) ?? ""}`}</td>
                 <td data-label="Lý do">{row.reason ?? "—"}</td>
               </tr>
             ))}</tbody>

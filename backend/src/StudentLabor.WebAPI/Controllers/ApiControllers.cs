@@ -384,6 +384,13 @@ public sealed class ActivitiesAdminController(ActivityService service, Registrat
     [HttpGet("{id:guid}")] public Task<ActivityDto> Get(Guid id, CancellationToken ct) => service.GetAsync(id, false, ct);
     [HttpPost] [Audit("Đợt lao động", "Tạo đợt", "activity")] public Task<ActivityDto> Create(ActivityInput input, CancellationToken ct) => service.CreateAsync(UserId, input, ct);
     [HttpPut("{id:guid}")] [Audit("Đợt lao động", "Sửa đợt", "activity")] public Task<ActivityDto> Update(Guid id, ActivityInput input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
+    [HttpDelete("{id:guid}")]
+    [Audit("Đợt lao động", "Xóa đợt nháp", "activity")]
+    public async Task<IActionResult> DeleteDraft(Guid id, CancellationToken ct)
+    {
+        HttpContext.Items[AuditAttribute.NoteKey] = "Tên đợt: " + await service.DeleteDraftAsync(id, ct);
+        return NoContent();
+    }
     [HttpPut("{id:guid}/session-credit")]
     [Audit("Đợt lao động", "Cài số buổi đợt cũ", "activity")]
     public Task<ActivityDto> ConfigureLegacySessions(Guid id, LegacySessionCreditInput input, CancellationToken ct) =>

@@ -155,6 +155,7 @@ stateDiagram-v2
 
 | Thao tác | Điều kiện |
 |---|---|
+| **Xóa đợt nháp** | Chỉ cán bộ, đợt còn ở trạng thái Nháp và chưa có dữ liệu liên quan. Phải xác nhận trước khi xóa; không khôi phục được. Nhật ký giữ tên đợt đã xóa. |
 | **Mở hoặc mở lại đăng ký** | Chưa đến giờ bắt đầu. Đợt chỉ nhận tự đăng ký thì còn phải trong hạn đăng ký |
 | **Đóng đăng ký** | Đợt đang mở |
 | **Hoàn tất đợt** | Đợt đã kết thúc và mọi đăng ký đã có kết quả cuối cùng: được công nhận, vắng hoặc đã hủy |
@@ -463,7 +464,7 @@ Cán bộ xem số lượt gọi AI, số lượt lỗi và lượng token theo 
 | | Đăng ký theo lớp | Chỉ hiện với lớp phó: lập, sửa, gửi yêu cầu theo lớp; xem kết quả ghi danh và lịch sử xử lý |
 | **Cán bộ** | Tổng quan | Số liệu chung, số đợt chờ xử lý kết quả, số sinh viên chờ cấp giấy |
 | | Sinh viên | Cấp tài khoản, nhập từ Excel, danh mục khoa và lớp, khôi phục mật khẩu, quản lý hồ sơ, khóa tài khoản, giảm lao động, cấp giấy |
-| | Đợt lao động | Tạo, sửa, nhân bản, mở, đóng, hoàn tất, hủy đợt, gán danh sách và gửi thông báo |
+| | Đợt lao động | Tạo, sửa, xóa đợt nháp, nhân bản, mở, đóng, hoàn tất, hủy đợt, gán danh sách và gửi thông báo |
 | | Yêu cầu theo lớp | Xét yêu cầu do lớp phó gửi: duyệt và tạo đợt, trả lại để chỉnh sửa hoặc từ chối; cấp và thu hồi quyền lớp phó ở trang chi tiết sinh viên |
 | | Thông báo chung | Viết, sửa, ghim và gỡ tin ngắn cho mọi người |
 | | Điểm danh & kết quả | Điểm danh, chiếu mã QR, phân khu vực, nghiệm thu, xử lý mưa, công nhận, loại và khôi phục sinh viên, đánh giá từng sinh viên |
@@ -617,3 +618,6 @@ Quy trình hiện tại chưa nêu các nội dung dưới đây. Đây là đ�
 | N58 | Có tin ghim và nhiều tin mới hơn | Tin ghim đứng trước, còn lại theo thứ tự mới nhất |
 | N59 | Khách đọc thông báo chung / sinh viên gọi API đăng, sửa, gỡ | Đọc được, không có tên người đăng / bị từ chối |
 | N60 | Đăng tin thiếu nội dung hoặc ngày hết hạn đã qua / sửa tin đã gỡ | Báo lỗi ở đúng ô / báo không tìm thấy |
+| N61 | Cán bộ xóa đợt nháp / sinh viên gọi API xóa | Đợt mất hẳn, nhật ký có đúng một dòng ghi tên đợt / bị từ chối |
+| N62 | Xóa đợt đang mở, đã đóng, hoàn tất, đã hủy hoặc đợt nháp có dữ liệu liên quan | Bị từ chối, dữ liệu giữ nguyên |
+| N63 | Một cán bộ mở đăng ký cùng lúc người khác xóa đợt nháp | Chỉ một thao tác thành công |

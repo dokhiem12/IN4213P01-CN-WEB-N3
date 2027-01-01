@@ -9,11 +9,14 @@ namespace StudentLabor.WebAPI;
 
 /// <summary>
 /// Runs the action and its audit entry in one transaction, so a failed action leaves no entry.
-/// Only the "Reason" field of the request is stored: never passwords, codes or tokens.
+/// Only the "Reason" field of the request, or a note set by the action, is stored: never passwords, codes or tokens.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class AuditAttribute(string category, string action, string targetType) : Attribute, IAsyncActionFilter
 {
+    /// <summary>HttpContext item an action may set when its target can no longer be looked up afterwards.</summary>
+    public const string NoteKey = "AuditNote";
+
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var services = context.HttpContext.RequestServices;
@@ -32,7 +35,8 @@ public sealed class AuditAttribute(string category, string action, string target
             var target = RouteId(context, "registrationId") ?? RouteId(context, "id")
                 ?? (executed.Result is ObjectResult { Value: { } value } ? Read(value, "Id") as Guid? : null);
             var reason = context.ActionArguments.Values.Where(x => x is not null)
-                .Select(x => Read(x!, "Reason") as string).FirstOrDefault(x => x is not null);
+                .Select(x => Read(x!, "Reason") as string).FirstOrDefault(x => x is not null)
+                ?? context.HttpContext.Items[NoteKey] as string;
             await audit.RecordAsync(actor, category, action, targetType, target, reason, token);
             return true;
         }, context.HttpContext.RequestAborted);

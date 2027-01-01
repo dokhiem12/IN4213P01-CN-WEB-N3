@@ -1,4 +1,4 @@
-# Hỏi đáp lao động sinh viên — Tài liệu giả lập DEMO 1.8
+# Hỏi đáp lao động sinh viên — Tài liệu giả lập DEMO 1.9
 
 ## DEMO — Điều kiện đăng ký lao động
 Hỏi: Muốn đăng ký một đợt lao động cần điều kiện gì? Vì sao tôi không đăng ký được?
@@ -153,7 +153,7 @@ Mỗi đợt ghi mức độ công việc: nhẹ, nặng hoặc có cả hai. Đ
 ## DEMO — Lớp phó lập và gửi yêu cầu đăng ký theo lớp
 Hỏi: Lớp phó đăng ký lao động cho cả lớp như thế nào? Phải gửi yêu cầu theo lớp trước bao lâu? Gửi rồi đã có chỗ chưa?
 
-Lớp phó đã được cấp quyền mở mục Đăng ký theo lớp, chọn các bạn cùng lớp đã đồng ý, đề xuất ngày, buổi sáng hoặc chiều, công việc và ghi chú. Yêu cầu lưu nháp được và sửa tùy ý. Phải gửi khi còn ít nhất 72 giờ trước buổi mong muốn (DEMO). Gửi yêu cầu chưa giữ chỗ và chưa tạo đăng ký. Cán bộ duyệt thì hệ thống tạo đợt và ghi danh những bạn hợp lệ, bạn không hợp lệ được liệt kê kèm lý do. Đợt bắt đầu sau lúc duyệt ít nhất 48 giờ (DEMO). Sau đó từng bạn tự hủy nếu không đi được, lớp phó không hủy hộ.
+Lớp phó đã được cấp quyền mở mục Đăng ký theo lớp, chọn các bạn cùng lớp đã đồng ý, đề xuất ngày, buổi sáng hoặc chiều, công việc và ghi chú. Yêu cầu lưu nháp được và sửa tùy ý. Phải gửi khi còn ít nhất 72 giờ trước buổi mong muốn (DEMO). Gửi yêu cầu chưa giữ chỗ và chưa tạo đăng ký. Cán bộ duyệt thì hệ thống tạo đợt và ghi danh những bạn hợp lệ, bạn không hợp lệ được liệt kê kèm lý do. Cán bộ phải duyệt sớm: từ lúc duyệt đến giờ bắt đầu đợt phải còn ít nhất 48 giờ (DEMO). Đây không phải thời gian chờ duyệt. Sau đó từng bạn tự hủy nếu không đi được, lớp phó không hủy hộ.
 
 ## DEMO — Trạng thái yêu cầu theo lớp và suất ưu tiên của lớp
 Hỏi: Yêu cầu theo lớp đang chờ duyệt, cần chỉnh sửa hoặc bị từ chối nghĩa là gì? Sinh viên lớp khác có đăng ký được đợt của lớp tôi không?

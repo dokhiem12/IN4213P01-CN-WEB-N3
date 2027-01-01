@@ -18,7 +18,7 @@ Backend gồm bốn project Domain, Application, Infrastructure, WebAPI, target 
 - Theo mô tả quy trình hiện tại: form đợt có **Loại công việc** và không cho xếp lịch vào khung giờ dành cho thống kê. Mặc định là chiều thứ Bảy 13:00–17:00 (DEMO); đổi bằng `LaborSchedule__ReservedDay` (tên thứ tiếng Anh, ví dụ `Sunday`, hoặc `None` để tắt), `LaborSchedule__ReservedFrom` và `LaborSchedule__ReservedTo` (định dạng `HH:mm`). Trên **Điểm danh & kết quả**, check-in sau giờ bắt đầu quá 15 phút được đánh dấu đến muộn. Admin chọn sinh viên để **phân khu vực**, bấm **Nghiệm thu** một khu vực để check-out cả khu vực, và dùng **Xử lý khi trời mưa** để công nhận đủ buổi cho người có mặt và kết thúc sớm đợt. Khi ghi nhầm, nút **Hoàn tác ghi nhận mưa** gỡ các kết quả do mưa khỏi sổ buổi, áp dụng khi đợt chưa hoàn tất và chưa sinh viên liên quan nào có giấy còn hiệu lực. Mỗi khu vực có thể có một sinh viên **phụ trách khu vực**. Ô **Chỉ hiện sinh viên đến muộn** lọc danh sách điểm danh.
 - Admin bấm tên sinh viên trong danh sách để mở trang chi tiết, xem hồ sơ, lịch sử lao động, điểm danh, đánh giá, quyết định giảm và giấy xác nhận; **Sửa** vẫn mở riêng form hồ sơ. Tại trang chi tiết, Admin ghi **giảm lao động** (số buổi phải đạt sau giảm và căn cứ minh chứng, không ghi chẩn đoán). Trang **Giấy xác nhận** liệt kê sinh viên đủ buổi để cấp giấy và ghi nhận sinh viên đã nhận giấy từ ngày hôm sau. Bấm số giấy để mở bản in có nhãn "DEMO – không có giá trị pháp lý". Giấy chưa nhận có thể **Thu hồi** kèm lý do rồi cấp lại với số lần cấp tiếp theo. **Tổng quan** của Admin báo số sinh viên đang chờ cấp giấy. Sinh viên xem tiến độ và trạng thái giấy ở **Tổng quan**.
 
-Trước khi chạy nhánh bài tập lớn trên cơ sở dữ liệu đã dùng cho bản giữa kỳ, chạy lệnh `--migrate` ở phần dưới. Các thay đổi schema giữ dữ liệu hiện có. Sau khi migrate, dùng `--ingest` để cập nhật kho hỏi đáp DEMO lên bản 1.8.
+Trước khi chạy nhánh bài tập lớn trên cơ sở dữ liệu đã dùng cho bản giữa kỳ, chạy lệnh `--migrate` ở phần dưới. Các thay đổi schema giữ dữ liệu hiện có. Sau khi migrate, dùng `--ingest` để cập nhật kho hỏi đáp DEMO lên bản 1.9.
 
 ### Đánh giá, góp ý và phản hồi (DEMO)
 
@@ -45,6 +45,12 @@ Với DB đã có dữ liệu, nạp `. ./scripts/local-env.ps1` rồi chạy `d
 Cán bộ mở **Sinh viên → chi tiết sinh viên → Thông tin cá nhân**, ghi lý do rồi khóa. Sinh viên bị đăng xuất ngay và không đăng nhập lại được; lịch sử, số buổi và giấy được giữ nguyên. Đăng ký của đợt sắp tới không tự hủy. Mở khóa ở cùng chỗ.
 
 API: `POST /api/admin/students/{id}/lock` với `reason`, và `DELETE` cùng đường dẫn để mở khóa. Với DB cũ, chạy `--migrate` để thêm hai cột của migration `AddStudentAccountLock`; dữ liệu cũ giữ nguyên.
+
+### Xóa đợt lao động nháp
+
+Cán bộ vào **Đợt lao động → Xem chi tiết → Xóa đợt nháp**, kiểm tra tên đợt và xác nhận. Thao tác xóa vĩnh viễn. Đợt đã công bố áp dụng quy trình hủy đợt nếu còn đủ điều kiện.
+
+`DELETE /api/admin/activities/{id}` trả về 204 khi thành công, 404 nếu đợt không tồn tại và 409 nếu đợt không còn là nháp hoặc đã có lịch sử đăng ký, yêu cầu lớp, thông báo hay góp ý liên quan. Hệ thống khóa đợt khi kiểm tra và ghi nhật ký kèm tên đợt trong cùng giao dịch. Chức năng này không cần migration.
 
 ### Gửi thông báo về đợt lao động (DEMO)
 
@@ -112,7 +118,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 Lần đầu script hỏi địa chỉ và mật khẩu ứng dụng, lưu vào `.local/smtp.json` (đã mã hóa theo tài khoản Windows và gitignore), rồi gửi một thư OTP thật về chính hộp thư đó. Thêm `-To dia-chi@example.com` để gửi tới nơi khác, `-Reconfigure` để nhập lại tài khoản.
 
-Từ đó `scripts/local-env.ps1` tự bật gửi email khi chạy web. Sinh viên chỉ nhận OTP khi cán bộ đã xác minh email trường trong hồ sơ và tên miền nằm trong `PasswordRecovery__AllowedEmailDomains__0`. Script local đặt sẵn tên miền của hộp thư gửi để thử nghiệm; khi dùng thật cần đổi thành tên miền trường.
+Từ đó `scripts/local-env.ps1` tự bật gửi email khi chạy web. Sinh viên chỉ nhận OTP khi cán bộ đã xác minh email trường trong hồ sơ và tên miền nằm trong `PasswordRecovery__AllowedEmailDomains__0`. Script local cho phép tên miền của hộp thư gửi và `student.dthu.edu.vn`; đổi danh sách này trong script nếu dùng tên miền khác.
 
 ### VS Code báo lỗi restore NuGet
 
@@ -248,7 +254,7 @@ Bật **Truyền luồng** trước khi gửi để gọi `POST /api/ai/conversa
 
 Khi cần rút gọn, chỉ loại cặp hội thoại cũ hoàn chỉnh, giữ system policy, câu hỏi hiện tại và tool-call/result cùng nhau. Nếu vẫn vượt ngân sách, trả `AI_CONTEXT_LIMIT` 422 và đề nghị thu hẹp câu hỏi/tạo hội thoại mới. Có tối đa 8 tool call tổng cộng trong một request. Sau retrieval chính sách, lượt sinh câu trả lời không được phép thực thi tool. RAG kiểm tra ID citation thuộc lượt truy xuất, số liệu có trong cited content và phản hồi bằng tiếng Việt. Có tối đa một lượt sửa; nếu vẫn không hợp lệ thì từ chối trả lời có nguồn. Khi không có nguồn phù hợp, không gọi thêm model chỉ để sinh câu từ chối.
 
-Ingest [tài liệu DEMO](docs/knowledge-demo.md) sau khi chọn provider đang dùng. Bản 1.5 bổ sung gán danh sách, giới hạn đối tượng và hủy cả đợt trước giờ bắt đầu. Bản 1.6 bổ sung loại và khôi phục sinh viên trước giờ bắt đầu, hủy điểm danh nhập nhầm, ghi vắng và công nhận hàng loạt. Bản 1.7 bám theo mô tả quy trình hiện tại: đơn vị phụ trách, đi theo lớp hoặc đi lẻ, chiều thứ Bảy không tổ chức lao động, phân khu vực và nghiệm thu, xử lý khi mưa, giảm lao động và giấy xác nhận hoàn thành. Bản 1.8 bổ sung các chức năng đã triển khai: quét QR, giới tính và mức độ công việc, yêu cầu theo lớp, khôi phục và đổi mật khẩu, phiếu điều chỉnh, nhắc lịch, góp ý, gợi ý đợt, ý nghĩa trạng thái và vị trí các trang. Mục **Mở rộng DEMO** tóm tắt các đề xuất chưa có trong quy trình hiện tại (mục 10 của [đặc tả mở rộng](DAC_TA_NGHIEP_VU_MO_RONG.md)).
+Ingest [tài liệu DEMO](docs/knowledge-demo.md) sau khi chọn provider đang dùng. Bản 1.5 bổ sung gán danh sách, giới hạn đối tượng và hủy cả đợt trước giờ bắt đầu. Bản 1.6 bổ sung loại và khôi phục sinh viên trước giờ bắt đầu, hủy điểm danh nhập nhầm, ghi vắng và công nhận hàng loạt. Bản 1.7 bám theo mô tả quy trình hiện tại: đơn vị phụ trách, đi theo lớp hoặc đi lẻ, chiều thứ Bảy không tổ chức lao động, phân khu vực và nghiệm thu, xử lý khi mưa, giảm lao động và giấy xác nhận hoàn thành. Bản 1.8 bổ sung các chức năng đã triển khai: quét QR, giới tính và mức độ công việc, yêu cầu theo lớp, khôi phục và đổi mật khẩu, phiếu điều chỉnh, nhắc lịch, góp ý, gợi ý đợt, ý nghĩa trạng thái và vị trí các trang. Bản 1.9 viết rõ hơn hạn duyệt yêu cầu theo lớp. Mục **Mở rộng DEMO** tóm tắt các đề xuất chưa có trong quy trình hiện tại (mục 10 của [đặc tả mở rộng](DAC_TA_NGHIEP_VU_MO_RONG.md)).
 
 ```powershell
 . ./scripts/local-env.ps1
@@ -331,7 +337,7 @@ Workflow kiểm tra tạo/sửa sinh viên và đợt qua form, ẩn Draft, mở
 
 Kịch bản thẻ AI đi qua chatbot/tool/backend thật nhưng phản hồi provider được giả lập có ghi nhãn trong test. Nó kiểm tra chưa có đăng ký trước xác nhận, xác nhận qua UI, retry không tạo trùng và không cộng giờ. Không dùng kết quả này làm bằng chứng provider AI thật. Môi trường tiến trình frontend được loại khóa OpenAI, JWT, connection string và mật khẩu DB của người dùng.
 
-Lượt `dotnet test` thông thường bỏ qua browser harness, vẫn chạy các test PostgreSQL/HTTP khác. Script trên bật `RUN_BROWSER_E2E=1` cho đúng lượt chạy và khôi phục giá trị cũ khi kết thúc. Nếu cần chạy toàn bộ backend kèm browser harness, đặt biến này trước lệnh `dotnet test`. Mười ba workflow trình duyệt (khoảng 4–5 phút) dùng cấu hình `playwright.workflow.config.ts`, không nằm trong `npm run test:e2e` thông thường. Kịch bản gợi ý kiểm tra JSON của provider giả lập bị loại, hiển thị nhãn danh sách lọc cơ bản, mở chi tiết, hủy/xác nhận đăng ký và giữ nguyên số giờ. Kịch bản thống kê dùng metadata TEST tạo trong database riêng, kiểm tra cộng số liệu qua API/UI thật và giữ nguyên token thiếu metadata; không dùng dữ liệu TEST này làm bằng chứng AI thật.
+Lượt `dotnet test` thông thường bỏ qua browser harness, vẫn chạy các test PostgreSQL/HTTP khác. Script trên bật `RUN_BROWSER_E2E=1` cho đúng lượt chạy và khôi phục giá trị cũ khi kết thúc. Nếu cần chạy toàn bộ backend kèm browser harness, đặt biến này trước lệnh `dotnet test`. Mười bốn workflow trình duyệt (khoảng 4–5 phút) dùng cấu hình `playwright.workflow.config.ts`, không nằm trong `npm run test:e2e` thông thường. Kịch bản gợi ý kiểm tra JSON của provider giả lập bị loại, hiển thị nhãn danh sách lọc cơ bản, mở chi tiết, hủy/xác nhận đăng ký và giữ nguyên số giờ. Kịch bản thống kê dùng metadata TEST tạo trong database riêng, kiểm tra cộng số liệu qua API/UI thật và giữ nguyên token thiếu metadata; không dùng dữ liệu TEST này làm bằng chứng AI thật.
 
 ### Browser với provider AI thật
 

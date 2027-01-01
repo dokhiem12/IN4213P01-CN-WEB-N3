@@ -178,15 +178,22 @@ internal sealed class MemoryPorts : IIdentityRepository, IAcademicCatalogReposit
     public Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct) => throw Unused();
     public Task AddStudentAsync(UserAccount account, Student student, CancellationToken ct) => throw Unused();
     public Task SaveStudentAsync(CancellationToken ct) => Task.CompletedTask;
+    private readonly HashSet<Guid> removedActivities = [];
+    public async Task<bool> TryRemoveUnreferencedAsync(LaborActivity activity, CancellationToken ct)
+    {
+        if (await HasRegistrationHistoryAsync(activity.Id, ct)) return false;
+        return removedActivities.Add(activity.Id);
+    }
     public Task<LaborActivity?> FindActivityAsync(Guid id, bool lockRow, CancellationToken ct)
     {
         if (lockRow) LockOrder.Add("activity");
-        return Task.FromResult(id == Activity.Id ? Activity : ExtraActivities.FirstOrDefault(x => x.Id == id));
+        if (removedActivities.Contains(id)) return Task.FromResult<LaborActivity?>(null);
+        return Task.FromResult(id == Activity.Id ? Activity : ExtraActivities.Concat(AddedActivities).FirstOrDefault(x => x.Id == id));
     }
     public Task<Page<ActivityDto>> ListActivitiesAsync(ActivityFilter filter, bool publishedOnly, bool availableOnly,
         DateTimeOffset now, DateTimeOffset? from, DateTimeOffset? to, Guid? eligibleStudentId, CancellationToken ct,
         StudentViewerContext? viewer = null) =>
-        Task.FromResult(new Page<ActivityDto>([ActivityService.Describe(Activity, Registrations.Count, now, viewer)], 1, false));
+        Task.FromResult(new Page<ActivityDto>(removedActivities.Contains(Activity.Id) ? [] : [ActivityService.Describe(Activity, Registrations.Count, now, viewer)], 1, false));
     public List<LaborActivity> AddedActivities { get; } = [];
     public Task AddActivityAsync(LaborActivity activity, CancellationToken ct) { AddedActivities.Add(activity); return Task.CompletedTask; }
     public Task<int> CountRegistrationsAsync(Guid id, CancellationToken ct) =>

@@ -107,7 +107,7 @@ test("Real API: assign a roster and notify the registered student when the organ
   page.on("dialog", dialog => dialog.accept());
   await login(page, "admin");
   await navigate(page, "Đợt lao động");
-  await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
+  await page.getByRole("link", { name: "Tạo đợt lao động", exact: true }).click();
   const title = "Lao động theo lớp DEMO " + suffix;
   await fill(page, {
     title, description: "Đợt theo danh sách DEMO.", location: "Khu A DEMO",
@@ -177,7 +177,7 @@ test("Real API: manage an activity, cancel and re-register, record visits and re
 
   const title = "Lao động E2E DEMO " + suffix;
   await navigate(page, "Đợt lao động");
-  await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
+  await page.getByRole("link", { name: "Tạo đợt lao động", exact: true }).click();
   await fill(page, { title, description: "Công việc kiểm thử E2E DEMO", location: "Khu A DEMO",
     startAt: "2030-01-05T08:00", endAt: "2030-01-05T07:00", registrationDeadline: "2030-01-05T07:30",
     creditSessions: "3", capacity: "1" });
@@ -759,4 +759,41 @@ test("Real API: publish, edit and remove a general notice that guests and studen
   await page.getByRole("combobox", { name: /^Loại/ }).selectOption("Thông báo chung");
   const log = page.getByRole("row").filter({ hasText: title });
   await expect(log).toHaveCount(3);
+});
+
+test("Real API: admin can cancel the prompt, then delete a draft and return to the filtered list", async ({ page, request }) => {
+  const headers = bearer(await login(page, "admin"));
+  const title = "Đợt nháp cần xóa DEMO " + suffix;
+  const endpoint = apiUrl + "/api/admin/activities";
+  const created = await request.post(endpoint, { headers, data: {
+    title, description: "TEST DEMO", location: "Khu A DEMO", creditSessions: 2, capacity: 4,
+    startAt: "2030-05-06T07:00:00+07:00", endAt: "2030-05-06T09:00:00+07:00",
+  } });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json();
+  await navigate(page, "Đợt lao động");
+  await page.getByRole("combobox", { name: "Trạng thái" }).selectOption("Draft");
+  await page.getByRole("searchbox", { name: "Tìm tên đợt" }).fill(title);
+  await page.getByRole("button", { name: "Tìm kiếm" }).click();
+  await page.getByRole("link", { name: title, exact: true }).click();
+  const remove = page.getByRole("button", { name: "Xóa đợt nháp" });
+  let confirmation = "";
+  page.once("dialog", async dialog => {
+    confirmation = dialog.message();
+    await dialog.dismiss();
+  });
+  await remove.click();
+  expect(confirmation).toContain(title);
+  expect((await request.get(endpoint + "/" + id, { headers })).status()).toBe(200);
+  page.once("dialog", dialog => dialog.accept());
+  const deleted = page.waitForResponse(r => r.url() === endpoint + "/" + id && r.request().method() === "DELETE");
+  await remove.click();
+  expect((await deleted).status()).toBe(204);
+  await expect(page.getByRole("searchbox")).toHaveValue(title);
+  await expect(page.getByRole("combobox", { name: "Trạng thái" })).toHaveValue("Draft");
+  await expect(page.getByText("Chưa có đợt phù hợp.")).toBeVisible();
+  expect((await request.get(endpoint + "/" + id, { headers })).status()).toBe(404);
+  await navigate(page, "Nhật ký");
+  const entry = page.getByRole("row").filter({ hasText: "Xóa đợt nháp" }).filter({ hasText: title });
+  await expect(entry).toContainText("Đợt đã xóa");
 });

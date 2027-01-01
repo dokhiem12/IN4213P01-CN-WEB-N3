@@ -228,3 +228,31 @@ test("Mobile labor report shows all months and the shortfall without horizontal 
       elements.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
   }
 });
+
+test("A stale draft refreshes after a conflict and no longer offers deletion", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await openDashboard(page, "Admin");
+  let published = false;
+  await page.route("**/api/admin/activities/a1", async route => {
+    if (route.request().method() === "DELETE") {
+      published = true;
+      return route.fulfill({ status: 409, json: {
+        code: "ACTIVITY_NOT_DRAFT", message: "Chỉ có thể xóa đợt lao động còn ở trạng thái nháp.",
+      } });
+    }
+    return route.fulfill({ json: {
+      id: "a1", title: "Đợt nháp DEMO", status: published ? "Open" : "Draft", location: "DEMO",
+      startAt: "2030-01-01T00:00:00Z", endAt: "2030-01-01T02:00:00Z", capacity: 4, remainingSlots: 4, creditSessions: 2,
+    } });
+  });
+  await page.goto("/admin/activities/a1");
+  const remove = page.getByRole("button", { name: "Xóa đợt nháp" });
+  await expect(remove).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  page.once("dialog", dialog => dialog.accept());
+  await remove.click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Chỉ có thể xóa");
+  await expect(remove).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Đóng đăng ký" })).toBeVisible();
+  await expect(page).toHaveURL(/activities\/a1$/);
+});

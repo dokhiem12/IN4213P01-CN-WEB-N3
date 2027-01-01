@@ -80,7 +80,7 @@ test("Activity form converts Vietnam time and displays backend validation", asyn
     return true;
   });
   await openSection(page, "Đợt lao động");
-  await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
+  await page.getByRole("link", { name: "Tạo đợt lao động", exact: true }).click();
   await fillDateTime(page, "registrationDeadline", "2029-12-31T23:59");
   await expect(page.locator('[name="registrationDeadline"]')).toHaveValue("2029-12-31T23:59");
   await page.getByRole("button", { name: "Xóa hạn" }).click();
@@ -112,6 +112,27 @@ test("API 401 clears the session and returns the user to login", async ({ page }
   await expect(page.getByRole("navigation")).toHaveCount(0);
 });
 
+test("Cả thanh tiêu đề mở trang tạo đợt trên máy tính và điện thoại", async ({ page }) => {
+  await loginAdmin(page, async () => false);
+  await openSection(page, "Đợt lao động");
+  const banner = page.getByRole("link", { name: "Tạo đợt lao động", exact: true });
+  for (const width of [1440, 768, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(banner.getByRole("heading", { name: "Đợt lao động" })).toBeVisible();
+    const bounds = (await banner.boundingBox())!;
+    const filter = (await page.locator(".filter-card").boundingBox())!;
+    expect(Math.abs(bounds.width - filter.width)).toBeLessThan(1);
+    expect(bounds.y + bounds.height).toBeLessThan(filter.y);
+    expect(await banner.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await banner.getByRole("heading").click();
+  await expect(page).toHaveURL(/\/admin\/activities\/new$/);
+  await page.goBack();
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await banner.click();
+  await expect(page).toHaveURL(/\/admin\/activities\/new$/);
+});
+
 test("Bộ lọc đợt hiển thị màu theo trạng thái và giữ từ khóa tìm kiếm", async ({ page }) => {
   const queries: URLSearchParams[] = [];
   await loginAdmin(page, async (route, path) => {
@@ -121,7 +142,7 @@ test("Bộ lọc đợt hiển thị màu theo trạng thái và giữ từ khó
   await openSection(page, "Đợt lao động");
   const filter = page.getByRole("combobox", { name: "Trạng thái" });
   await expect(filter).toHaveValue("");
-  await expect(page.getByRole("link", { name: "Tạo đợt", exact: true })).toHaveAttribute("href", "/admin/activities/new");
+  await expect(page.getByRole("link", { name: "Tạo đợt lao động", exact: true })).toHaveAttribute("href", "/admin/activities/new");
   await page.getByRole("searchbox", { name: "Tìm tên đợt" }).fill("thư viện");
   await page.getByRole("button", { name: "Tìm kiếm" }).click();
   await expect.poll(() => queries.at(-1)?.get("search")).toBe("thư viện");

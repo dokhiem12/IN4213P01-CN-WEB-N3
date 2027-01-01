@@ -2,9 +2,9 @@
 
 import { activityTitle, activityLocation, activityDescription } from "@/lib/display-labels";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { Briefcase, Bell, CalendarDays, Clock, Copy, MapPin, Users, Lock } from "lucide-react";
+import { Briefcase, Bell, CalendarDays, Clock, Copy, MapPin, Users, Lock, Trash2 } from "lucide-react";
 import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
 import { PageHeading } from "@/components/ui/page-heading";
@@ -15,6 +15,7 @@ import { registrationPrompt } from "@/lib/registration";
 import { useData } from "@/lib/use-data";
 import {
   api,
+  ApiError,
   enrollmentModes,
   genderEligibilities,
   laborCreditLabel,
@@ -30,6 +31,7 @@ import { ActivityBadge, Feedback } from "@/features/portal-shared";
 
 export function ActivityDetail({ session, id }: { session: Session; id: string }) {
   const admin = session.account.role === "Admin";
+  const router = useRouter();
   const params = useSearchParams();
   const fromWeek = !admin && params.get("view") === "week";
   const listParams = new URLSearchParams();
@@ -37,6 +39,7 @@ export function ActivityDetail({ session, id }: { session: Session; id: string }
     const value = params.get(key);
     if (value) listParams.set(key, value);
   }
+  const listHref = (admin ? "/admin/activities" : "/student/activities") + (listParams.size ? "?" + listParams : "");
   const base = admin ? "admin/activities" : "activities";
   const { data, error, reload } = useData<Activity>(base + "/" + id, session);
   const description = data && activityDescription(data.description);
@@ -45,6 +48,23 @@ export function ActivityDetail({ session, id }: { session: Session; id: string }
     [busy, setBusy] = useState(false),
     [announcing, setAnnouncing] = useState(false),
     [notifyOnOpen, setNotifyOnOpen] = useState(false);
+
+  async function deleteDraft() {
+    if (busy || !admin || data?.status !== "Draft") return;
+    if (!window.confirm(`Xóa đợt nháp “${activityTitle(data.title)}”? Thao tác này không thể hoàn tác.`)) return;
+    setBusy(true);
+    setFailure("");
+    setMessage("");
+    try {
+      await api<void>(base + "/" + id, session, "DELETE");
+      router.replace(listHref);
+    } catch (error) {
+      setBusy(false);
+      setFailure(error instanceof ApiError ? error.message : "Không thể xác nhận việc xóa. Vui lòng tải lại trang để kiểm tra.");
+      if (error instanceof ApiError && (error.status === 404 || error.code === "ACTIVITY_NOT_DRAFT")) reload();
+    }
+  }
+
   async function action(name: string, creditSessions?: number) {
     if (
       !window.confirm(
@@ -80,7 +100,7 @@ export function ActivityDetail({ session, id }: { session: Session; id: string }
   }
   return (
     <>
-      <BackLink href={(admin ? "/admin/activities" : "/student/activities") + (listParams.size ? "?" + listParams : "")}>
+      <BackLink href={listHref}>
         {fromWeek ? "Về lịch tuần" : "Về danh sách đợt lao động"}
       </BackLink>
       <Feedback error={error} loading={!data} />
@@ -225,6 +245,12 @@ export function ActivityDetail({ session, id }: { session: Session; id: string }
                           onChange={(event) => setNotifyOnOpen(event.target.checked)} />
                         <span>Báo cho sinh viên phù hợp khi mở đăng ký</span>
                       </label>
+                    )}
+                    {data.status === "Draft" && (
+                      <Button type="button" variant="outline" className="delete-draft" disabled={busy} onClick={deleteDraft}>
+                        <Trash2 size={16} aria-hidden="true" />
+                        Xóa đợt nháp
+                      </Button>
                     )}
                     {data.status === "Open" && (
                       <Button variant="outline" disabled={busy} onClick={() => action("close")}>

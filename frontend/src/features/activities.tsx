@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import {
+  ArrowRight,
   Briefcase,
   CalendarDays,
   ChevronDown,
@@ -184,29 +185,36 @@ export function Activities({ session, admin }: { session: Session; admin: boolea
   function changeView(showWeek: boolean, from = start, term = query, state = status, number = 1) {
     window.history.replaceState(null, "", listPath + listQuery(showWeek, from, term, state, number));
   }
+  const heading = (
+    <PageHeading
+      title="Đợt lao động"
+      description={admin ? "Quản lý lịch, sức chứa và trạng thái các đợt lao động." : "Tra cứu lịch, địa điểm và số chỗ hiện tại."}
+      icon={Briefcase}
+      actions={admin ? (
+        <span className="create-activity-label">
+          <Plus size={22} strokeWidth={2.5} aria-hidden="true" />
+          Tạo đợt lao động
+          <ArrowRight size={20} aria-hidden="true" />
+        </span>
+      ) : (
+        <div className="activity-view-switch" role="group" aria-label="Cách xem đợt lao động">
+          <button type="button" aria-pressed={!weekly} onClick={() => changeView(false)}>
+            <List size={16} aria-hidden="true" /> Danh sách
+          </button>
+          <button type="button" aria-pressed={weekly} onClick={() => changeView(true)}>
+            <CalendarDays size={16} aria-hidden="true" /> Lịch tuần
+          </button>
+        </div>
+      )}
+    />
+  );
   return (
     <>
-      <PageHeading
-        className={admin ? "activity-list-heading" : undefined}
-        title="Đợt lao động"
-        description={admin ? "Quản lý lịch, sức chứa và trạng thái các đợt lao động." : "Tra cứu lịch, địa điểm và số chỗ hiện tại."}
-        icon={Briefcase}
-        actions={admin ? (
-          <Link className="btn create-activity" href="/admin/activities/new">
-            <span aria-hidden="true"><Plus size={18} strokeWidth={2.5} /></span>
-            Tạo đợt
-          </Link>
-        ) : (
-          <div className="activity-view-switch" role="group" aria-label="Cách xem đợt lao động">
-            <button type="button" aria-pressed={!weekly} onClick={() => changeView(false)}>
-              <List size={16} aria-hidden="true" /> Danh sách
-            </button>
-            <button type="button" aria-pressed={weekly} onClick={() => changeView(true)}>
-              <CalendarDays size={16} aria-hidden="true" /> Lịch tuần
-            </button>
-          </div>
-        )}
-      />
+      {admin ? (
+        <Link className="btn create-activity" href="/admin/activities/new" aria-label="Tạo đợt lao động">
+          {heading}
+        </Link>
+      ) : heading}
       <div className="filter-card">
         <form
           className="filter activity-filter"
