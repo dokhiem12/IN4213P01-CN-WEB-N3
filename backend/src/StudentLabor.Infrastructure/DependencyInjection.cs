@@ -74,6 +74,8 @@ public static class DependencyInjection
         services.AddScoped<IIdentityRepository, IdentityRepository>();
         services.AddScoped<IStudentImportRepository, StudentImportRepository>();
         services.AddSingleton<IStudentExcelCodec, ClosedXmlStudentExcelCodec>();
+        services.AddSingleton(sp => new StudentImportSettings(
+            sp.GetRequiredService<IConfiguration>()["StudentImport:DefaultInitialPassword"]));
         services.AddScoped<StudentImportService>();
         services.AddScoped<IAcademicCatalogRepository, AcademicCatalogRepository>();
         services.AddScoped<AcademicCatalogService>();

@@ -54,6 +54,8 @@ public sealed record StudentImportConfirmDto(
     int CreatedCount,
     IReadOnlyList<StudentImportCredentialDto> Credentials);
 
+public sealed record StudentImportSettings(string? DefaultInitialPassword = null);
+
 public interface IStudentExcelCodec
 {
     byte[] GenerateTemplate(IReadOnlyList<AcademicClassDto> catalogClasses);
@@ -73,7 +75,8 @@ public sealed class StudentImportService(
     AcademicCatalogService catalog,
     IPasswordAdapter passwords,
     ITransaction transaction,
-    TimeProvider clock)
+    TimeProvider clock,
+    StudentImportSettings? settings = null)
 {
     public const int MaxRows = 500;
     public const long MaxFileBytes = 5_242_880; // 5 MB
@@ -103,12 +106,31 @@ public sealed class StudentImportService(
                 400);
         }
 
-        // Generate & hash unique random passwords before opening DB transaction so locks stay short.
+        var configuredDefault = string.IsNullOrWhiteSpace(settings?.DefaultInitialPassword)
+            ? null
+            : settings!.DefaultInitialPassword.Trim();
+        if (configuredDefault is not null && PasswordRules.Validate(configuredDefault) is { } defaultPasswordError)
+        {
+            throw new AppException(
+                "INVALID_IMPORT_DEFAULT_PASSWORD",
+                $"Mật khẩu mặc định cấu hình cho nhập Excel không hợp lệ: {defaultPasswordError}",
+                400);
+        }
+
+        // Generate & hash initial passwords before opening DB transaction so locks stay short.
         var now = clock.GetUtcNow();
         var prepared = new List<(UserAccount Account, Student Student, string PlainPassword)>(evaluated.ValidEntries.Count);
         foreach (var entry in evaluated.ValidEntries)
         {
-            var initialPassword = GenerateInitialPassword();
+            var initialPassword = configuredDefault ?? GenerateInitialPassword();
+            if (configuredDefault is not null &&
+                PasswordRules.Validate(initialPassword, entry.StudentCode, entry.Username) is { } rowPasswordError)
+            {
+                throw new AppException(
+                    "INVALID_IMPORT_DEFAULT_PASSWORD",
+                    $"Mật khẩu mặc định cấu hình cho nhập Excel không hợp lệ với sinh viên {entry.StudentCode}: {rowPasswordError}",
+                    400);
+            }
             var account = new UserAccount
             {
                 Username = entry.Username,

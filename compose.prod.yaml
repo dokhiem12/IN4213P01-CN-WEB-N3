@@ -51,6 +51,7 @@ services:
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-student_labor_demo};Username=${POSTGRES_USER:-student_labor};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY}
       Demo__RequiredSessions: ${REQUIRED_SESSIONS:-18}
+      StudentImport__DefaultInitialPassword: ${STUDENT_IMPORT_DEFAULT_PASSWORD:-}
       # Chỉ truyền các biến OpenAI có giá trị mặc định an toàn; không truyền chuỗi rỗng cho
       # OpenAI__EmbeddingEndpoint / OpenAI__ModerationEndpoint vì OpenAiOptions.EndpointUri sẽ ném lỗi URI.
       OpenAI__ApiKey: ${OPENAI_API_KEY:-}
