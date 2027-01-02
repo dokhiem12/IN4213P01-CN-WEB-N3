@@ -244,7 +244,7 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
         <LoadingError error={progress.error} loading={!progress.data} />
         {progress.data && (
           <div className="student-detail-progress">
-            <strong>{formatSessions(progress.data.totalRecognizedSessions)} buổi đã công nhận</strong>
+            <strong>{`${formatSessions(progress.data.totalRecognizedSessions)} buổi đã công nhận`}</strong>
             <span>
               {progress.data.requiredSessions == null
                 ? "Chưa cấu hình mức yêu cầu"

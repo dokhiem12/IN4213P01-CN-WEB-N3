@@ -109,11 +109,11 @@ public sealed class LaborReportService(
 
         var selectedYear = year ?? currentYear;
 
-        if (selectedYear is < 2000 or > 2099)
+        if (selectedYear < 2000 || selectedYear > currentYear)
         {
             throw AppException.Invalid(new()
             {
-                ["year"] = ["Năm phải nằm trong khoảng 2000–2099."]
+                ["year"] = [$"Năm thống kê phải nằm trong khoảng 2000–{currentYear}."]
             });
         }
 

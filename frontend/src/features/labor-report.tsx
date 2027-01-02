@@ -296,14 +296,18 @@ const [exportError, setExportError] = useState("");
                 }))
               }
             >
-              {Array.from(
-                { length: 100 },
-                (_, i) => 2099 - i
-              ).map((year) => (
-                <option key={year} value={year}>
-                  {year}
-                </option>
-              ))}
+              {(() => {
+                const maxYear = currentYear();
+                const minYear = Math.min(2024, filter.year);
+                return Array.from(
+                  { length: maxYear - minYear + 1 },
+                  (_, i) => maxYear - i
+                ).map((year) => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ));
+              })()}
             </select>
           </div>
 
@@ -380,7 +384,7 @@ const [exportError, setExportError] = useState("");
             </p>
 
             {maxMonthly === 0 ? (
-              <p className="muted">Chưa ghi nhận lượt tham gia nào trong năm {data.year} với bộ lọc này.</p>
+              <p className="muted">{`Chưa ghi nhận lượt tham gia nào trong năm ${data.year} với bộ lọc này.`}</p>
             ) : (
               <div className="monthly-chart">
                 {data.monthly.map(({ month, participatedCount }) => (
@@ -403,10 +407,7 @@ const [exportError, setExportError] = useState("");
             </h2>
 
             <p className="mb-4 text-sm text-gray-600">
-              Tính trên {number(data.outcomes.finalized)}
-              {" "}lượt đã có trạng thái cuối cùng.
-              Còn {number(data.outcomes.pending)}
-              {" "}lượt chưa có kết quả.
+              {`Tính trên ${number(data.outcomes.finalized)} lượt đã có trạng thái cuối cùng. Còn ${number(data.outcomes.pending)} lượt chưa có kết quả.`}
             </p>
 
             {([
@@ -419,10 +420,7 @@ const [exportError, setExportError] = useState("");
                   <span>{label}</span>
 
                   <strong>
-                    {number(count)} lượt ·{" "}
-                    {rate === null
-                      ? "Chưa có dữ liệu"
-                      : formatSessions(rate) + "%"}
+                    {`${number(count)} lượt · ${rate === null ? "Chưa có dữ liệu" : formatSessions(rate) + "%"}`}
                   </strong>
                 </div>
 

@@ -248,11 +248,29 @@ public sealed class RegistrationRepository(LaborDbContext db) : IRegistrationRep
         var completed = await CompletedRegistrations().CountAsync(ct);
         var recent = await ActivityRepository.WithCounts(db.Activities.AsNoTracking()
             .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Take(6), db).ToListAsync(ct);
-        // Same rule as LaborActivity.PhaseAt: published, not finalized and already ended.
-        var awaitingResults = await db.Activities.CountAsync(x =>
-            (x.Status == ActivityStatus.Open || x.Status == ActivityStatus.Closed) && (x.EndedEarlyAt ?? x.EndAt) <= now, ct);
+        // Same rule as LaborActivity.PhaseAt: compute system-wide counts across all activities.
+        var activityStates = await db.Activities.AsNoTracking()
+            .Select(x => new { x.Status, x.StartAt, EffectiveEndAt = x.EndedEarlyAt ?? x.EndAt })
+            .ToListAsync(ct);
+        int draft = 0, open = 0, rosterLocked = 0, inProgress = 0, awaitingResults = 0, completedActivities = 0, cancelled = 0;
+        foreach (var item in activityStates)
+        {
+            switch (item.Status)
+            {
+                case ActivityStatus.Draft: draft++; break;
+                case ActivityStatus.Completed: completedActivities++; break;
+                case ActivityStatus.Cancelled: cancelled++; break;
+                case var _ when now >= item.EffectiveEndAt: awaitingResults++; break;
+                case var _ when now >= item.StartAt: inProgress++; break;
+                case ActivityStatus.Open: open++; break;
+                default: rosterLocked++; break;
+            }
+        }
+        var phaseCounts = new ActivityPhaseCounts(
+            draft, open, rosterLocked, inProgress, awaitingResults, completedActivities, cancelled);
         return new(students, activities, registrations, completed,
-            recent.Select(x => ActivityService.Describe(x.Activity, x.Count, now)).ToArray(), awaitingResults);
+            recent.Select(x => ActivityService.Describe(x.Activity, x.Count, now)).ToArray(),
+            awaitingResults, 0, phaseCounts);
     }
 
     private static IQueryable<HistoryItem> Upcoming(IQueryable<HistoryItem> items, DateTimeOffset now) =>

@@ -289,6 +289,15 @@ export type StudentDashboard = {
   upcoming: History[];
   cancelledActivities?: History[];
 };
+export type ActivityPhaseCounts = {
+  draft: number;
+  open: number;
+  rosterLocked: number;
+  inProgress: number;
+  awaitingResults: number;
+  completed: number;
+  cancelled: number;
+};
 export type AdminDashboard = {
   studentCount: number;
   activityCount: number;
@@ -297,6 +306,7 @@ export type AdminDashboard = {
   recentActivities: Activity[];
   awaitingResultsCount?: number;
   awaitingCertificateCount?: number;
+  phaseCounts?: ActivityPhaseCounts | null;
 };
 export type NotificationType =
   | "AssignedToActivity"

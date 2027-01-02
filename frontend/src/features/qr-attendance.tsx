@@ -211,7 +211,7 @@ export function AdminQrModal({
                 <span>
                   Chế độ: <strong>{MODE_LABELS[tokenData.mode]}</strong>
                 </span>
-                <span>Tự đổi mã sau {secondsLeft}s</span>
+                <span>{`Tự đổi mã sau ${secondsLeft}s`}</span>
               </div>
               <div className="qr-countdown-bar" aria-hidden="true">
                 <span style={{ width: `${percent}%` }} />

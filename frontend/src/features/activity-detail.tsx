@@ -107,11 +107,11 @@ export function ActivityDetail({ session, id }: { session: Session; id: string }
       {data && (
         <>
           <PageHeading title={activityTitle(data.title)} icon={Briefcase} actions={
-            <ActivityBadge activity={data} />
+            <ActivityBadge activity={data} availability={!admin} />
           } />
           {data.cancellationReason && (
             <div className="note-box" role="status">
-              <strong>Đợt đã hủy{data.cancelledAt ? " lúc " + time(data.cancelledAt) : ""}</strong>
+              <strong>{data.cancelledAt ? `Đợt đã hủy lúc ${time(data.cancelledAt)}` : "Đợt đã hủy"}</strong>
               <p>{data.cancellationReason}</p>
             </div>
           )}
@@ -170,10 +170,10 @@ export function ActivityDetail({ session, id }: { session: Session; id: string }
             <section className="card activity-detail-aside">
               <h2>Thông tin đăng ký</h2>
               <div className="detail-metrics">
-                <div><strong>{laborCreditLabel(data.creditSessions)}</strong><small>Mức công nhận của đợt</small></div>
-                <div><strong>{data.remainingSlots} / {data.capacity}</strong><small>Chỗ còn lại</small></div>
+                <div><strong>{laborCreditLabel(data.creditSessions)}</strong>{" "}<small>Mức công nhận của đợt</small></div>
+                <div><strong>{`${data.remainingSlots} / ${data.capacity}`}</strong>{" "}<small>Chỗ còn lại</small></div>
               </div>
-              <p className="detail-registration-count">{data.registeredCount} đã đăng ký</p>
+              <p className="detail-registration-count">{`${data.registeredCount} đã đăng ký`}</p>
               {data.enrollmentMode && (
                 <p className="detail-registration-count">{enrollmentModes[data.enrollmentMode]}</p>
               )}

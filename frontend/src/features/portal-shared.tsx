@@ -56,5 +56,12 @@ export function ActivityBadge({ activity, availability = false }: { activity: Ac
   const { title, tone } = stage(activity);
   const block = availability && activity.status === "Open" && (!activity.phase || activity.phase === "Open")
     ? activity.registrationBlockCode : null;
-  return <span className={"badge activity-badge status-" + (block ? "closed" : tone)}>{block ? labels[block] : title}</span>;
+  const primary = <span className={"badge activity-badge status-" + tone}>{title}</span>;
+  if (!block) return primary;
+  return (
+    <span className="badge-group" style={{ gap: "6px" }}>
+      {primary}
+      <span className="badge activity-badge status-closed">{labels[block] ?? block}</span>
+    </span>
+  );
 }

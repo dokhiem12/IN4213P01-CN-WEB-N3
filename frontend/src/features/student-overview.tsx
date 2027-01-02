@@ -11,6 +11,7 @@ import { GardenTree, type GardenPlant } from "@/components/garden";
 import { Button } from "@/components/ui/button";
 import { StudentCompletionCard } from "@/features/completion";
 import { NoticesCard } from "@/features/notices";
+import { ActivityBadge } from "@/features/portal-shared";
 import { StudentQrScannerModal } from "@/features/qr-attendance";
 import { activityLocation, activityTitle } from "@/lib/display-labels";
 import { useData } from "@/lib/use-data";
@@ -69,7 +70,7 @@ function gardenGroups(data: StudentDashboard, required: number | null, results: 
 
 function headline(total: number) {
   if (total <= 0) return "Chưa có buổi lao động được công nhận";
-  return <>Bạn đã tích lũy <span>{formatSessions(total)} buổi</span> lao động</>;
+  return <>Bạn đã tích lũy <span>{`${formatSessions(total)} buổi`}</span> lao động</>;
 }
 
 function subline(progress: LaborProgress | null) {
@@ -182,7 +183,7 @@ function GardenStats({ data }: { data: StudentDashboard }) {
       {stats.map(([label, value, Icon, view], index) => (
         <Link href={"/student/registrations?view=" + view} className={`stat stat-tone-${index + 1}`} key={label}>
           <span className="stat-icon"><Icon aria-hidden="true" /></span>
-          <div><strong>{formatSessions(value)}</strong><small>{label}</small></div>
+          <div><strong>{formatSessions(value)}</strong>{" "}<small>{label}</small></div>
         </Link>
       ))}
     </div>
@@ -260,7 +261,7 @@ function UpcomingCard({ data }: { data: StudentDashboard }) {
           <div><strong>Bạn chưa có lịch sắp tới</strong><p>Chọn một đợt đang mở để tham gia.</p></div>
         </div>
       )}
-      {more > 0 && <p>Và {more} đợt khác.</p>}
+      {more > 0 && <p>{`Và ${more} đợt khác.`}</p>}
     </section>
   );
 }
@@ -291,13 +292,16 @@ function OpenActivities({ session }: { session: Session }) {
                 <li key={x.id}>
                   <div className="date-tile" aria-hidden="true"><span>{date.month}</span><strong>{date.day}</strong></div>
                   <div className="open-activity-info">
-                    <h3><Link href={"/student/activities/" + x.id}>{activityTitle(x.title)}</Link></h3>
-                    <p>{activityTime(x.startAt, x.endAt)}, {activityLocation(x.location)}</p>
-                    {limit && <p>Chỉ nhận {limit}</p>}
+                    <div className="recent-title-row">
+                      <h3><Link href={"/student/activities/" + x.id}>{activityTitle(x.title)}</Link></h3>
+                      <ActivityBadge activity={x} availability />
+                    </div>
+                    <p>{`${activityTime(x.startAt, x.endAt)}, ${activityLocation(x.location)}`}</p>
+                    {limit && <p>{`Chỉ nhận ${limit}`}</p>}
                   </div>
                   <strong className="open-activity-credit">{laborCreditLabel(x.creditSessions)}</strong>
                   <div className={"open-activity-seats" + (taken / x.capacity >= 0.8 ? " nearly-full" : "")}>
-                    <span><strong>Còn {x.remainingSlots} chỗ</strong> {taken}/{x.capacity}</span>
+                    <span><strong>{`Còn ${x.remainingSlots} chỗ`}</strong>{` ${taken}/${x.capacity}`}</span>
                     <div className="meter" aria-hidden="true"><span style={{ width: (taken / x.capacity) * 100 + "%" }} /></div>
                   </div>
                 </li>
