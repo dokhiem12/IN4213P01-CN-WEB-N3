@@ -49,6 +49,7 @@ import { NotificationBell } from "@/features/notifications";
 import { StudentDetail } from "@/features/student-detail";
 import { useData } from "@/lib/use-data";
 import { api, type Session } from "@/lib/api";
+import { studentName } from "@/lib/display-labels";
 import { Activities } from "@/features/activities";
 import { ActivityDetail } from "@/features/activity-detail";
 import { DashboardRegistrations } from "@/features/dashboard-registrations";
@@ -174,6 +175,8 @@ export function Portal() {
         ["feedback", "Góp ý & phản hồi"],
       ];
   const isChat = role === "student" && path === "/student/chat";
+  const rawDisplayName = session.account.fullName?.trim() || session.account.username;
+  const displayName = role === "student" ? (studentName(rawDisplayName) ?? rawDisplayName) : rawDisplayName;
   return (
     <div id="trang-chu" data-role={role} className={isChat ? "shell shell--chat" : "shell"}>
       {mobileMenuOpen && (
@@ -239,9 +242,9 @@ export function Portal() {
             <NotificationBell session={session} />
             <Link className="user" href={"/" + role + "/profile"} aria-label={role === "admin" ? "Tài khoản cán bộ" : "Hồ sơ của tôi"}>
               <span className="avatar" aria-hidden="true">
-                {session.account.username.slice(0, 1).toUpperCase()}
+                {displayName.slice(0, 1).toUpperCase()}
               </span>
-              <span>{session.account.username}
+              <span>{displayName}
                 <small>{role === "admin" ? "Quản trị viên" : "Sinh viên"}</small>
               </span>
             </Link>

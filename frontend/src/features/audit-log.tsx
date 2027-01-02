@@ -13,6 +13,7 @@ const deletedTargetLabels: Record<string, string> = {
   activity: "Đợt đã xóa",
   faculty: "Khoa đã xóa",
   class: "Lớp đã xóa",
+  student: "Sinh viên đã xóa",
 };
 type Row = {
   id: string; at: string; actor: string; category: string; action: string;

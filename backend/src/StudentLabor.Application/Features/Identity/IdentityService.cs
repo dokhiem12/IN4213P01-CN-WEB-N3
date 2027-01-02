@@ -1,4 +1,5 @@
 using System.Net.Mail;
+using StudentLabor.Application.Features.Activities;
 using StudentLabor.Application.Features.Catalog;
 using StudentLabor.Domain;
 
@@ -6,7 +7,7 @@ namespace StudentLabor.Application.Features.Identity;
 
 public sealed record LoginInput(string? Username, string? Password);
 public sealed record ChangePasswordInput(string? CurrentPassword, string? NewPassword);
-public sealed record AccountDto(Guid Id, string Username, UserRole Role);
+public sealed record AccountDto(Guid Id, string Username, UserRole Role, string? FullName = null);
 public sealed record LoginDto(string AccessToken, DateTimeOffset ExpiresAt, AccountDto Account);
 public sealed record StudentInput(string? StudentCode, string? FullName, string? ClassName, string? Faculty,
     string? Username, string? InitialPassword, string? Major = null, string? Cohort = null,
@@ -22,6 +23,33 @@ public sealed record StudentDto(Guid Id, string StudentCode, string FullName, st
     DateTimeOffset? LockedAt = null, string? LockReason = null);
 public sealed record LockStudentInput(string? Reason);
 
+public sealed record StudentReferenceUsage(
+    int Registrations,
+    int SessionCredits,
+    int Reductions,
+    int Certificates,
+    int Feedback,
+    int Corrections,
+    int ClassRequests,
+    int PasswordRecovery,
+    int Notifications,
+    int AiActivity,
+    int StaffAuditRefs)
+{
+    public bool IsUnused =>
+        Registrations == 0 &&
+        SessionCredits == 0 &&
+        Reductions == 0 &&
+        Certificates == 0 &&
+        Feedback == 0 &&
+        Corrections == 0 &&
+        ClassRequests == 0 &&
+        PasswordRecovery == 0 &&
+        Notifications == 0 &&
+        AiActivity == 0 &&
+        StaffAuditRefs == 0;
+}
+
 public interface IIdentityRepository
 {
     Task<UserAccount?> FindAccountAsync(string username, CancellationToken ct);
@@ -33,6 +61,8 @@ public interface IIdentityRepository
         string? faculty = null, string? className = null);
     Task AddStudentAsync(UserAccount account, Student student, CancellationToken ct);
     Task SaveStudentAsync(CancellationToken ct);
+    Task<StudentReferenceUsage> GetStudentUsageAsync(Guid studentId, Guid userId, CancellationToken ct);
+    Task RemoveStudentAndAccountAsync(Guid studentId, Guid userId, CancellationToken ct);
 }
 
 public interface IPasswordAdapter
@@ -43,7 +73,7 @@ public interface IPasswordAdapter
 
 public interface ITokenIssuer
 {
-    LoginDto Issue(UserAccount account);
+    LoginDto Issue(UserAccount account, string? fullName = null);
 }
 
 public sealed record RenewedSession(string AccessToken, DateTimeOffset ExpiresAt);
@@ -69,7 +99,8 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
     IPasswordAdapter passwords, ITokenIssuer tokens, TimeProvider clock,
     AcademicCatalogService? catalog = null,
     IEmailOtpRepository? emailOtps = null, PasswordRecoverySettings? recoverySettings = null,
-    ILoginAttemptGuard? attemptGuard = null)
+    ILoginAttemptGuard? attemptGuard = null,
+    ITransaction? transaction = null)
 {
     public async Task<LoginDto> LoginAsync(LoginInput input, CancellationToken ct)
     {
@@ -91,7 +122,8 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
 
         await ValidateAccountAsync(account, ct);
         attemptGuard?.RecordSuccess(username);
-        return tokens.Issue(account);
+        var student = account.Role == UserRole.Student ? await repository.FindStudentByUserAsync(account.Id, ct) : null;
+        return tokens.Issue(account, student?.FullName);
     }
 
     public async Task<AccountDto> MeAsync(Guid userId, CancellationToken ct)
@@ -99,7 +131,8 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         var account = await repository.FindAccountAsync(userId, ct)
             ?? throw new AppException("UNAUTHENTICATED", "Phiên đăng nhập không hợp lệ.", 401);
         await ValidateAccountAsync(account, ct);
-        return new(account.Id, account.Username, account.Role);
+        var student = account.Role == UserRole.Student ? await repository.FindStudentByUserAsync(account.Id, ct) : null;
+        return new(account.Id, account.Username, account.Role, student?.FullName);
     }
 
     public async Task<LoginDto> ChangePasswordAsync(Guid userId, ChangePasswordInput input, CancellationToken ct)
@@ -128,7 +161,7 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         if (emailOtps is not null && student is not null)
             await emailOtps.RevokeActiveForStudentAsync(student.Id, clock.GetUtcNow(), ct);
         await repository.SaveStudentAsync(ct);
-        return tokens.Issue(account);
+        return tokens.Issue(account, student?.FullName);
     }
 
     public async Task<Student> RequireStudentAsync(Guid userId, CancellationToken ct)
@@ -334,6 +367,41 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         student.UpdatedAt = clock.GetUtcNow();
         await repository.SaveStudentAsync(ct);
         return await ToDtoAsync(student, ct);
+    }
+
+    /// <summary>Returns "{StudentCode} · {FullName}" so the audit filter can persist it in AuditLog.Reason.</summary>
+    public Task<string> DeleteAsync(Guid id, CancellationToken ct) =>
+        transaction is null
+            ? DeleteCoreAsync(id, ct)
+            : transaction.RunAsync(token => DeleteCoreAsync(id, token), ct);
+
+    private async Task<string> DeleteCoreAsync(Guid id, CancellationToken ct)
+    {
+        var student = await RequireByIdAsync(id, ct);
+        var usage = await repository.GetStudentUsageAsync(student.Id, student.UserId, ct);
+        if (!usage.IsUnused)
+            throw new AppException("STUDENT_IN_USE", BuildInUseMessage(usage), 409);
+
+        var deletedLabel = $"{student.StudentCode} · {student.FullName}";
+        await repository.RemoveStudentAndAccountAsync(student.Id, student.UserId, ct);
+        return deletedLabel;
+    }
+
+    private static string BuildInUseMessage(StudentReferenceUsage usage)
+    {
+        var parts = new List<string>(11);
+        if (usage.Registrations > 0) parts.Add($"{usage.Registrations} đăng ký lao động");
+        if (usage.SessionCredits > 0) parts.Add($"{usage.SessionCredits} ghi nhận số buổi");
+        if (usage.Reductions > 0) parts.Add($"{usage.Reductions} hồ sơ/lịch sử giảm lao động");
+        if (usage.Certificates > 0) parts.Add($"{usage.Certificates} giấy xác nhận");
+        if (usage.Feedback > 0) parts.Add($"{usage.Feedback} góp ý");
+        if (usage.Corrections > 0) parts.Add($"{usage.Corrections} phiếu điều chỉnh");
+        if (usage.ClassRequests > 0) parts.Add($"{usage.ClassRequests} dữ liệu yêu cầu theo lớp");
+        if (usage.PasswordRecovery > 0) parts.Add($"{usage.PasswordRecovery} yêu cầu khôi phục mật khẩu/OTP");
+        if (usage.Notifications > 0) parts.Add($"{usage.Notifications} thông báo");
+        if (usage.AiActivity > 0) parts.Add($"{usage.AiActivity} hội thoại/thao tác AI");
+        if (usage.StaffAuditRefs > 0) parts.Add($"{usage.StaffAuditRefs} bản ghi nhật ký/tác nhân");
+        return $"Không thể xóa sinh viên vì đã có dữ liệu liên quan ({string.Join(", ", parts)}). Hãy dùng chức năng \"Khóa tài khoản\" để bảo toàn lịch sử.";
     }
 
     private async Task<Student> RequireByIdAsync(Guid id, CancellationToken ct) =>

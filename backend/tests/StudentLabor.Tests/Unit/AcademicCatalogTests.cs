@@ -336,4 +336,40 @@ public sealed class AcademicCatalogTests
         var reactivatedCls = await scenario.Catalog.SetClassStatusAsync(cls1.Id, true, default);
         Assert.True(reactivatedCls.IsActive);
     }
+
+    [Fact]
+    public async Task DeleteStudentSucceedsWhenUnusedAndRejectsWith409WhenReferenced()
+    {
+        var scenario = new ApplicationScenario();
+        var student = scenario.Store.Student;
+
+        // Missing student -> 404.
+        var missing = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Identity.DeleteAsync(Guid.NewGuid(), default));
+        Assert.Equal(404, missing.Status);
+        Assert.Equal("STUDENT_NOT_FOUND", missing.Code);
+
+        // With registration -> 409 STUDENT_IN_USE guiding admin to Khóa tài khoản.
+        scenario.Store.Registrations.Add(new LaborRegistration
+        {
+            ActivityId = scenario.Store.Activity.Id,
+            StudentId = student.Id,
+            Status = RegistrationStatus.Registered,
+            RegisteredAt = scenario.Clock.GetUtcNow()
+        });
+        var inUse = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Identity.DeleteAsync(student.Id, default));
+        Assert.Equal(409, inUse.Status);
+        Assert.Equal("STUDENT_IN_USE", inUse.Code);
+        Assert.Contains("1 đăng ký lao động", inUse.Message);
+        Assert.Contains("Khóa tài khoản", inUse.Message);
+        Assert.Empty(scenario.Store.DeletedStudentIds);
+
+        // With zero references -> deletes both student and linked user account.
+        scenario.Store.Registrations.Clear();
+        var label = await scenario.Identity.DeleteAsync(student.Id, default);
+        Assert.Equal($"{student.StudentCode} · {student.FullName}", label);
+        Assert.Contains(student.Id, scenario.Store.DeletedStudentIds);
+        Assert.Contains(student.UserId, scenario.Store.DeletedUserIds);
+    }
 }

@@ -35,7 +35,7 @@ internal sealed class ApplicationScenario
     public ApplicationScenario(int? demoRequiredSessions = null)
     {
         Catalog = new(Store, Clock, Store);
-        Identity = new(Store, Store, new UnusedIdentityAdapter(), new UnusedIdentityAdapter(), Clock, Catalog);
+        Identity = new(Store, Store, new UnusedIdentityAdapter(), new UnusedIdentityAdapter(), Clock, Catalog, transaction: Store);
         Activities = new(Store, Store, Clock, catalog: Catalog);
         Completion = new(Store, Store, Identity, Store, Clock, new(demoRequiredSessions));
         Registrations = new(Activities, Store, Store, Store, Identity, Store, Clock, Completion);
@@ -266,6 +266,21 @@ internal sealed class MemoryPorts : IIdentityRepository, IAcademicCatalogReposit
     }
     public Task AddStudentAsync(UserAccount account, Student student, CancellationToken ct) => throw Unused();
     public Task SaveStudentAsync(CancellationToken ct) => Task.CompletedTask;
+    public List<Guid> DeletedStudentIds { get; } = [];
+    public List<Guid> DeletedUserIds { get; } = [];
+    public StudentReferenceUsage? StudentUsageOverride { get; set; }
+    public Task<StudentReferenceUsage> GetStudentUsageAsync(Guid studentId, Guid userId, CancellationToken ct) =>
+        Task.FromResult(StudentUsageOverride ?? new StudentReferenceUsage(
+            Registrations.Count(x => x.StudentId == studentId),
+            0, 0, 0, 0, 0, 0, 0, 0,
+            Conversations.Count(x => x.UserId == userId) + Actions.Count(x => x.UserId == userId),
+            0));
+    public Task RemoveStudentAndAccountAsync(Guid studentId, Guid userId, CancellationToken ct)
+    {
+        DeletedStudentIds.Add(studentId);
+        DeletedUserIds.Add(userId);
+        return Task.CompletedTask;
+    }
     private readonly HashSet<Guid> removedActivities = [];
     public async Task<bool> TryRemoveUnreferencedAsync(LaborActivity activity, CancellationToken ct)
     {
@@ -444,7 +459,7 @@ internal sealed class UnusedIdentityAdapter : IPasswordAdapter, ITokenIssuer
 {
     public string Hash(UserAccount account, string password) => throw new NotSupportedException();
     public bool Verify(UserAccount? account, string password) => throw new NotSupportedException();
-    public LoginDto Issue(UserAccount account) => throw new NotSupportedException();
+    public LoginDto Issue(UserAccount account, string? fullName = null) => throw new NotSupportedException();
 }
 internal sealed class UnitDiagnostics : IAiDiagnostics
 {

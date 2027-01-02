@@ -85,12 +85,12 @@ public sealed class PasswordAdapter : IPasswordAdapter
 }
 public sealed class TokenIssuer(IOptions<JwtOptions> options, TimeProvider clock) : ITokenIssuer, ISessionRenewer
 {
-    public LoginDto Issue(UserAccount account)
+    public LoginDto Issue(UserAccount account, string? fullName = null)
     {
         var now = clock.GetUtcNow();
         var expiry = now.AddMinutes(options.Value.Minutes);
         return new(Write(account.Id, account.Role, account.SessionVersion, now, now, expiry), expiry,
-            new(account.Id, account.Username, account.Role));
+            new(account.Id, account.Username, account.Role, fullName));
     }
 
     public RenewedSession? TryRenew(Guid userId, UserRole role, int sessionVersion,
