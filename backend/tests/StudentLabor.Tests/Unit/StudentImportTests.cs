@@ -158,9 +158,9 @@ public sealed class StudentImportTests
         Assert.Single(repo.InsertedBatches);
         Assert.Equal(2, repo.InsertedBatches[0].Count);
 
-        // Canonical names, lowercase username, unique 14-char passwords
+        // Canonical names, email-formatted lowercase username, unique 14-char passwords
         Assert.Equal("0023410201", confirmed.Credentials[0].StudentCode);
-        Assert.Equal("0023410201", confirmed.Credentials[0].Username);
+        Assert.Equal("sv1@demo.edu.vn", confirmed.Credentials[0].Username);
         Assert.Equal("Công nghệ thông tin", confirmed.Credentials[0].Faculty);
         Assert.Equal("DHCNTT23A", confirmed.Credentials[0].ClassName);
         Assert.Equal(14, confirmed.Credentials[0].InitialPassword.Length);
@@ -223,6 +223,8 @@ public sealed class StudentImportTests
         {
             var confirmed = await service.ConfirmAsync(confirmStream, default);
             Assert.Equal(2, confirmed.CreatedCount);
+            Assert.Equal("0023410301@student.dthu.edu.vn", confirmed.Credentials[0].Username);
+            Assert.Equal("0023410302@student.dthu.edu.vn", confirmed.Credentials[1].Username);
             Assert.All(confirmed.Credentials, cred => Assert.Equal(validDefault, cred.InitialPassword));
             Assert.Single(repo.InsertedBatches);
             Assert.All(repo.InsertedBatches[0], item => Assert.Equal("HASH:" + validDefault, item.Account.PasswordHash));
@@ -240,6 +242,63 @@ public sealed class StudentImportTests
             Assert.Equal("INVALID_IMPORT_DEFAULT_PASSWORD", ex.Code);
             Assert.Equal(400, ex.Status);
             Assert.Empty(weakRepo.InsertedBatches);
+        }
+    }
+
+    [Fact]
+    public async Task ImportGeneratesEmailFormattedUsernameWithFallbackDuplicateCheckAndMaxLengthValidation()
+    {
+        var (service, repo, scenario) = CreateSetup();
+        var cntt = await scenario.Catalog.CreateFacultyAsync(new("Công nghệ thông tin"), default);
+        await scenario.Catalog.CreateClassAsync(new(cntt.Id, "DHCNTT23A"), default);
+
+        // (a) Row with EmailTruong uses lowercased email as Username (and stores unverified SchoolEmail);
+        // (b) Row with blank EmailTruong generates {maSinhVien}@student.dthu.edu.vn while keeping SchoolEmail null.
+        var headers = new[] { "MaSinhVien", "HoTen", "Khoa", "Lop", "EmailTruong" };
+        var validXlsx = BuildWorkbook(headers, [
+            ["0023412001", "SV Có Email (DEMO)", "Công nghệ thông tin", "DHCNTT23A", "  SV.CoEmail@Student.DTHU.Edu.Vn  "],
+            ["0023412002", "SV Không Email (DEMO)", "Công nghệ thông tin", "DHCNTT23A", ""],
+        ]);
+
+        using (var ms = new MemoryStream(validXlsx))
+        {
+            var confirmed = await service.ConfirmAsync(ms, default);
+            Assert.Equal(2, confirmed.CreatedCount);
+            Assert.Equal("sv.coemail@student.dthu.edu.vn", confirmed.Credentials[0].Username);
+            Assert.Equal("0023412002@student.dthu.edu.vn", confirmed.Credentials[1].Username);
+
+            var inserted = Assert.Single(repo.InsertedBatches);
+            Assert.Equal("SV.CoEmail@Student.DTHU.Edu.Vn", inserted[0].Student.SchoolEmail);
+            Assert.Null(inserted[0].Student.SchoolEmailVerifiedAt);
+            Assert.Null(inserted[1].Student.SchoolEmail);
+            Assert.Null(inserted[1].Student.SchoolEmailVerifiedAt);
+        }
+
+        // (c) Duplicate EmailTruong across two different students in the same file is rejected.
+        var dupEmailXlsx = BuildWorkbook(headers, [
+            ["0023412011", "SV Trùng Email 1", "Công nghệ thông tin", "DHCNTT23A", "shared@student.dthu.edu.vn"],
+            ["0023412012", "SV Trùng Email 2", "Công nghệ thông tin", "DHCNTT23A", "SHARED@student.dthu.edu.vn"],
+        ]);
+        using (var ms = new MemoryStream(dupEmailXlsx))
+        {
+            var preview = await service.PreviewAsync(ms, default);
+            Assert.False(preview.CanConfirm);
+            Assert.Equal(2, preview.ErrorRows);
+            Assert.Contains(preview.Errors, e => e.RowNumber == 2 && e.Field == "EmailTruong");
+            Assert.Contains(preview.Errors, e => e.RowNumber == 3 && e.Field == "EmailTruong");
+        }
+
+        // (d) EmailTruong longer than 100 characters is rejected cleanly (users.Username max length is 100).
+        var longEmail = new string('a', 85) + "@student.dthu.edu.vn"; // 105 chars
+        var longEmailXlsx = BuildWorkbook(headers, [
+            ["0023412021", "SV Email Quá Dài", "Công nghệ thông tin", "DHCNTT23A", longEmail],
+        ]);
+        using (var ms = new MemoryStream(longEmailXlsx))
+        {
+            var preview = await service.PreviewAsync(ms, default);
+            Assert.False(preview.CanConfirm);
+            Assert.Equal(1, preview.ErrorRows);
+            Assert.Contains(preview.Errors, e => e.RowNumber == 2 && e.Field == "EmailTruong" && e.Reason.Contains("100"));
         }
     }
 
