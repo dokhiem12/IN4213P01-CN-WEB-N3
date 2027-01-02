@@ -1,15 +1,10 @@
 name: CI/CD
 
-# Chưa bật chạy tự động theo yêu cầu ("chưa cho chạy liền").
-# Khi sẵn sàng chạy tự động, bỏ comment khối push / pull_request bên dưới (và xóa chữ "on:" trùng ở dòng 13):
-# on:
-#   push:
-#     branches: [main, develop]
-#   pull_request:
-#     branches: [main, develop]
-#   workflow_dispatch:
-
 on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
   workflow_dispatch:
     inputs:
       run_postgres_tests:
