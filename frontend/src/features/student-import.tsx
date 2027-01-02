@@ -398,7 +398,7 @@ export function StudentImportModal({
             <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 8, fontSize: "0.9rem" }}>
               <ShieldAlert size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
               <span>
-                <strong>Lưu ý bảo mật:</strong> Mật khẩu ban đầu ngẫu nhiên của từng sinh viên chỉ hiển thị{" "}
+                <strong>Lưu ý bảo mật:</strong> Mật khẩu ban đầu của từng sinh viên chỉ hiển thị{" "}
                 <strong>một lần duy nhất</strong> tại đây và không lưu dạng rõ trong hệ thống. Vui lòng tải tệp CSV
                 để bàn giao an toàn trước khi đóng cửa sổ này.
               </span>

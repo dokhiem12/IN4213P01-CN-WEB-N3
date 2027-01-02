@@ -40,7 +40,8 @@ public sealed class StudentImportTests
         return ms.ToArray();
     }
 
-    private static (StudentImportService Service, FakeImportRepo Repo, ApplicationScenario Scenario) CreateSetup()
+    private static (StudentImportService Service, FakeImportRepo Repo, ApplicationScenario Scenario) CreateSetup(
+        StudentImportSettings? settings = null)
     {
         var scenario = new ApplicationScenario();
         var repo = new FakeImportRepo(scenario.Store);
@@ -51,7 +52,8 @@ public sealed class StudentImportTests
             scenario.Catalog,
             new FakePasswordAdapter(),
             new PassThroughTransaction(),
-            scenario.Clock);
+            scenario.Clock,
+            settings);
         return (service, repo, scenario);
     }
 
@@ -200,6 +202,44 @@ public sealed class StudentImportTests
         {
             var ex = await Assert.ThrowsAsync<AppException>(() => service.PreviewAsync(ms, default));
             Assert.Equal("EXCEL_TOO_MANY_ROWS", ex.Code);
+        }
+    }
+
+    [Fact]
+    public async Task ConfirmUsesConfiguredDefaultInitialPasswordWhenValidAndRejectsWeakConfiguredPassword()
+    {
+        var validDefault = "Dthu@123456789";
+        var (service, repo, scenario) = CreateSetup(new StudentImportSettings($"  {validDefault}  "));
+        var cntt = await scenario.Catalog.CreateFacultyAsync(new("Công nghệ thông tin"), default);
+        await scenario.Catalog.CreateClassAsync(new(cntt.Id, "DHCNTT23A"), default);
+
+        var headers = new[] { "MaSinhVien", "HoTen", "Khoa", "Lop" };
+        var validXlsx = BuildWorkbook(headers, [
+            ["0023410301", "Sinh viên Cấu Hình 1 (DEMO)", "Công nghệ thông tin", "DHCNTT23A"],
+            ["0023410302", "Sinh viên Cấu Hình 2 (DEMO)", "Công nghệ thông tin", "DHCNTT23A"],
+        ]);
+
+        using (var confirmStream = new MemoryStream(validXlsx))
+        {
+            var confirmed = await service.ConfirmAsync(confirmStream, default);
+            Assert.Equal(2, confirmed.CreatedCount);
+            Assert.All(confirmed.Credentials, cred => Assert.Equal(validDefault, cred.InitialPassword));
+            Assert.Single(repo.InsertedBatches);
+            Assert.All(repo.InsertedBatches[0], item => Assert.Equal("HASH:" + validDefault, item.Account.PasswordHash));
+        }
+
+        // Weak configured password violating PasswordRules is rejected before inserting any records.
+        foreach (var weak in new[] { "12345", "123456", "password" })
+        {
+            var (weakService, weakRepo, weakScenario) = CreateSetup(new StudentImportSettings(weak));
+            var weakFac = await weakScenario.Catalog.CreateFacultyAsync(new("Công nghệ thông tin"), default);
+            await weakScenario.Catalog.CreateClassAsync(new(weakFac.Id, "DHCNTT23A"), default);
+
+            using var stream = new MemoryStream(validXlsx);
+            var ex = await Assert.ThrowsAsync<AppException>(() => weakService.ConfirmAsync(stream, default));
+            Assert.Equal("INVALID_IMPORT_DEFAULT_PASSWORD", ex.Code);
+            Assert.Equal(400, ex.Status);
+            Assert.Empty(weakRepo.InsertedBatches);
         }
     }
 
