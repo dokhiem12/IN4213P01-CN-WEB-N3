@@ -1,5 +1,7 @@
 import { fillDateTime } from "./date-time";
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { openSection } from "./open-section";
+import { mockSession } from "./mock-session";
 
 // UI regression tests with explicitly mocked APIs. No real records are created.
 async function loginAdmin(page: Page, handle: (route: Route, path: string) => Promise<boolean>) {
@@ -10,7 +12,6 @@ async function loginAdmin(page: Page, handle: (route: Route, path: string) => Pr
     const account = { id: "test-admin", username: "TEST DEMO", role: "Admin" };
     if (path === "auth/login")
       data = { accessToken: "test-only-token", expiresAt: "2030-01-01T00:00:00Z", account };
-    if (path === "auth/me") data = account;
     if (path === "admin/dashboard")
       data = { studentCount: 0, activityCount: 0, registrationCount: 0, completedCount: 0, recentActivities: [] };
     if (path === "admin/catalog/faculties")
@@ -25,6 +26,7 @@ async function loginAdmin(page: Page, handle: (route: Route, path: string) => Pr
       ];
     await route.fulfill({ json: data });
   });
+  await mockSession(page);
   await page.goto("/login");
   await page.getByLabel("Tên đăng nhập").fill("test.demo");
   await page.getByLabel("Mật khẩu", { exact: true }).fill("test-only-password");
@@ -44,7 +46,7 @@ test("Student form shows field errors, preserves input and supports retry", asyn
     } : { status: 201, json: { id: "test-only-student" } });
     return true;
   });
-  await page.getByRole("navigation").getByRole("link", { name: "Sinh viên", exact: true }).click();
+  await openSection(page, "Sinh viên");
   await page.getByRole("link", { name: "Thêm sinh viên", exact: true }).click();
   await expect(page.getByLabel("Mã sinh viên")).toHaveAttribute("maxlength", "40");
   await expect(page.getByLabel("Tên đăng nhập")).toHaveAttribute("maxlength", "100");
@@ -77,8 +79,8 @@ test("Activity form converts Vietnam time and displays backend validation", asyn
         fieldErrors: { creditSessions: ["Kiểm tra số buổi công nhận TEST DEMO."] } } });
     return true;
   });
-  await page.getByRole("navigation").getByRole("link", { name: "Đợt lao động", exact: true }).click();
-  await page.getByRole("link", { name: "Tạo đợt", exact: true }).click();
+  await openSection(page, "Đợt lao động");
+  await page.getByRole("link", { name: "Tạo đợt lao động", exact: true }).click();
   await fillDateTime(page, "registrationDeadline", "2029-12-31T23:59");
   await expect(page.locator('[name="registrationDeadline"]')).toHaveValue("2029-12-31T23:59");
   await page.getByRole("button", { name: "Xóa hạn" }).click();
@@ -104,10 +106,31 @@ test("API 401 clears the session and returns the user to login", async ({ page }
     await route.fulfill({ status: 401, json: { code: "UNAUTHENTICATED", message: "Phiên đăng nhập hết hạn TEST DEMO." } });
     return true;
   });
-  await page.getByRole("navigation").getByRole("link", { name: "Sinh viên", exact: true }).click();
+  await openSection(page, "Sinh viên");
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("button", { name: "Đăng nhập", exact: true })).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
+});
+
+test("Cả thanh tiêu đề mở trang tạo đợt trên máy tính và điện thoại", async ({ page }) => {
+  await loginAdmin(page, async () => false);
+  await openSection(page, "Đợt lao động");
+  const banner = page.getByRole("link", { name: "Tạo đợt lao động", exact: true });
+  for (const width of [1440, 768, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(banner.getByRole("heading", { name: "Đợt lao động" })).toBeVisible();
+    const bounds = (await banner.boundingBox())!;
+    const filter = (await page.locator(".filter-card").boundingBox())!;
+    expect(Math.abs(bounds.width - filter.width)).toBeLessThan(1);
+    expect(bounds.y + bounds.height).toBeLessThan(filter.y);
+    expect(await banner.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await banner.getByRole("heading").click();
+  await expect(page).toHaveURL(/\/admin\/activities\/new$/);
+  await page.goBack();
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await banner.click();
+  await expect(page).toHaveURL(/\/admin\/activities\/new$/);
 });
 
 test("Bộ lọc đợt hiển thị màu theo trạng thái và giữ từ khóa tìm kiếm", async ({ page }) => {
@@ -116,10 +139,10 @@ test("Bộ lọc đợt hiển thị màu theo trạng thái và giữ từ khó
     if (path === "admin/activities") queries.push(new URL(route.request().url()).searchParams);
     return false;
   });
-  await page.getByRole("navigation").getByRole("link", { name: "Đợt lao động" }).click();
+  await openSection(page, "Đợt lao động");
   const filter = page.getByRole("combobox", { name: "Trạng thái" });
   await expect(filter).toHaveValue("");
-  await expect(page.getByRole("link", { name: "Tạo đợt", exact: true })).toHaveAttribute("href", "/admin/activities/new");
+  await expect(page.getByRole("link", { name: "Tạo đợt lao động", exact: true })).toHaveAttribute("href", "/admin/activities/new");
   await page.getByRole("searchbox", { name: "Tìm tên đợt" }).fill("thư viện");
   await page.getByRole("button", { name: "Tìm kiếm" }).click();
   await expect.poll(() => queries.at(-1)?.get("search")).toBe("thư viện");
@@ -134,4 +157,15 @@ test("Bộ lọc đợt hiển thị màu theo trạng thái và giữ từ khó
     colors.add(color);
   }
   expect(colors.size).toBe(6);
+});
+
+test("Cancelling the Excel picker leaves the import dialog open until Escape", async ({ page }) => {
+  await loginAdmin(page, async () => false);
+  await page.locator("a.stat").filter({ hasText: "Sinh viên" }).click();
+  await page.getByRole("button", { name: "Nhập từ Excel", exact: true }).click();
+  const input = page.locator("#student-import-file");
+  await input.evaluate(element => element.dispatchEvent(new Event("cancel", { bubbles: true })));
+  await expect(input).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveCount(0);
 });

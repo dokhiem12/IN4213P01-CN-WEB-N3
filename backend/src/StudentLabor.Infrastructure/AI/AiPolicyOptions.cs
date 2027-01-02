@@ -1,8 +1,9 @@
 namespace StudentLabor.Infrastructure.AI;
 public sealed class AiPolicyOptions
 {
-    public int TopK { get; set; } = 5;
-    public double MaxCosineDistance { get; set; } = 0.45;
+    public int TopK { get; set; } = 6;
+    // Measured with embeddinggemma:300m on short Vietnamese questions: 0.45 dropped most correct sections (README, "AiPolicy").
+    public double MaxCosineDistance { get; set; } = 0.6;
     public int PendingMinutes { get; set; } = 5;
     public int RequestTimeoutSeconds { get; set; } = 30;
     public int MaxToolRounds { get; set; } = 4;

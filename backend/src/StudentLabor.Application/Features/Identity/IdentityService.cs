@@ -18,7 +18,9 @@ public sealed record StudentDto(Guid Id, string StudentCode, string FullName, st
     string Faculty, decimal TotalRecognizedHours, decimal TotalRecognizedSessions, string? Major = null,
     string? Cohort = null, string? SchoolEmail = null, string? Phone = null, string? Username = null,
     DateTimeOffset? CreatedAt = null, DateTimeOffset? UpdatedAt = null, int? CompletedCount = null,
-    bool IsClassRepresentative = false, StudentGender? Gender = null, DateTimeOffset? SchoolEmailVerifiedAt = null);
+    bool IsClassRepresentative = false, StudentGender? Gender = null, DateTimeOffset? SchoolEmailVerifiedAt = null,
+    DateTimeOffset? LockedAt = null, string? LockReason = null);
+public sealed record LockStudentInput(string? Reason);
 
 public interface IIdentityRepository
 {
@@ -41,6 +43,18 @@ public interface IPasswordAdapter
 public interface ITokenIssuer
 {
     LoginDto Issue(UserAccount account);
+}
+
+public sealed record RenewedSession(string AccessToken, DateTimeOffset ExpiresAt);
+
+public interface ISessionRenewer
+{
+    /// <summary>
+    /// Extends an already authenticated session. Returns null while the current token is still fresh,
+    /// or once the session has reached its maximum length since the user typed the password.
+    /// </summary>
+    RenewedSession? TryRenew(Guid userId, UserRole role, int sessionVersion,
+        DateTimeOffset signedInAt, DateTimeOffset expiresAt);
 }
 
 public interface ILoginAttemptGuard
@@ -116,8 +130,13 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         return tokens.Issue(account);
     }
 
-    public async Task<Student> RequireStudentAsync(Guid userId, CancellationToken ct) =>
-        await repository.FindStudentByUserAsync(userId, ct) ?? throw AppException.Forbidden();
+    public async Task<Student> RequireStudentAsync(Guid userId, CancellationToken ct)
+    {
+        var student = await repository.FindStudentByUserAsync(userId, ct) ?? throw AppException.Forbidden();
+        return student.LockedAt is null
+            ? student
+            : throw new AppException("ACCOUNT_LOCKED", "Tài khoản đã bị khóa. Vui lòng liên hệ cán bộ phụ trách.", 403);
+    }
 
     public Task<Page<StudentDto>> ListAsync(string? search, int page, CancellationToken ct) =>
         repository.ListStudentsAsync(search?.Trim(), page, ct);
@@ -234,6 +253,47 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         return await ToDtoAsync(student, ct);
     }
 
+    public async Task<StudentDto> LockAsync(Guid id, LockStudentInput input, CancellationToken ct)
+    {
+        var validation = new InputValidation();
+        var reason = validation.Required(input.Reason, 300, "reason");
+        validation.Check();
+
+        var student = await RequireByIdAsync(id, ct);
+        if (student.LockedAt is not null)
+            throw new AppException("STUDENT_ALREADY_LOCKED", "Tài khoản này đã bị khóa trước đó.");
+        var account = await repository.FindTrackedAccountAsync(student.UserId, ct)
+            ?? throw AppException.Missing("STUDENT_NOT_FOUND", "Không tìm thấy tài khoản của sinh viên.");
+
+        var now = clock.GetUtcNow();
+        student.LockedAt = now;
+        student.LockReason = reason;
+        // A class has one representative, so a locked account must not keep the role from a classmate.
+        student.IsClassRepresentative = false;
+        student.UpdatedAt = now;
+        // Ends every session that is open right now.
+        account.SessionVersion++;
+        if (emailOtps is not null)
+        {
+            await emailOtps.RevokeActiveForStudentAsync(student.Id, now, ct);
+            await emailOtps.RemoveAdminResetRequestAsync(student.Id, ct);
+        }
+        await repository.SaveStudentAsync(ct);
+        return await ToDtoAsync(student, ct);
+    }
+
+    public async Task<StudentDto> UnlockAsync(Guid id, CancellationToken ct)
+    {
+        var student = await RequireByIdAsync(id, ct);
+        if (student.LockedAt is null)
+            throw new AppException("STUDENT_NOT_LOCKED", "Tài khoản này không bị khóa.");
+        student.LockedAt = null;
+        student.LockReason = null;
+        student.UpdatedAt = clock.GetUtcNow();
+        await repository.SaveStudentAsync(ct);
+        return await ToDtoAsync(student, ct);
+    }
+
     private async Task<Student> RequireByIdAsync(Guid id, CancellationToken ct) =>
         await repository.FindStudentAsync(id, ct)
             ?? throw AppException.Missing("STUDENT_NOT_FOUND", "Không tìm thấy sinh viên.");
@@ -249,7 +309,8 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
         new(student.Id, student.StudentCode, student.FullName, student.ClassName,
             student.Faculty, totals.TotalRecognizedHours, totals.TotalRecognizedSessions, student.Major, student.Cohort,
             student.SchoolEmail, student.Phone, username, student.CreatedAt, student.UpdatedAt, totals.CompletedCount,
-            student.IsClassRepresentative, student.Gender, student.SchoolEmailVerifiedAt);
+            student.IsClassRepresentative, student.Gender, student.SchoolEmailVerifiedAt,
+            student.LockedAt, student.LockReason);
 
     private static void ApplyDetails(Student student, string? major, string? cohort, string? email, string? phone)
     {

@@ -66,6 +66,7 @@ public sealed class JwtOptions
     public string Issuer { get; set; } = "StudentLaborDemo";
     public string Audience { get; set; } = "StudentLaborWeb";
     public int Minutes { get; set; } = 30;
+    public int MaxSessionHours { get; set; } = 8;
 }
 public sealed class PasswordAdapter : IPasswordAdapter
 {
@@ -78,19 +79,42 @@ public sealed class PasswordAdapter : IPasswordAdapter
         hasher.VerifyHashedPassword(account ?? dummy, account?.PasswordHash ?? dummyHash, password)
         != PasswordVerificationResult.Failed && account is not null;
 }
-public sealed class TokenIssuer(IOptions<JwtOptions> options, TimeProvider clock) : ITokenIssuer
+public sealed class TokenIssuer(IOptions<JwtOptions> options, TimeProvider clock) : ITokenIssuer, ISessionRenewer
 {
     public LoginDto Issue(UserAccount account)
     {
+        var now = clock.GetUtcNow();
+        var expiry = now.AddMinutes(options.Value.Minutes);
+        return new(Write(account.Id, account.Role, account.SessionVersion, now, now, expiry), expiry,
+            new(account.Id, account.Username, account.Role));
+    }
+
+    public RenewedSession? TryRenew(Guid userId, UserRole role, int sessionVersion,
+        DateTimeOffset signedInAt, DateTimeOffset expiresAt)
+    {
         var config = options.Value;
         var now = clock.GetUtcNow();
+        if (expiresAt - now > TimeSpan.FromMinutes(config.Minutes) / 2) return null;
         var expiry = now.AddMinutes(config.Minutes);
+        var limit = signedInAt.AddHours(config.MaxSessionHours);
+        if (expiry > limit) expiry = limit;
+        return expiry <= expiresAt || expiry <= now
+            ? null
+            : new(Write(userId, role, sessionVersion, signedInAt, now, expiry), expiry);
+    }
+
+    private string Write(Guid userId, UserRole role, int sessionVersion,
+        DateTimeOffset signedInAt, DateTimeOffset now, DateTimeOffset expiry)
+    {
+        var config = options.Value;
         var token = new JwtSecurityToken(config.Issuer, config.Audience,
-            [new Claim(JwtRegisteredClaimNames.Sub, account.Id.ToString()),
-             new Claim("session_version", account.SessionVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-             new Claim(ClaimTypes.Role, account.Role.ToString())],
+            [new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
+             new Claim("session_version", sessionVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+             new Claim(JwtRegisteredClaimNames.AuthTime,
+                 signedInAt.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture), ClaimValueTypes.Integer64),
+             new Claim(ClaimTypes.Role, role.ToString())],
             now.UtcDateTime, expiry.UtcDateTime,
             new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(config.SigningKey)), SecurityAlgorithms.HmacSha256));
-        return new(new JwtSecurityTokenHandler().WriteToken(token), expiry, new(account.Id, account.Username, account.Role));
+        return new JwtSecurityTokenHandler().WriteToken(token);
     }
 }

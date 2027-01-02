@@ -1,6 +1,6 @@
 # Đề xuất tạo đợt lao động theo mức độ công việc và nhóm sinh viên được khuyến khích tham gia
 
-**Trạng thái** — Bản đề xuất để nhóm xem xét. Chưa triển khai. Các tình huống, số liệu và cách phân công dưới đây là DEMO.
+**Trạng thái** — Bản đề xuất cũ, giữ lại để đối chiếu. Hệ thống đã có mức độ công việc, và dùng điều kiện giới tính theo [tài liệu 02](02-dang-ky-theo-gioi-tinh.md) thay cho cách “khuyến khích” ở đây. Các câu nói hệ thống chưa lưu giới tính không còn đúng. Các tình huống, số liệu và cách phân công dưới đây là DEMO.
 
 ## 1. Mục tiêu và phạm vi
 

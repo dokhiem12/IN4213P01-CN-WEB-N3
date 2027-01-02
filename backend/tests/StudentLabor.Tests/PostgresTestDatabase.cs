@@ -193,5 +193,5 @@ public sealed class ScriptedAiProvider : IAiProvider
     }
 
     public Task<float[]> EmbedAsync(string text, Guid requestId, CancellationToken ct) =>
-        throw new InvalidOperationException("Embedding is outside this test scenario.");
+        Task.FromResult(new float[] { 1, 0, 0 }); // Questions without a tool call always search the (empty) TEST index.
 }

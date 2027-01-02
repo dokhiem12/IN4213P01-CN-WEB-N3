@@ -1,5 +1,7 @@
 # Quản lý lao động sinh viên – Tổng hợp chức năng từ các cuộc trao đổi
 
+> Bản rà soát tại một thời điểm, không cập nhật tiếp. QR, giới tính, nhắc lịch, nhật ký, phiếu điều chỉnh và nhiều mục khác đã được làm sau ngày này; xem đặc tả mở rộng để biết hiện trạng.
+
 **Ngày rà soát 22/12/2026** · Đối chiếu với `main` tại `229a82e` và [đặc tả mở rộng](../DAC_TA_NGHIEP_VU_MO_RONG.md). “Đã có” nghĩa là tìm thấy phần triển khai trên nhánh này. Các đề xuất cũ cần được nhóm xem xét trước khi đưa vào phạm vi thực hiện.
 
 ## 1. Tìm lại đoạn chat ban đầu

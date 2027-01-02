@@ -54,12 +54,13 @@ export function Login() {
       const response = await apiRequest("auth/login", null, "POST", Object.fromEntries(form), controller.signal);
       const session: Session = await response.json();
       if (controller.signal.aborted) return;
-      const next = window.location.pathname === "/student/recommendations"
-        ? "recommendations" : new URLSearchParams(window.location.search).get("next");
-      const destination = session.account.role === "Student" && next && ["activities", "registrations", "profile", "recommendations"].includes(next)
+      const role = session.account.role.toLowerCase();
+      const { pathname, search } = window.location;
+      const next = new URLSearchParams(search).get("next");
+      const destination = role === "student" && next && ["activities", "registrations", "profile", "recommendations"].includes(next)
         ? next : "dashboard";
       setSession(session);
-      router.replace("/" + session.account.role.toLowerCase() + "/" + destination);
+      if (!pathname.startsWith("/" + role + "/")) router.replace("/" + role + "/" + destination);
     } catch (failure) {
       if (!controller.signal.aborted) {
         setError(failure instanceof ApiError ? failure.message : "Không thể kết nối. Vui lòng thử lại.");

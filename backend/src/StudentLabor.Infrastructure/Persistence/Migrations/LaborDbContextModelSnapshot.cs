@@ -84,6 +84,56 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("StudentLabor.Domain.ActivityAnnouncement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActivityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ClassName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Faculty")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<bool>("OnlyMissingSessions")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("RecipientCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SentBy")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SentBy");
+
+                    b.HasIndex("ActivityId", "SentAt");
+
+                    b.ToTable("activity_announcements", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_announcement_recipients", " \"RecipientCount\" > 0 ");
+                        });
+                });
+
             modelBuilder.Entity("StudentLabor.Domain.Attendance", b =>
                 {
                     b.Property<Guid>("RegistrationId")
@@ -154,15 +204,15 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.ToTable("attendance", null, t =>
                         {
-                            t.HasCheckConstraint("ck_attendance_checkin_gps", "(\"CheckInLatitude\" IS NULL) = (\"CheckInLongitude\" IS NULL)\nAND (\"CheckInLatitude\" IS NULL OR (\"CheckInLatitude\" BETWEEN -90 AND 90 AND \"CheckInLongitude\" BETWEEN -180 AND 180))\nAND (\"CheckInAccuracyMeters\" IS NULL OR \"CheckInAccuracyMeters\" >= 0)\nAND (\"CheckInDistanceMeters\" IS NULL OR \"CheckInDistanceMeters\" >= 0)\nAND (\"CheckInLocationStatus\" IS NULL OR \"CheckInLocationStatus\" IN ('Verified','OutOfRange','Unavailable','NotConfigured'))\nAND (\"CheckedInAt\" IS NOT NULL OR (\"CheckInLatitude\" IS NULL AND \"CheckInLongitude\" IS NULL AND \"CheckInAccuracyMeters\" IS NULL AND \"CheckInDistanceMeters\" IS NULL AND \"CheckInLocationStatus\" IS NULL))");
+                            t.HasCheckConstraint("ck_attendance_checkin_gps", "(\"CheckInLatitude\" IS NULL) = (\"CheckInLongitude\" IS NULL)\r\nAND (\"CheckInLatitude\" IS NULL OR (\"CheckInLatitude\" BETWEEN -90 AND 90 AND \"CheckInLongitude\" BETWEEN -180 AND 180))\r\nAND (\"CheckInAccuracyMeters\" IS NULL OR \"CheckInAccuracyMeters\" >= 0)\r\nAND (\"CheckInDistanceMeters\" IS NULL OR \"CheckInDistanceMeters\" >= 0)\r\nAND (\"CheckInLocationStatus\" IS NULL OR \"CheckInLocationStatus\" IN ('Verified','OutOfRange','Unavailable','NotConfigured'))\r\nAND (\"CheckedInAt\" IS NOT NULL OR (\"CheckInLatitude\" IS NULL AND \"CheckInLongitude\" IS NULL AND \"CheckInAccuracyMeters\" IS NULL AND \"CheckInDistanceMeters\" IS NULL AND \"CheckInLocationStatus\" IS NULL))");
 
-                            t.HasCheckConstraint("ck_attendance_checkout_gps", "(\"CheckOutLatitude\" IS NULL) = (\"CheckOutLongitude\" IS NULL)\nAND (\"CheckOutLatitude\" IS NULL OR (\"CheckOutLatitude\" BETWEEN -90 AND 90 AND \"CheckOutLongitude\" BETWEEN -180 AND 180))\nAND (\"CheckOutAccuracyMeters\" IS NULL OR \"CheckOutAccuracyMeters\" >= 0)\nAND (\"CheckOutDistanceMeters\" IS NULL OR \"CheckOutDistanceMeters\" >= 0)\nAND (\"CheckOutLocationStatus\" IS NULL OR \"CheckOutLocationStatus\" IN ('Verified','OutOfRange','Unavailable','NotConfigured'))\nAND (\"CheckedOutAt\" IS NOT NULL OR (\"CheckOutLatitude\" IS NULL AND \"CheckOutLongitude\" IS NULL AND \"CheckOutAccuracyMeters\" IS NULL AND \"CheckOutDistanceMeters\" IS NULL AND \"CheckOutLocationStatus\" IS NULL))");
+                            t.HasCheckConstraint("ck_attendance_checkout_gps", "(\"CheckOutLatitude\" IS NULL) = (\"CheckOutLongitude\" IS NULL)\r\nAND (\"CheckOutLatitude\" IS NULL OR (\"CheckOutLatitude\" BETWEEN -90 AND 90 AND \"CheckOutLongitude\" BETWEEN -180 AND 180))\r\nAND (\"CheckOutAccuracyMeters\" IS NULL OR \"CheckOutAccuracyMeters\" >= 0)\r\nAND (\"CheckOutDistanceMeters\" IS NULL OR \"CheckOutDistanceMeters\" >= 0)\r\nAND (\"CheckOutLocationStatus\" IS NULL OR \"CheckOutLocationStatus\" IN ('Verified','OutOfRange','Unavailable','NotConfigured'))\r\nAND (\"CheckedOutAt\" IS NOT NULL OR (\"CheckOutLatitude\" IS NULL AND \"CheckOutLongitude\" IS NULL AND \"CheckOutAccuracyMeters\" IS NULL AND \"CheckOutDistanceMeters\" IS NULL AND \"CheckOutLocationStatus\" IS NULL))");
 
                             t.HasCheckConstraint("ck_attendance_status", " \"Status\" IN ('Present','Absent') ");
 
                             t.HasCheckConstraint("ck_attendance_visit_order", " \"CheckedInAt\" IS NULL OR \"CheckedOutAt\" IS NULL OR \"CheckedInAt\" <= \"CheckedOutAt\" ");
 
-                            t.HasCheckConstraint("ck_attendance_visit_recorded_by", "(\"CheckedInAt\" IS NULL) = (\"CheckedInBy\" IS NULL)\nAND (\"CheckedOutAt\" IS NULL) = (\"CheckedOutBy\" IS NULL)\nAND (\"Status\" = 'Present' OR (\"CheckedInAt\" IS NULL AND \"CheckedOutAt\" IS NULL))");
+                            t.HasCheckConstraint("ck_attendance_visit_recorded_by", "(\"CheckedInAt\" IS NULL) = (\"CheckedInBy\" IS NULL)\r\nAND (\"CheckedOutAt\" IS NULL) = (\"CheckedOutBy\" IS NULL)\r\nAND (\"Status\" = 'Present' OR (\"CheckedInAt\" IS NULL AND \"CheckedOutAt\" IS NULL))");
                         });
                 });
 
@@ -418,7 +468,7 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_class_requests_status", " \"Status\" IN ('Draft','Pending','NeedsRevision','Rejected','ActivityCreated') ");
 
-                            t.HasCheckConstraint("ck_class_requests_supplement", "(\"Supplement\" IS NULL OR \"Supplement\" IN ('None','SameClass','SameFaculty','WholeSchool','ClassPriorityThenSchool'))\nAND ((\"Status\" = 'ActivityCreated') = (\"Supplement\" IS NOT NULL))");
+                            t.HasCheckConstraint("ck_class_requests_supplement", "(\"Supplement\" IS NULL OR \"Supplement\" IN ('None','SameClass','SameFaculty','WholeSchool','ClassPriorityThenSchool'))\r\nAND ((\"Status\" = 'ActivityCreated') = (\"Supplement\" IS NOT NULL))");
 
                             t.HasCheckConstraint("ck_class_requests_work", " \"PreferredWork\" IS NULL OR \"PreferredWork\" IN ('CampusCleaning','EventSupport') ");
                         });
@@ -545,9 +595,9 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.ToTable("completion_certificates", null, t =>
                         {
-                            t.HasCheckConstraint("ck_certificates_collected", "(\"CollectedAt\" IS NULL) = (\"CollectedBy\" IS NULL)\nAND (\"CollectedAt\" IS NULL OR \"CollectedAt\" >= \"PickupFrom\")");
+                            t.HasCheckConstraint("ck_certificates_collected", "(\"CollectedAt\" IS NULL) = (\"CollectedBy\" IS NULL)\r\nAND (\"CollectedAt\" IS NULL OR \"CollectedAt\" >= \"PickupFrom\")");
 
-                            t.HasCheckConstraint("ck_certificates_revoked", "(\"RevokedAt\" IS NULL) = (\"RevokedBy\" IS NULL)\nAND (\"RevokedAt\" IS NULL) = (\"RevocationReason\" IS NULL)\nAND (\"RevokedAt\" IS NULL OR \"CollectedAt\" IS NULL)");
+                            t.HasCheckConstraint("ck_certificates_revoked", "(\"RevokedAt\" IS NULL) = (\"RevokedBy\" IS NULL)\r\nAND (\"RevokedAt\" IS NULL) = (\"RevocationReason\" IS NULL)\r\nAND (\"RevokedAt\" IS NULL OR \"CollectedAt\" IS NULL)");
 
                             t.HasCheckConstraint("ck_certificates_sessions", " \"RequiredSessions\" > 0 AND \"TotalSessions\" >= \"RequiredSessions\" AND \"PickupFrom\" > \"IssuedAt\" ");
                         });
@@ -642,6 +692,49 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_email_otps_counts", " \"FailedAttempts\" >= 0 AND \"SendCount\" >= 0 AND \"Version\" >= 0 ");
                         });
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.GeneralNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("ExpiresOn")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsPinned")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("RemovedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("ExpiresOn");
+
+                    b.ToTable("general_notices", (string)null);
                 });
 
             modelBuilder.Entity("StudentLabor.Domain.LaborActivity", b =>
@@ -785,25 +878,25 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.ToTable("labor_activities", null, t =>
                         {
-                            t.HasCheckConstraint("ck_activities_cancellation_details", "CASE WHEN \"Status\" = 'Cancelled' THEN\n    \"CancelledAt\" IS NOT NULL AND \"CancelledBy\" IS NOT NULL AND \"CancellationReason\" IS NOT NULL\nELSE \"CancelledAt\" IS NULL AND \"CancelledBy\" IS NULL AND \"CancellationReason\" IS NULL END");
+                            t.HasCheckConstraint("ck_activities_cancellation_details", "CASE WHEN \"Status\" = 'Cancelled' THEN\r\n    \"CancelledAt\" IS NOT NULL AND \"CancelledBy\" IS NOT NULL AND \"CancellationReason\" IS NOT NULL\r\nELSE \"CancelledAt\" IS NULL AND \"CancelledBy\" IS NULL AND \"CancellationReason\" IS NULL END");
 
                             t.HasCheckConstraint("ck_activities_capacity", " \"Capacity\" > 0 ");
 
                             t.HasCheckConstraint("ck_activities_class_priority", " (\"PriorityClassName\" IS NULL) = (\"PriorityUntil\" IS NULL) ");
 
-                            t.HasCheckConstraint("ck_activities_credit", "(\"CreditHours\" IS NOT NULL OR \"CreditSessions\" IS NOT NULL)\nAND (\"CreditHours\" IS NULL OR \"CreditHours\" > 0)\nAND (\"CreditSessions\" IS NULL OR \"CreditSessions\" > 0)");
+                            t.HasCheckConstraint("ck_activities_credit", "(\"CreditHours\" IS NOT NULL OR \"CreditSessions\" IS NOT NULL)\r\nAND (\"CreditHours\" IS NULL OR \"CreditHours\" > 0)\r\nAND (\"CreditSessions\" IS NULL OR \"CreditSessions\" > 0)");
 
                             t.HasCheckConstraint("ck_activities_enrollment_mode", " \"EnrollmentMode\" IN ('SelfRegistration','Assigned','Mixed') ");
 
                             t.HasCheckConstraint("ck_activities_gender_eligibility", " \"GenderEligibility\" IN ('All','MaleOnly','FemaleOnly') ");
 
-                            t.HasCheckConstraint("ck_activities_gps", "(\"Latitude\" IS NULL) = (\"Longitude\" IS NULL)\nAND (\"Latitude\" IS NULL OR (\"Latitude\" BETWEEN -90 AND 90 AND \"Longitude\" BETWEEN -180 AND 180))\nAND (\"AllowedRadiusMeters\" IS NULL OR (\"Latitude\" IS NOT NULL AND \"AllowedRadiusMeters\" > 0))");
+                            t.HasCheckConstraint("ck_activities_gps", "(\"Latitude\" IS NULL) = (\"Longitude\" IS NULL)\r\nAND (\"Latitude\" IS NULL OR (\"Latitude\" BETWEEN -90 AND 90 AND \"Longitude\" BETWEEN -180 AND 180))\r\nAND (\"AllowedRadiusMeters\" IS NULL OR (\"Latitude\" IS NOT NULL AND \"AllowedRadiusMeters\" > 0))");
 
                             t.HasCheckConstraint("ck_activities_registration_deadline", " \"RegistrationDeadline\" IS NULL OR \"RegistrationDeadline\" <= \"StartAt\" ");
 
                             t.HasCheckConstraint("ck_activities_status", " \"Status\" IN ('Draft','Open','Closed','Completed','Cancelled') ");
 
-                            t.HasCheckConstraint("ck_activities_weather", "(\"Weather\" IS NULL OR \"Weather\" IN ('LightRain','HeavyRain'))\nAND (\"Weather\" IS NOT NULL OR (\"WeatherNote\" IS NULL AND \"EndedEarlyAt\" IS NULL))\nAND (\"EndedEarlyAt\" IS NULL OR (\"EndedEarlyAt\" >= \"StartAt\" AND \"EndedEarlyAt\" < \"EndAt\"))");
+                            t.HasCheckConstraint("ck_activities_weather", "(\"Weather\" IS NULL OR \"Weather\" IN ('LightRain','HeavyRain'))\r\nAND (\"Weather\" IS NOT NULL OR (\"WeatherNote\" IS NULL AND \"EndedEarlyAt\" IS NULL))\r\nAND (\"EndedEarlyAt\" IS NULL OR (\"EndedEarlyAt\" >= \"StartAt\" AND \"EndedEarlyAt\" < \"EndAt\"))");
 
                             t.HasCheckConstraint("ck_activities_window", " \"EndAt\" > \"StartAt\"  ");
 
@@ -879,7 +972,7 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_reduction_decisions_action", " \"Action\" IN ('Set','Removed') ");
 
-                            t.HasCheckConstraint("ck_reduction_decisions_values", "CASE WHEN \"Action\" = 'Set' THEN \"RequiredSessions\" > 0 AND \"EvidenceReference\" IS NOT NULL\nELSE \"RequiredSessions\" IS NULL AND \"EvidenceReference\" IS NULL END");
+                            t.HasCheckConstraint("ck_reduction_decisions_values", "CASE WHEN \"Action\" = 'Set' THEN \"RequiredSessions\" > 0 AND \"EvidenceReference\" IS NOT NULL\r\nELSE \"RequiredSessions\" IS NULL AND \"EvidenceReference\" IS NULL END");
                         });
                 });
 
@@ -957,7 +1050,7 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_registrations_cancelled_at", " (\"Status\" = 'Cancelled') = (\"CancelledAt\" IS NOT NULL) ");
 
-                            t.HasCheckConstraint("ck_registrations_removal", "(\"RemovedBy\" IS NULL) = (\"RemovalReason\" IS NULL)\nAND (\"RemovedBy\" IS NULL OR \"Status\" = 'Cancelled')");
+                            t.HasCheckConstraint("ck_registrations_removal", "(\"RemovedBy\" IS NULL) = (\"RemovalReason\" IS NULL)\r\nAND (\"RemovedBy\" IS NULL OR \"Status\" = 'Cancelled')");
 
                             t.HasCheckConstraint("ck_registrations_status", " \"Status\" IN ('Registered','Completed','Absent','Cancelled') ");
                         });
@@ -997,7 +1090,7 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.ToTable("labor_results", null, t =>
                         {
-                            t.HasCheckConstraint("ck_results_credit", "(\"RecognizedHours\" IS NOT NULL OR \"RecognizedSessions\" IS NOT NULL)\nAND (\"RecognizedHours\" IS NULL OR \"RecognizedHours\" > 0)\nAND (\"RecognizedSessions\" IS NULL OR \"RecognizedSessions\" >= 0)");
+                            t.HasCheckConstraint("ck_results_credit", "(\"RecognizedHours\" IS NOT NULL OR \"RecognizedSessions\" IS NOT NULL)\r\nAND (\"RecognizedHours\" IS NULL OR \"RecognizedHours\" > 0)\r\nAND (\"RecognizedSessions\" IS NULL OR \"RecognizedSessions\" >= 0)");
                         });
                 });
 
@@ -1110,7 +1203,7 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.ToTable("password_reset_requests", null, t =>
                         {
-                            t.HasCheckConstraint("ck_password_reset_issued", "(\"CodeHash\" IS NULL AND \"ExpiresAt\" IS NULL AND \"IssuedBy\" IS NULL)\nOR (\"CodeHash\" IS NOT NULL AND \"ExpiresAt\" IS NOT NULL AND \"IssuedBy\" IS NOT NULL)");
+                            t.HasCheckConstraint("ck_password_reset_issued", "(\"CodeHash\" IS NULL AND \"ExpiresAt\" IS NULL AND \"IssuedBy\" IS NULL)\r\nOR (\"CodeHash\" IS NOT NULL AND \"ExpiresAt\" IS NOT NULL AND \"IssuedBy\" IS NOT NULL)");
                         });
                 });
 
@@ -1233,6 +1326,13 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsClassRepresentative")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("LockReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTimeOffset?>("LockedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Major")
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
@@ -1285,7 +1385,9 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_students_gender", " \"Gender\" IS NULL OR \"Gender\" IN ('Male','Female') ");
 
-                            t.HasCheckConstraint("ck_students_school_email_verified", "(\"SchoolEmailVerifiedAt\" IS NULL) = (\"SchoolEmailVerifiedBy\" IS NULL)\nAND (\"SchoolEmailVerifiedAt\" IS NULL OR \"SchoolEmail\" IS NOT NULL)");
+                            t.HasCheckConstraint("ck_students_lock", " (\"LockedAt\" IS NULL) = (\"LockReason\" IS NULL) ");
+
+                            t.HasCheckConstraint("ck_students_school_email_verified", "(\"SchoolEmailVerifiedAt\" IS NULL) = (\"SchoolEmailVerifiedBy\" IS NULL)\r\nAND (\"SchoolEmailVerifiedAt\" IS NULL OR \"SchoolEmail\" IS NOT NULL)");
                         });
                 });
 
@@ -1339,9 +1441,9 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
 
                     b.ToTable("student_feedback", null, t =>
                         {
-                            t.HasCheckConstraint("ck_feedback_content", "((\"ActivityId\" IS NULL AND \"Rating\" IS NULL AND \"Message\" IS NOT NULL)\nOR (\"ActivityId\" IS NOT NULL AND \"Rating\" IS NOT NULL AND \"Rating\" BETWEEN 1 AND 5))\nAND (\"Message\" IS NULL OR btrim(\"Message\") <> '')");
+                            t.HasCheckConstraint("ck_feedback_content", "((\"ActivityId\" IS NULL AND \"Rating\" IS NULL AND \"Message\" IS NOT NULL)\r\nOR (\"ActivityId\" IS NOT NULL AND \"Rating\" IS NOT NULL AND \"Rating\" BETWEEN 1 AND 5))\r\nAND (\"Message\" IS NULL OR btrim(\"Message\") <> '')");
 
-                            t.HasCheckConstraint("ck_feedback_reply", "(\"Reply\" IS NULL AND \"RepliedBy\" IS NULL AND \"RepliedAt\" IS NULL)\nOR (\"Reply\" IS NOT NULL AND btrim(\"Reply\") <> '' AND \"RepliedBy\" IS NOT NULL AND \"RepliedAt\" IS NOT NULL)");
+                            t.HasCheckConstraint("ck_feedback_reply", "(\"Reply\" IS NULL AND \"RepliedBy\" IS NULL AND \"RepliedAt\" IS NULL)\r\nOR (\"Reply\" IS NOT NULL AND btrim(\"Reply\") <> '' AND \"RepliedBy\" IS NOT NULL AND \"RepliedAt\" IS NOT NULL)");
                         });
                 });
 
@@ -1556,6 +1658,21 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("StudentLabor.Domain.ActivityAnnouncement", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.LaborActivity", null)
+                        .WithMany()
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("SentBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("StudentLabor.Domain.Attendance", b =>
                 {
                     b.HasOne("StudentLabor.Domain.UserAccount", null)
@@ -1688,6 +1805,15 @@ namespace StudentLabor.Infrastructure.Persistence.Migrations
                     b.HasOne("StudentLabor.Domain.Student", null)
                         .WithOne()
                         .HasForeignKey("StudentLabor.Domain.EmailPasswordResetOtp", "StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudentLabor.Domain.GeneralNotice", b =>
+                {
+                    b.HasOne("StudentLabor.Domain.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

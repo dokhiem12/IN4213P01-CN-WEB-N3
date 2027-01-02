@@ -1,5 +1,7 @@
 # 6. Hồ sơ sinh viên và giấy xác nhận
 
+**Trạng thái · Đã triển khai (DEMO).** Quy tắc hiện hành nằm ở [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md). Các chỗ ghi “hiện tại”, “đề xuất” bên dưới là bối cảnh lúc lập kế hoạch.
+
 **Mục tiêu.** Cán bộ quản lý khoa, lớp nhất quán, tạo tài khoản theo danh sách và in giấy xác nhận từ dữ liệu đã được công nhận.
 
 ## 6.1. Chọn khoa và lớp từ danh mục

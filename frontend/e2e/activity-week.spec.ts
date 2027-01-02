@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openSection } from "./open-section";
+import { mockSession } from "./mock-session";
 
 // All responses in this suite are test-only DEMO fixtures.
 async function openWeek(page: Page) {
@@ -42,11 +44,12 @@ async function openWeek(page: Page) {
     if (item) return route.fulfill({ json: { ...item, registrationBlockCode: item.id === "demo-8" ? "SCHEDULE_CONFLICT" : null } });
     return route.fulfill({ json: { items: [], hasMore: false } });
   });
+  await mockSession(page);
   await page.goto("/login");
   await page.getByLabel("Tên đăng nhập").fill("test.demo");
   await page.getByLabel("Mật khẩu", { exact: true }).fill("test-only-password");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await page.getByRole("navigation").getByRole("link", { name: "Đợt lao động", exact: true }).click();
+  await openSection(page, "Đợt lao động");
   await page.clock.setFixedTime(new Date("2029-12-31T17:15:00Z"));
   await page.getByRole("button", { name: "Lịch tuần" }).click();
   await expect(page.locator(".week-summary")).toContainText("đăng ký 3 đợt");

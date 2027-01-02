@@ -35,6 +35,8 @@ public sealed class BrowserWorkflowTests
                     startAt, startAt.AddHours(2), 2, 2), default));
             await database.Use<ActivityService, ActivityDto>(service => service.TransitionAsync(activity.Id, ActivityStatus.Open, default));
             database.Ai.Replies.Enqueue(new("", [new("browser-test-only", "RegisterActivity", JsonSerializer.Serialize(new { activityId = activity.Id }))]));
+            // The browser replays several users' work within seconds; the per-user limit has its own test.
+            database.Configuration["RateLimiting:AuthenticatedPermitLimit"] = "5000";
             await using var factory = new ApiTestFactory(database);
             factory.UseKestrel(0);
             using var client = factory.CreateClient();
@@ -98,8 +100,13 @@ internal static class BrowserTestRunner
             var stderr = process.StandardError.ReadToEndAsync();
             try
             {
-                using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(live ? 15 : 4));
-                await process.WaitForExitAsync(timeout.Token);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(live ? 15 : 10));
+                try { await process.WaitForExitAsync(timeout.Token); }
+                catch (OperationCanceledException)
+                {
+                    process.Kill(entireProcessTree: true);
+                    Assert.Fail("Playwright did not finish in time." + Environment.NewLine + await stdout);
+                }
                 var output = await stdout;
                 var errors = await stderr;
                 Assert.True(process.ExitCode == 0, output + Environment.NewLine + errors);

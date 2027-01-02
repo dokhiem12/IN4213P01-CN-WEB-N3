@@ -112,6 +112,9 @@ public sealed class Student
     public StudentGender? Gender { get; set; }
     /// <summary>Class representative granted by an organizer (DEMO: at most one per class). Lost when the class changes.</summary>
     public bool IsClassRepresentative { get; set; }
+    /// <summary>Set when staff lock the account, for example after the student has left the school. History stays.</summary>
+    public DateTimeOffset? LockedAt { get; set; }
+    public string? LockReason { get; set; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; set; }
 }

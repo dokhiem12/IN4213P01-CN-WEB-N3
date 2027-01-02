@@ -61,6 +61,9 @@ public sealed record HistoryItem
     public decimal? RecognizedSessions { get; init; }
     public string? RecognitionReason { get; init; }
 }
+public enum HistoryView { Participations, Completed, Credited, Upcoming }
+public sealed record DashboardRegistration(Guid Id, Guid StudentId, string StudentCode, string FullName,
+    Guid ActivityId, string Title, DateTimeOffset RegisteredAt, RegistrationStatus Status, bool ZeroCredit);
 public sealed record ActivityRegistration(Guid Id, string StudentCode, string FullName, string ClassName,
     DateTimeOffset RegisteredAt, RegistrationStatus Status, AttendanceStatus? Attendance, decimal? RecognizedHours,
     decimal? RecognizedSessions, DateTimeOffset? CancelledAt = null, DateTimeOffset? CheckedInAt = null,
@@ -69,7 +72,7 @@ public sealed record ActivityRegistration(Guid Id, string StudentCode, string Fu
     ParticipationReviewDto? Review = null, bool CanReview = false,
     LocationCheckStatus? CheckInLocationStatus = null, double? CheckInDistanceMeters = null,
     double? CheckInAccuracyMeters = null, LocationCheckStatus? CheckOutLocationStatus = null,
-    double? CheckOutDistanceMeters = null, double? CheckOutAccuracyMeters = null);
+    double? CheckOutDistanceMeters = null, double? CheckOutAccuracyMeters = null, Guid? StudentId = null);
 public sealed record StudentDashboard(decimal TotalRecognizedHours, int CompletedCount, int RegistrationCount,
     int UpcomingCount, IReadOnlyList<HistoryItem> Upcoming, decimal TotalRecognizedSessions,
     IReadOnlyList<HistoryItem>? CancelledActivities = null);
@@ -96,8 +99,9 @@ public interface IRegistrationRepository
         DateTimeOffset now, CancellationToken ct);
     Task AddRegistrationAsync(LaborRegistration registration, CancellationToken ct);
     Task<Page<HistoryItem>> HistoryAsync(Guid studentId, RegistrationStatus? status, int page,
-        DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct);
-    Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, int page, CancellationToken ct);
+        DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct, HistoryView? view, DateTimeOffset now);
+    Task<Page<DashboardRegistration>> DashboardRegistrationsAsync(bool completedOnly, int page, CancellationToken ct);
+    Task<Page<HistoryItem>> ReviewedHistoryAsync(Guid studentId, RegistrationStatus? status, int page, CancellationToken ct);
     Task<ReviewSummary> ReviewSummaryAsync(Guid studentId, CancellationToken ct);
     Task<Page<ActivityRegistration>> ActivityRegistrationsAsync(Guid activityId, int page, DateTimeOffset? checkedInAfter,
         CancellationToken ct);
@@ -165,6 +169,7 @@ public static class RegistrationRules
         "ASSIGNMENT_ONLY" => new(code, "Đợt này nhận sinh viên qua danh sách do cán bộ gán."),
         "ASSIGNMENT_NOT_ALLOWED" => new(code, "Cách nhận danh sách của đợt chỉ cho phép sinh viên tự đăng ký."),
         "PARTICIPANT_NOT_ELIGIBLE" => new(code, "Sinh viên không thuộc khoa hoặc lớp được nhận vào đợt."),
+        "STUDENT_LOCKED" => new(code, "Tài khoản sinh viên đang bị khóa."),
         "GENDER_PROFILE_MISSING" => new(code, "Hồ sơ của bạn chưa có thông tin giới tính. Vui lòng liên hệ Admin để cập nhật hồ sơ."),
         "GENDER_NOT_ELIGIBLE" => new(code, "Bạn không thuộc đối tượng giới tính được đăng ký đợt này."),
         "ALREADY_REGISTERED" => new(code, "Bạn đã đăng ký đợt này."),
@@ -175,6 +180,19 @@ public static class RegistrationRules
         "CLASS_PRIORITY_WINDOW" => new(code,
             "Đợt đang trong thời gian ưu tiên lớp đề nghị tổ chức. Bạn đăng ký được khi hết thời gian ưu tiên nếu còn chỗ."),
         _ => throw new ArgumentOutOfRangeException(nameof(code))
+    };
+
+    /// <summary>
+    /// Same rules as <see cref="Error"/>, worded for someone acting on a student's behalf (Admin, class representative),
+    /// so the message never calls the reader "bạn" when the problem is with the student.
+    /// </summary>
+    public static AppException ErrorForStaff(string code) => code switch
+    {
+        "GENDER_PROFILE_MISSING" => new(code, "Hồ sơ sinh viên chưa có thông tin giới tính. Cần cập nhật hồ sơ trước."),
+        "GENDER_NOT_ELIGIBLE" => new(code, "Sinh viên không thuộc đối tượng giới tính của đợt này."),
+        "ALREADY_REGISTERED" => new(code, "Sinh viên đã đăng ký đợt này."),
+        "SCHEDULE_CONFLICT" => new(code, "Đợt này trùng lịch với một đợt sinh viên đã đăng ký."),
+        _ => Error(code)
     };
 
     public static AppException Started() => new("ACTIVITY_STARTED", "Đợt lao động đã bắt đầu.");
@@ -261,8 +279,10 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
                     outcomes.Add(new(code, null, "INPUT_DUPLICATE", "Mã này đã xuất hiện trong danh sách vừa nhập."));
                 else if (!students.TryGetValue(code, out var student))
                     outcomes.Add(new(code, null, "STUDENT_NOT_FOUND", "Không tìm thấy sinh viên theo mã này."));
+                else if (student.LockedAt is not null)
+                    outcomes.Add(new(code, null, "STUDENT_LOCKED", RegistrationRules.Error("STUDENT_LOCKED").Message));
                 else if (await GetParticipantBlockAsync(activity, student.Id, count, now, token, student.Gender, true) is { } reason)
-                    outcomes.Add(new(code, null, reason, RegistrationRules.Error(reason).Message));
+                    outcomes.Add(new(code, null, reason, RegistrationRules.ErrorForStaff(reason).Message));
                 else
                 {
                     var registration = await AddAsync(activityId, student.Id, now, adminId, token);
@@ -393,9 +413,11 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
             if (activity.Status is ActivityStatus.Draft or ActivityStatus.Completed or ActivityStatus.Cancelled)
                 throw new AppException("REGISTRATION_RESTORE_LOCKED", "Đợt đã chốt hoặc đã hủy.");
             if (now >= activity.StartAt) throw RegistrationRules.Started();
+            if ((await identity.FindAsync(studentId, token)).LockedAt is not null)
+                throw RegistrationRules.Error("STUDENT_LOCKED");
             var count = await activityRepository.CountRegistrationsAsync(activityId, token);
             if (await GetParticipantBlockAsync(activity, studentId, count, now, token) is { } reason)
-                throw RegistrationRules.Error(reason);
+                throw RegistrationRules.ErrorForStaff(reason);
 
             var registration = await AddAsync(activityId, studentId, now, adminId, token);
             return new RegistrationDto(registration.Id, activityId, registration.Status, activity.Capacity - count - 1);
@@ -413,14 +435,16 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
     }
 
     public async Task<Page<HistoryItem>> MyHistoryAsync(Guid userId, RegistrationStatus? status, int page,
-        DateOnly? from, DateOnly? to, CancellationToken ct)
+        DateOnly? from, DateOnly? to, CancellationToken ct, HistoryView? view = null)
     {
+        if (view.HasValue && !Enum.IsDefined(view.Value))
+            throw AppException.Invalid(new() { ["view"] = ["Bộ lọc không hợp lệ."] });
         if (status.HasValue && !Enum.IsDefined(status.Value))
             throw AppException.Invalid(new() { ["status"] = ["Trạng thái không hợp lệ."] });
         var (start, end) = VietnamTime.Filter(from, to);
         var student = await identity.RequireStudentAsync(userId, ct);
-        var history = await repository.HistoryAsync(student.Id, status, page, start, end, ct);
         var now = clock.GetUtcNow();
+        var history = await repository.HistoryAsync(student.Id, status, page, start, end, ct, view, now);
         return history with
         {
             Items = history.Items.Select(item =>
@@ -443,8 +467,8 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
             throw AppException.Missing("STUDENT_NOT_FOUND", "Không tìm thấy sinh viên.");
 
         var history = reviewedOnly
-            ? await repository.ReviewedHistoryAsync(studentId, page, ct)
-            : await repository.HistoryAsync(studentId, status, page, null, null, ct);
+            ? await repository.ReviewedHistoryAsync(studentId, status, page, ct)
+            : await repository.HistoryAsync(studentId, status, page, null, null, ct, null, clock.GetUtcNow());
         var summary = await repository.ReviewSummaryAsync(studentId, ct);
         var items = history.Items.Select(item => item with
         {
@@ -483,6 +507,9 @@ public sealed class RegistrationService(ActivityService activities, IActivityRep
 
     public async Task<StudentDashboard> StudentDashboardAsync(Guid userId, CancellationToken ct) =>
         await repository.StudentDashboardAsync((await identity.RequireStudentAsync(userId, ct)).Id, clock.GetUtcNow(), ct);
+
+    public Task<Page<DashboardRegistration>> DashboardRegistrationsAsync(bool completedOnly, int page, CancellationToken ct) =>
+        repository.DashboardRegistrationsAsync(completedOnly, page, ct);
 
     public async Task<AdminDashboard> AdminDashboardAsync(CancellationToken ct) =>
         (await repository.AdminDashboardAsync(clock.GetUtcNow(), ct)) with

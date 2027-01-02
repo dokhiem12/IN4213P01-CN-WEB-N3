@@ -1,6 +1,8 @@
 # Bằng chứng triển khai và kiểm thử
 
-Cập nhật ngày 29/11/2026, giờ Việt Nam. Phần thống kê request/token P0 đã được bổ sung và xác minh; các giới hạn vận hành và bằng chứng theo từng đợt được ghi dưới đây.
+Kết quả mới nhất và bảng đối chiếu N01–N63 nằm ở [mục 01/01/2027](#01012027--kiểm-tra-toàn-bộ-và-đối-chiếu-n01n63) cuối tài liệu. Các mục phía trên là lịch sử, số test và hành vi ghi ở đó đúng tại thời điểm viết.
+
+Cập nhật phần giữa kỳ ngày 29/11/2026, giờ Việt Nam. Phần thống kê request/token P0 đã được bổ sung và xác minh; các giới hạn vận hành và bằng chứng theo từng đợt được ghi dưới đây.
 
 ## Milestone và module
 
@@ -454,3 +456,106 @@ Chrome mở 18 màn hình trên dữ liệu DEMO của hai vai trò, gồm đăn
 - Backend build đạt, mô hình EF khớp migration và bộ test `Suite!=Browser&Suite!=LiveAI` đạt 275/275. Frontend lint, typecheck và build đạt.
 - Bộ Chrome với API và PostgreSQL thật đạt 5/5. Luồng mới kiểm tra tạo đợt theo danh sách, ghi danh theo mã, Student bị từ chối khi gọi API gán, Admin hủy đợt, thông báo trên Tổng quan và lý do trong lịch sử.
 - Migration trên bản sao local giữ nguyên 18 đợt, 6 lượt đăng ký và 1 kết quả. Kho RAG DEMO 1.5 đã nạp 20 đoạn. Cloudflare AI thật trả lời câu hỏi về người ghi danh và nơi gán danh sách, có trích nguồn từ bản 1.5.
+
+## 01/01/2027 — kiểm tra toàn bộ và đối chiếu N01–N63
+
+Chạy trên Windows, PostgreSQL 17/pgvector trong Docker, Chrome cài sẵn. Dữ liệu đều là DEMO hoặc TEST.
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Build backend | 0 warning, 0 error |
+| Test backend không cần DB | 311/311 đạt |
+| Test backend với PostgreSQL thật | 215 đạt, 3 test tùy chọn bỏ qua (trình duyệt, AI thật, gửi thư thật) |
+| Migration | Model khớp migration; `AddStudentAccountLock` chỉ thêm hai cột và một ràng buộc, `AddActivityAnnouncements` và `AddGeneralNotices` mỗi migration chỉ thêm một bảng |
+| Frontend typecheck, lint, build | Đạt |
+| Test giao diện (`npm run test:e2e`) | 51/51 đạt |
+| Workflow trình duyệt với API và PostgreSQL thật | 14/14 đạt, AI dùng provider giả lập có ghi nhãn |
+
+Các thay đổi được kiểm tra trong đợt này:
+
+- Khóa và mở khóa tài khoản sinh viên đã nghỉ học.
+- Cán bộ gửi thông báo mời đăng ký hoặc nhắn người đã đăng ký.
+- Cán bộ đăng thông báo chung, hiện ở trang chủ và Tổng quan của sinh viên.
+- Cán bộ xóa đợt nháp tạo nhầm; nhật ký giữ tên đợt đã xóa. Phần này không đổi bảng dữ liệu.
+- Phiên đăng nhập tự gia hạn khi còn thao tác. Ghi chú cũ nói tải lại trang phải đăng nhập lại không còn đúng.
+- Gửi OTP qua SMTP: test dựng một máy chủ thư trên máy, nhận thư thật sự đi qua giao thức SMTP, lấy mã trong thư, đặt lại mật khẩu rồi đăng nhập. Ứng dụng từ chối gửi mật khẩu hộp thư khi máy chủ không hỗ trợ mã hóa.
+- `portal.tsx` tách thành các tệp theo màn hình, hành vi giữ nguyên.
+
+**Chưa xác minh**
+
+- Gửi thư tới hộp thư thật trên internet: cần tài khoản gửi thư của nhóm. Chạy `scripts/test-live-email.ps1` để kiểm tra.
+- Bộ trình duyệt với AI thật không chạy lại trong đợt này.
+- Quét QR bằng camera trên điện thoại thật chưa có bằng chứng tự động; test kiểm tra mã, quyền, thời hạn và vị trí ở máy chủ.
+- Chưa triển khai lên môi trường chạy thật.
+
+### Đối chiếu N01–N63
+
+Mã tình huống theo mục 11 của [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md). Các test dưới đây đều nằm trong lượt chạy ở trên và đạt.
+
+| Mã | Tình huống | Test chứng minh |
+|---|---|---|
+| N01 | Tự đăng ký tài khoản | `PasswordRecoveryTests.SignupAndApprovalAreClosedAndNoUnknownAccountCanBeCreated` |
+| N02 | Mã khôi phục do cán bộ cấp | `PasswordRecoveryTests.OnlyAdminCanIssueAndOneUseRevokesOldSessions`<br>`PasswordRecoveryTests.ExpiryAndCancellationInvalidateCodes` |
+| N03 | Sinh viên gọi chức năng cán bộ | `HttpBoundaryTests.T02_StudentCannotWriteAdminData`<br>`HttpBoundaryTests.StudentCannotUseCompletionOrFieldOperations` |
+| N04 | Đợt chiều thứ Bảy | `ProcessAlignmentTests.CreatingAnActivityOnSaturdayAfternoonIsRejected` |
+| N05 | Đổi lịch đợt đã có đăng ký | `RegistrationConcurrencyTests.T07_RegisteredActivityProtectsPublishedTerms`<br>`WorkflowRefinementTests.AfterTheStartOnlyDescriptiveFieldsCanChange` |
+| N06 | Hoàn tất khi còn đăng ký chưa có kết quả | `WorkflowRefinementPostgresTests.BulkAbsenceLetsTheOrganizerCloseAnActivityWithNoShows` |
+| N07 | Tranh suất cuối | `PostgresWorkflowTests.RealDatabase_WorkflowAndConcurrency`<br>`RegistrationConcurrencyTests.T13_ReducingCapacityAndLastSlotRegistrationStayConsistent` |
+| N08 | Trùng lịch và lịch liền nhau | `BusinessTests.T10_HalfOpenWindows`<br>`RegistrationConcurrencyTests.T10_AdjacentActivitiesCanBothBeRegistered` |
+| N09 | Tự hủy đúng 24 giờ / 23 giờ 59 phút | `RegistrationCancellationTests.ExactCutoffReturnsSlotAndAllowsNewRegistrationWithHistory`<br>`RegistrationCancellationTests.AtTwentyThreeHoursFiftyNineMinutesCancellationKeepsTheSlot` |
+| N10 | Gán danh sách có người trùng lịch | `RosterAssignmentTests.BatchReportsErrorsPerStudentAndKeepsOnlyValidAssignments` |
+| N11 | Người bị loại đăng ký lại | `WorkflowRefinementPostgresTests.RemovedStudentSeesTheReasonAndCannotRejoinButOthersCanTakeTheSlot`<br>`WorkflowRefinementPostgresTests.RestoredStudentKeepsRemovalHistoryAndCanRejoinAfterSelfCancellation` |
+| N12 | Hủy cả đợt | `RosterAssignmentTests.CancellationReturnsSeatsButNotifiesOnlyStudentsWhoseRegistrationWasAffected` |
+| N13 | Check-in muộn | `ProcessAlignmentTests.CheckInAfterTheFifteenMinuteRollCallIsLate`<br>`ProcessAlignmentPostgresTests.WorkAreaInspectionChecksOutTheAreaAndLateArrivalsAreFlagged` |
+| N14 | Một người phụ trách mỗi khu vực | `CorrectionTests.OnlyOneStudentLeadsAnAreaAndLeavingTheAreaClearsTheRole`<br>`CorrectionPostgresTests.TheDatabaseAllowsOneLeaderPerAreaAndTheLateFilterOnlyListsLateArrivals` |
+| N15 | Nghiệm thu một khu vực | `ProcessAlignmentTests.InspectingAWorkAreaChecksOutOnlyItsCheckedInStudents`<br>`ProcessAlignmentPostgresTests.WorkAreaInspectionChecksOutTheAreaAndLateArrivalsAreFlagged` |
+| N16 | Công nhận 0,5 buổi | `ParticipationRulesTests.PartialOrZeroCreditNeedsReasonAndIsAppliedOnlyOnce` |
+| N17 | Mưa lớn | `ProcessAlignmentPostgresTests.HeavyRainCreditsPresentStudentsEndsEarlyAndTheActivityCanBeFinalized` |
+| N18 | Ghi nhận mưa lần hai | `ProcessAlignmentTests.RainCreditsPresentStudentsOnceAndEndsTheActivityEarly` |
+| N19 | Hoàn tác ghi nhận mưa | `CorrectionTests.UndoingRainRemovesOnlyItsCreditsAndRestoresThePlannedEnd` |
+| N20 | Hoàn tác mưa khi đã có giấy | `CorrectionPostgresTests.RainUndoRemovesLedgerEntriesAndIsBlockedOnceACertificateExists` |
+| N21 | Giảm mốc số buổi | `ProcessAlignmentPostgresTests.EligibleListUsesTheLedgerTotalAndTheReducedRequirement`<br>`ProcessAlignmentTests.ReductionLowersTheRequirementAndTheCertificateFollowsItsLifecycle` |
+| N22 | Hai cán bộ cùng cấp giấy | `ProcessAlignmentPostgresTests.ReducedStudentGetsOneCertificateEvenWhenIssuedConcurrently` |
+| N23 | Nhận giấy từ ngày hôm sau | `ProcessAlignmentTests.CertificatesAreCollectedFromTheNextLocalDay` |
+| N24 | Thu hồi rồi cấp lại giấy | `CorrectionPostgresTests.ARevokedCertificateFreesTheSlotForASingleReissueAndKeepsHistory` |
+| N25 | Trợ lý chưa được bấm Xác nhận | `AiRegistrationTests.T22_ModelRequestCreatesPendingCardWithoutRegistration` |
+| N26 | Thẻ quá 5 phút | `AiRegistrationTests.T23_ExpiredCardCannotRegister` |
+| N27 | Quy định không có trong tài liệu | `KnowledgeTests.T26_RetrievalRejectsDistantAndNonfiniteScores`<br>`ChatAnswerTests.MissingEvidenceSuggestsWhatToAsk` |
+| N28 | Gợi ý khi AI không dùng được | `RecommendationTests.MissingConfigurationReturnsBasicWithoutProviderCalls`<br>`RecommendationTests.T32_MalformedOutputUsesClearlyLabeledBasicList` |
+| N29 | Chấm sao sai quyền hoặc sai lượt | `FeedbackTests.OnlyAdminCanReviewACompletedParticipantOnceAndOnlyThatStudentSeesIt`<br>`ReviewEligibilityTests.ReviewRequiresFinalRegistrationAndActivity` |
+| N30 | Hai đánh giá đồng thời | `FeedbackTests.OnlyAdminCanReviewACompletedParticipantOnceAndOnlyThatStudentSeesIt` |
+| N31 | Góp ý và phản hồi riêng tư | `FeedbackTests.SuggestionsAndSingleReplyArePrivateAndRoleChecked` |
+| N32 | Hai cán bộ cùng trả lời | `FeedbackTests.SuggestionsAndSingleReplyArePrivateAndRoleChecked` |
+| N33 | Lập yêu cầu theo lớp sai quyền | `ClassRequestPostgresTests.OnlyRepresentativeCreatesAndOnlyClassmatesCanBeSelected` |
+| N34 | Lớp phó thứ hai | `ClassRequestPostgresTests.GrantIsUniquePerClassAndMovingClassEndsTheRole` |
+| N35 | Gửi yêu cầu dưới 72 giờ | `ClassRequestPostgresTests.SubmitHoldsNoSlotRespectsLeadTimeAndHidesDraftsFromAdmins` |
+| N36 | Duyệt yêu cầu có người trùng lịch | `ClassRequestPostgresTests.ApproveCreatesOneActivityEnrollsValidMembersAndRecordsReasons` |
+| N37 | Hai cán bộ cùng duyệt yêu cầu | `ClassRequestPostgresTests.ConcurrentApprovalsCreateOnlyOneActivity` |
+| N38 | Trả lại yêu cầu | `ClassRequestPostgresTests.RevisionReturnsRequestToRepresentativeAndRejectionLocksIt` |
+| N39 | Ưu tiên cùng lớp 12 giờ | `ClassRequestPostgresTests.ClassPriorityWindowReservesFreeSlotsForTheClassThenOpensTheWholeSchool` |
+| N40 | Phạm vi bổ sung suất | `ClassRequestPostgresTests.SupplementScopesMapToTheActivityEnrollmentRules` |
+| N41 | Khóa và mở khóa tài khoản | `AccountLockPostgresTests.LockingEndsTheSessionAndBlocksEveryWayBackInUntilUnlocked` |
+| N42 | Gán người bị khóa, cấp quyền lớp phó | `AccountLockPostgresTests.LockedStudentKeepsHistoryButCannotBeEnrolledOrRepresentTheClass` |
+| N43 | Nhập Excel | `StudentImportPostgresTests.BulkImport40DemoStudentsAuthenticatesGeneratedPasswordsAndEnforcesAtomicityAndAuth` |
+| N44 | OTP qua email | `SmtpDeliveryTests.OtpTravelsOverSmtpAndResetsThePassword`<br>`EmailPasswordRecoveryTests.OTP04_OTP05_Max5WrongAttemptsAndExpiryInvalidateOtpAndOtpIsOneTime` |
+| N45 | Quét QR lần đầu, quét lại, mã hết hạn | `QrAttendanceTests.StudentQrCheckIn_RecordsOnTimeAndIdempotentlyReusesFirstTimestamp`<br>`QrAttendanceTests.StudentQrRedeem_RejectsUnregisteredCancelledCompletedExpiredAndTampered` |
+| N46 | Chưa đăng ký mà quét QR | `QrAttendanceTests.StudentQrRedeem_RejectsUnregisteredCancelledCompletedExpiredAndTampered` |
+| N47 | Điều kiện giới tính | `GenderEligibilityTests.SelfRegistrationEnforcesGenderEligibilityAndMissingProfileRule`<br>`GenderEligibilityTests.AiConfirmReChecksGenderEligibilityOnServer` |
+| N48 | Nhắc lịch một lần | `ReminderAuditCorrectionPostgresTests.ActiveRegistrationsAreRemindedOnceTwoDaysBeforeTheStart` |
+| N49 | Nhật ký theo từng cán bộ | `ReminderAuditCorrectionPostgresTests.EachAdminIsAuditedAndRepeatedOrRejectedRequestsAddNothing` |
+| N50 | Duyệt phiếu điều chỉnh | `ReminderAuditCorrectionTests.AHalfSessionSlipIsAppliedOnceByAnotherAdmin`<br>`ReminderAuditCorrectionPostgresTests.ASlipNotifiesTheOtherAdminAndConcurrentApprovalsApplyItOnce` |
+| N51 | Báo cáo và quyền xem | `LaborReportPostgresTests.PaginationAndExportRespectFiltersAndSorting`<br>`LaborReportPostgresTests.StudentCannotAccessAdminReport` |
+| N52 | Lời mời chỉ tới người đăng ký được | `AnnouncementPostgresTests.InvitationReachesOnlyStudentsWhoCouldRegisterNow`<br>`AnnouncementPostgresTests.ClassPriorityWindowLimitsInvitationsToThatClass` |
+| N53 | Chỉ người còn thiếu buổi | `AnnouncementPostgresTests.MissingSessionFilterUsesTheLedgerAndTheReducedRequirement` |
+| N54 | Nhắn người đã đăng ký | `AnnouncementPostgresTests.ParticipantsAreNotifiedAfterRegistrationClosesButInvitationsAreRefused` |
+| N55 | Giới hạn số lần gửi | `AnnouncementPostgresTests.LimitsHoldForSimultaneousRequestsAndAcrossTheDay` |
+| N56 | Quyền gửi và nhật ký | `AnnouncementPostgresTests.OnlyAdminsCanSendAndOnlySuccessfulSendsAreAudited` |
+| N57 | Thông báo chung tự ẩn khi hết hạn | `NoticePostgresTests.NoticeIsShownUntilTheEndOfItsLastDayInVietnam` |
+| N58 | Thứ tự tin ghim và tin mới | `NoticePostgresTests.PinnedNoticesComeFirstThenTheNewest` |
+| N59 | Khách đọc, chỉ cán bộ đăng | `NoticePostgresTests.GuestsReadWithoutAuthorWhileOnlyAdminsWriteAndEachChangeIsAudited` |
+| N60 | Kiểm tra dữ liệu và tin đã gỡ | `NoticePostgresTests.InputIsValidatedAndRemovedNoticesCannotBeChanged` |
+| N61 | Xóa đợt nháp, quyền và nhật ký | `HttpActivityTests.OnlyAdminCanDeleteDraftAndAuditIsWrittenExactlyOnce` |
+| N62 | Giữ đợt đã công bố hoặc có dữ liệu | `HttpActivityTests.DeletionPreservesPublishedActivities`<br>`HttpActivityTests.EvenCancelledRegistrationHistoryBlocksDraftDeletion` |
+| N63 | Mở và xóa cùng lúc | `HttpActivityTests.ConcurrentOpeningAndDraftDeletionCannotBothSucceed` |
+
+N02, N03, N12–N16, N19, N25, N28, N39, N41, N52, N53, N55, N59 và N61 còn được đi qua trên giao diện trong `frontend/e2e/workflow.spec.ts`.

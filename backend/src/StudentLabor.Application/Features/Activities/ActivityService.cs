@@ -40,6 +40,7 @@ public interface IActivityRepository
         DateTimeOffset now, DateTimeOffset? from, DateTimeOffset? to, Guid? eligibleStudentId, CancellationToken ct,
         StudentViewerContext? viewer = null);
     Task AddActivityAsync(LaborActivity activity, CancellationToken ct);
+    Task<bool> TryRemoveUnreferencedAsync(LaborActivity activity, CancellationToken ct);
     Task<int> CountRegistrationsAsync(Guid activityId, CancellationToken ct);
     Task<bool> HasRegistrationHistoryAsync(Guid activityId, CancellationToken ct);
     Task<bool> IsEligibleAsync(Guid activityId, Guid studentId, CancellationToken ct);
@@ -154,6 +155,19 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             };
             await repository.AddActivityAsync(activity, token);
             return Describe(activity, 0, now);
+        }, ct);
+
+    /// <summary>Returns the title, because the audit log can no longer look it up once the draft is gone.</summary>
+    public Task<string> DeleteDraftAsync(Guid id, CancellationToken ct) =>
+        transaction.RunAsync(async token =>
+        {
+            // Use the same row lock as publication so only one transition can succeed.
+            var activity = await RequireAsync(id, publishedOnly: false, lockRow: true, token);
+            if (activity.Status != ActivityStatus.Draft)
+                throw new AppException("ACTIVITY_NOT_DRAFT", "Chỉ có thể xóa đợt lao động còn ở trạng thái nháp.");
+            if (!await repository.TryRemoveUnreferencedAsync(activity, token))
+                throw new AppException("ACTIVITY_IN_USE", "Đợt nháp đã có dữ liệu liên quan nên không thể xóa.");
+            return activity.Title;
         }, ct);
 
     public Task<ActivityDto> UpdateAsync(Guid id, ActivityInput input, CancellationToken ct) =>

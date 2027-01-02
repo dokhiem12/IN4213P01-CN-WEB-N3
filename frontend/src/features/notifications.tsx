@@ -32,6 +32,7 @@ function resolveNotificationHref(item: NotificationItem, role: "Admin" | "Studen
     case "AssignedToActivity":
     case "ActivityCancelled":
     case "ActivityReminder":
+    case "ActivityAnnouncement":
       return item.referenceId
         ? `${isAdmin ? "/admin" : "/student"}/activities/${item.referenceId}`
         : isAdmin ? "/admin/activities" : "/student/activities";
@@ -59,7 +60,7 @@ function resolveNotificationHref(item: NotificationItem, role: "Admin" | "Studen
         : "/admin/activities";
     case "StudentCertificateEligible":
       return item.referenceId
-        ? `/admin/students/${item.referenceId}/edit`
+        ? `/admin/students/${item.referenceId}`
         : "/admin/certificates";
     case "ClassRequestSubmitted":
     case "ClassRequestRevisionRequested":

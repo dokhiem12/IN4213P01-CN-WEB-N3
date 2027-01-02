@@ -1,9 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { BackLink } from "@/components/ui/back-link";
+import { studentListQuery } from "@/features/students";
 import { useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { StudentCertificatePanel, StudentLaborReductionPanel } from "@/features/completion";
+import { AccountLockPanel } from "@/features/account-lock";
 import { RepresentativeToggle } from "@/features/class-requests";
 import { useData } from "@/lib/use-data";
 import { facultyName, studentName } from "@/lib/display-labels";
@@ -178,6 +182,8 @@ function SchoolEmailVerificationToggle({
 }
 
 export function StudentDetail({ session, studentId }: { session: Session; studentId: string }) {
+  const params = useSearchParams();
+  const listQuery = studentListQuery(params.get("search") ?? "", Number(params.get("page")));
   const [activeTab, setActiveTab] = useState(0);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState("");
@@ -210,6 +216,7 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
 
   return (
     <div className="student-detail">
+      <BackLink href={"/admin/students" + listQuery}>Về danh sách sinh viên</BackLink>
       <section className="card student-summary" aria-label="Tóm tắt sinh viên">
         <div className="profile">
           <span className="avatar large" aria-hidden="true">
@@ -218,6 +225,7 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
           <div>
             <h1>{student.data ? studentName(student.data.fullName) : "Chi tiết sinh viên"}</h1>
             {student.data && <span className="code-chip">{student.data.studentCode}</span>}
+            {student.data?.lockedAt && <span className="badge status-closed">Đã khóa</span>}
           </div>
         </div>
         <LoadingError error={student.error} loading={!student.data} />
@@ -272,12 +280,13 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
       >
         {activeTab === 0 && (
           student.data ? (
+            <>
             <section className="card profile-card">
               <div className="panel-head">
                 <h2>Thông tin cá nhân</h2>
                 <div className="row">
-                  <RepresentativeToggle session={session} studentId={studentId}
-                    active={!!student.data.isClassRepresentative} className={student.data.className} onDone={student.reload} />
+                  {!student.data.lockedAt && <RepresentativeToggle session={session} studentId={studentId}
+                    active={!!student.data.isClassRepresentative} className={student.data.className} onDone={student.reload} />}
                   <Link className="btn sm" href={`/admin/students/${studentId}/edit`}>Sửa</Link>
                 </div>
               </div>
@@ -288,16 +297,18 @@ export function StudentDetail({ session, studentId }: { session: Session; studen
                 <div><dt>Khoa</dt><dd>{facultyName(student.data.faculty)}</dd></div>
                 <div><dt>Ngành học</dt><dd>{student.data.major || "Chưa cập nhật"}</dd></div>
                 <div><dt>Khóa học</dt><dd>{student.data.cohort || "Chưa cập nhật"}</dd></div>
-                <div>
+                <div><dt>Số điện thoại</dt><dd>{student.data.phone || "Chưa cập nhật"}</dd></div>
+                <div className="profile-email">
                   <dt>Email trường</dt>
                   <dd>
                     <div>{student.data.schoolEmail || "Chưa cập nhật"}</div>
                     <SchoolEmailVerificationToggle session={session} student={student.data} onDone={student.reload} />
                   </dd>
                 </div>
-                <div><dt>Số điện thoại</dt><dd>{student.data.phone || "Chưa cập nhật"}</dd></div>
               </dl>
             </section>
+            <AccountLockPanel session={session} student={student.data} onDone={student.reload} />
+            </>
           ) : <LoadingError error={student.error} loading={!student.data} />
         )}
         {showingHistory && (

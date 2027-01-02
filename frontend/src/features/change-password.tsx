@@ -124,14 +124,14 @@ export function ChangePasswordCard() {
   }
 
   return (
-    <section className="card" style={{ marginTop: 20 }} aria-labelledby="change-password-heading">
-      <div className="form-section-head" style={{ marginBottom: 14 }}>
+    <section className="card password-card" aria-labelledby="change-password-heading">
+      <div className="form-section-head">
         <h2 id="change-password-heading">Đổi mật khẩu</h2>
         <p className="muted">
           Chủ động cập nhật mật khẩu tài khoản do trường cấp. Thao tác này sẽ kết thúc các phiên đăng nhập trước đó.
         </p>
       </div>
-      <form ref={form} onSubmit={submit} aria-busy={busy} style={{ maxWidth: 460 }}>
+      <form ref={form} onSubmit={submit} aria-busy={busy} className="password-form">
         <PasswordField
           id="current-password"
           name="currentPassword"

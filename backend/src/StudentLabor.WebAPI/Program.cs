@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -86,7 +87,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 builder.Services.AddAuthorization();
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3000"])
-    .AllowAnyHeader().AllowAnyMethod().AllowCredentials().WithExposedHeaders("Retry-After", "X-CSRF-Token")));
+    .AllowAnyHeader().AllowAnyMethod().AllowCredentials().WithExposedHeaders("Retry-After", SessionCookies.CsrfHeaderName, SessionCookies.RenewedTokenHeaderName)));
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
@@ -103,7 +104,11 @@ builder.Services.AddRateLimiter(options =>
         var userId = context.User.FindFirstValue("sub");
         if (!string.IsNullOrEmpty(userId))
         {
-            var authenticatedLimit = config.GetValue("RateLimiting:AuthenticatedPermitLimit", 120);
+            // A busy dashboard must not consume the requests needed to clear the session cookie.
+            if (HttpMethods.IsPost(context.Request.Method) && context.Request.Path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase))
+                return RateLimitPartition.GetFixedWindowLimiter("logout:" + userId,
+                    _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) });
+            var authenticatedLimit = config.GetValue("RateLimiting:AuthenticatedPermitLimit", 300);
             return RateLimitPartition.GetFixedWindowLimiter("user:" + userId,
                 _ => new() { PermitLimit = authenticatedLimit, Window = TimeSpan.FromMinutes(1) });
         }
@@ -169,6 +174,9 @@ app.Use(async (context, next) =>
     catch (Exception error)
     {
         var known = error as AppException;
+        // PostgreSQL cannot store the NUL character, so it refuses such text. That is bad input, not a server fault.
+        if ((error as DbException ?? error.InnerException as DbException)?.SqlState is "22021" or "22P05")
+            known = new("VALIDATION_ERROR", "Dữ liệu chứa ký tự không hợp lệ.", 400);
         if (known is null) app.Logger.LogError("Unhandled request failure {TraceId} {ErrorType}", context.TraceIdentifier, error.GetType().Name);
         context.Response.StatusCode = known?.Status ?? 500;
         await context.Response.WriteAsJsonAsync(new
@@ -235,6 +243,8 @@ app.Use(async (context, next) =>
         });
         return;
     }
+    if (context.GetEndpoint()?.Metadata.GetMetadata<SkipSessionRenewalAttribute>() is null)
+        SessionCookies.RenewIfNeeded(context, context.RequestServices.GetRequiredService<ISessionRenewer>());
     await next(context);
 });
 app.MapControllers();
@@ -256,7 +266,7 @@ if (args.Contains("--ingest"))
     using var scope = app.Services.CreateScope();
     var path = builder.Configuration["KnowledgeFile"] ?? throw new InvalidOperationException("Configure KnowledgeFile.");
     var count = await scope.ServiceProvider.GetRequiredService<KnowledgeService>().IngestAsync(
-        new("demo-process", "Quy trình lao động DEMO", "1.7", true, await File.ReadAllTextAsync(path)), CancellationToken.None);
+        new("demo-process", "Quy trình lao động DEMO", "1.9", true, await File.ReadAllTextAsync(path)), CancellationToken.None);
     app.Logger.LogInformation("Indexed {Count} chunks", count);
     return;
 }

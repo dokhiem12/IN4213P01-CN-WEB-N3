@@ -60,6 +60,7 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
             });
             // Business time is controlled. Real JWT issuance/validation keep system time.
             services.AddScoped<ITokenIssuer>(sp => new TokenIssuer(sp.GetRequiredService<IOptions<JwtOptions>>(), TimeProvider.System));
+            services.AddScoped<ISessionRenewer>(sp => new TokenIssuer(sp.GetRequiredService<IOptions<JwtOptions>>(), TimeProvider.System));
             // The top-level API captures the key before factory configuration is applied.
             // Keep real signature/lifetime checks, using the isolated fixture's signing key.
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -69,7 +70,7 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
             services.PostConfigure<Microsoft.AspNetCore.Cors.Infrastructure.CorsOptions>(options =>
                 options.AddDefaultPolicy(policy => policy.WithOrigins("http://localhost:3100")
                     .AllowAnyHeader().AllowAnyMethod().AllowCredentials()
-                    .WithExposedHeaders("Retry-After", "X-CSRF-Token")));
+                    .WithExposedHeaders("Retry-After", "X-CSRF-Token", "X-Renewed-Token")));
         });
     }
 }

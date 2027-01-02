@@ -4,9 +4,9 @@
 
 **Phương án đã chọn** — Sinh viên nhập mã sinh viên, nhận mã xác thực dùng một lần (OTP) qua email trường đã xác minh, sau đó tự đặt lại mật khẩu. Cán bộ tiếp tục hỗ trợ khi sinh viên không dùng được email.
 
-**Tình trạng** — Đây là tài liệu để nhóm triển khai. Đặc tả hiện hành ở mục 2.3 và tình huống nghiệm thu N02 mô tả luồng cán bộ cấp mã. Bản này đề xuất bổ sung luồng email và giữ N02 cho trường hợp dự phòng. Các thông số OTP là lựa chọn DEMO, chưa phải quy định chính thức của trường.
+**Tình trạng** — Đã triển khai. Quy tắc hiện hành nằm ở mục 2.3 của [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md), tình huống nghiệm thu N02 (cán bộ cấp mã) và N44 (OTP email). Nội dung dưới đây là bản thiết kế ngày 24/12/2026, giữ lại để đối chiếu. Các thông số OTP là lựa chọn DEMO, chưa phải quy định chính thức của trường.
 
-**Điều kiện trước khi triển khai** — `AGENTS.md` mục 9 đang xếp email ngoài phạm vi và đặc tả mục 2.3 ghi hệ thống chưa gửi email. Cả nhóm cần duyệt phương án này và cập nhật hai tài liệu đó trước khi viết code.
+**Cấu hình** — Gửi email mặc định tắt. Cần khai báo tài khoản SMTP và tên miền email trường; xem README, phần gửi OTP qua email.
 
 ## 1. Mục tiêu
 

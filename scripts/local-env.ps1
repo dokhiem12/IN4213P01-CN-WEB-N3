@@ -25,6 +25,20 @@ if (!(Test-Path $passwordFile)) {
 }
 $env:POSTGRES_PASSWORD = (Get-Content -Raw $passwordFile).Trim()
 $env:ConnectionStrings__DefaultConnection = "Host=localhost;Port=55432;Database=student_labor_demo;Username=student_labor;Password=$env:POSTGRES_PASSWORD"
+$smtpFile = Join-Path $workspace '.local/smtp.json'
+if (Test-Path $smtpFile) {
+    # Written by scripts/test-live-email.ps1. The password is encrypted for the current Windows account.
+    $smtp = Get-Content -Raw -Encoding UTF8 $smtpFile | ConvertFrom-Json
+    $env:Smtp__Enabled = 'true'
+    $env:Smtp__Host = $smtp.Host
+    $env:Smtp__Port = [string]$smtp.Port
+    $env:Smtp__UseStartTls = 'true'
+    $env:Smtp__FromAddress = $smtp.Address
+    $env:Smtp__Username = $smtp.Address
+    $env:Smtp__Password = (New-Object PSCredential 'smtp', (ConvertTo-SecureString $smtp.Password)).GetNetworkCredential().Password
+    $env:PasswordRecovery__AllowedEmailDomains__0 = $smtp.Address.Split('@')[1]
+    $env:PasswordRecovery__AllowedEmailDomains__1 = 'student.dthu.edu.vn'
+}
 $aiFile = Join-Path $workspace '.local/ai-provider.json'
 if (Test-Path $aiFile) {
     $aiConfig = (Get-Content -Raw $aiFile | ConvertFrom-Json).OpenAI
@@ -34,6 +48,12 @@ if (Test-Path $aiFile) {
 }
 
 $aiProvider = $env:STUDENT_LABOR_AI_PROVIDER
+if ([string]::IsNullOrWhiteSpace($aiProvider) -and
+    (Test-Path (Join-Path $workspace '.local/cloudflare-account-id.txt')) -and
+    (Test-Path (Join-Path $workspace '.local/cloudflare-workers-ai-token.txt'))) {
+    # Saved Cloudflare credentials win over ai-provider.json. Set STUDENT_LABOR_AI_PROVIDER='openai' to keep that file.
+    $aiProvider = 'cloudflare'
+}
 if ($aiProvider -in 'gemini', 'cloudflare') {
     $env:OpenAI__RequireInitialToolCall = 'true'
     $env:OpenAI__UseJsonResponseFormat = 'true'

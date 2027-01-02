@@ -47,7 +47,8 @@ public sealed class IdentityRepository(LaborDbContext db) : IIdentityRepository
                                    result.RecognizedSessions == null
                                select result.RecognizedHours).Sum() ?? 0,
                               db.SessionCredits.Where(x => x.StudentId == student.Id).Sum(x => (decimal?)x.Sessions) ?? 0m,
-                              student.Major, student.Cohort, null, null, null, null, null, null, false, student.Gender))
+                              student.Major, student.Cohort, null, null, null, null, null, null, false, student.Gender,
+                              null, student.LockedAt, student.LockReason))
             .Skip(Page<StudentDto>.Offset(page)).Take(Page<StudentDto>.Size + 1).ToListAsync(ct);
         return Page<StudentDto>.From(rows, page);
     }
@@ -72,7 +73,14 @@ public sealed class IdentityRepository(LaborDbContext db) : IIdentityRepository
         }
     }
 
-    public async Task SaveStudentAsync(CancellationToken ct) => await db.SaveChangesAsync(ct);
+    public async Task SaveStudentAsync(CancellationToken ct)
+    {
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new AppException("ACCOUNT_CHANGED", "Tài khoản vừa được thay đổi ở nơi khác. Vui lòng tải lại và thử lại.");
+        }
+    }
 }
 
 internal static class PostgresSearch

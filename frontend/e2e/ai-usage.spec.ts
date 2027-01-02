@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { openSection } from "./open-section";
+import { mockSession } from "./mock-session";
 
 // UI states only. Responses are intentionally mocked, not evidence of real AI usage.
 test("Admin usage report distinguishes missing token metadata and handles loading, validation, empty, errors and retry", async ({ page }) => {
@@ -46,11 +48,12 @@ test("Admin usage report distinguishes missing token metadata and handles loadin
     }
     return route.fulfill({ json: {} });
   });
+  await mockSession(page);
   await page.goto("/login");
   await page.getByLabel("Tên đăng nhập").fill("test.demo");
   await page.getByLabel("Mật khẩu", { exact: true }).fill("test-only-password");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await page.getByRole("navigation").getByRole("link", { name: "Thống kê AI", exact: true }).click();
+  await openSection(page, "Thống kê AI");
   await expect(page.getByRole("status").filter({ hasText: "Đang tải thống kê AI" })).toBeVisible();
   await expect(page.getByLabel("Từ ngày", { exact: true })).toBeDisabled();
   release();

@@ -23,6 +23,8 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
     public DbSet<CompletionCertificate> Certificates => Set<CompletionCertificate>();
     public DbSet<LaborReductionDecision> ReductionDecisions => Set<LaborReductionDecision>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<ActivityAnnouncement> Announcements => Set<ActivityAnnouncement>();
+    public DbSet<GeneralNotice> Notices => Set<GeneralNotice>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<AttendanceCorrection> Corrections => Set<AttendanceCorrection>();
     public DbSet<ClassRegistrationRequest> ClassRequests => Set<ClassRegistrationRequest>();
@@ -57,9 +59,11 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
                 ("SchoolEmailVerifiedAt" IS NULL) = ("SchoolEmailVerifiedBy" IS NULL)
                 AND ("SchoolEmailVerifiedAt" IS NULL OR "SchoolEmail" IS NOT NULL)
                 """);
+            table.HasCheckConstraint("ck_students_lock", """ ("LockedAt" IS NULL) = ("LockReason" IS NULL) """);
         });
         students.Property(x => x.StudentCode).HasMaxLength(40);
         students.Property(x => x.FullName).HasMaxLength(150);
+        students.Property(x => x.LockReason).HasMaxLength(300);
         students.Property(x => x.ClassName).HasMaxLength(100);
         students.Property(x => x.Faculty).HasMaxLength(120);
         students.Property(x => x.Major).HasMaxLength(150);
@@ -363,6 +367,24 @@ public sealed partial class LaborDbContext(DbContextOptions<LaborDbContext> opti
 
         notifications.HasIndex(x => new { x.UserId, x.Type, x.ReferenceId }, "ux_notifications_reminder").IsUnique()
             .HasFilter(""" "Type" = 'ActivityReminder' """);
+
+        var announcements = model.Entity<ActivityAnnouncement>();
+        announcements.ToTable("activity_announcements", table =>
+            table.HasCheckConstraint("ck_announcement_recipients", """ "RecipientCount" > 0 """));
+        announcements.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+        announcements.Property(x => x.Faculty).HasMaxLength(120);
+        announcements.Property(x => x.ClassName).HasMaxLength(100);
+        announcements.Property(x => x.Note).HasMaxLength(300);
+        announcements.HasIndex(x => new { x.ActivityId, x.SentAt });
+        announcements.HasOne<LaborActivity>().WithMany().HasForeignKey(x => x.ActivityId).OnDelete(DeleteBehavior.Restrict);
+        announcements.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.SentBy).OnDelete(DeleteBehavior.Restrict);
+
+        var notices = model.Entity<GeneralNotice>();
+        notices.ToTable("general_notices");
+        notices.Property(x => x.Title).HasMaxLength(150);
+        notices.Property(x => x.Content).HasMaxLength(1000);
+        notices.HasIndex(x => x.ExpiresOn);
+        notices.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.Restrict);
 
         var audit = model.Entity<AuditLog>();
         audit.ToTable("audit_logs");

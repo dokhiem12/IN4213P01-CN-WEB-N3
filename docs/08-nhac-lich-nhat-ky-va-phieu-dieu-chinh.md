@@ -2,11 +2,11 @@
 
 **Mục tiêu.** Sinh viên ít quên buổi lao động. Cán bộ tra lại được ai đã làm gì và sửa được sai sót sau khi đợt đã hoàn tất.
 
-**Trạng thái · Đã triển khai bản DEMO, các thông số chờ nhóm duyệt.** Mọi ví dụ và thông số dưới đây là DEMO. Phiếu điều chỉnh đang nằm trong mục 10 (hướng mở rộng) của [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md), cần cả nhóm duyệt trước khi làm.
+**Trạng thái · Đã triển khai bản DEMO, các thông số chờ nhóm duyệt.** Mọi ví dụ và thông số dưới đây là DEMO. Quy tắc hiện hành nằm ở mục 6.4, 9.2 và 9.3 của [đặc tả nghiệp vụ](../DAC_TA_NGHIEP_VU_MO_RONG.md).
 
 ## 8.1. Nhắc trước giờ lao động
 
-Hiện hệ thống có chuông thông báo nhưng chưa tự nhắc khi gần tới buổi lao động, nên sinh viên có thể quên và bị ghi vắng.
+Hệ thống tự nhắc khi gần tới buổi lao động để sinh viên không quên và bị ghi vắng.
 
 1. Máy chủ tự kiểm tra định kỳ các đợt sắp diễn ra.
 2. Trước giờ bắt đầu **48 giờ** (2 ngày, DEMO), gửi thông báo trên chuông cho từng sinh viên đang có đăng ký còn hiệu lực.
@@ -35,6 +35,7 @@ Trang **Nhật ký** chỉ dành cho Admin, cho biết ai đã làm gì, lúc n�
 | Kết quả | Điểm danh, công nhận buổi, ghi nhận và hoàn tác mưa, phiếu điều chỉnh |
 | Sinh viên | Tạo, sửa hồ sơ, nhập Excel, cấp quyền lớp phó, giảm lao động, cấp mã khôi phục |
 | Giấy xác nhận | Cấp, thu hồi, ghi nhận đã nhận |
+| Thông báo chung | Đăng, sửa, gỡ |
 
 Mỗi dòng gồm thời điểm, người thực hiện, thao tác, đối tượng và lý do nếu có. Trang có bộ lọc theo người, loại thao tác, khoảng ngày và có phân trang.
 
@@ -49,7 +50,7 @@ Mỗi dòng gồm thời điểm, người thực hiện, thao tác, đối tư�
 
 ## 8.3. Phiếu điều chỉnh sau khi chốt đợt
 
-Khi cán bộ bấm **Hoàn tất đợt**, điểm danh và số buổi bị khóa. Nếu phát hiện ghi nhầm sau đó, hệ thống hiện không có cách sửa.
+Khi cán bộ bấm **Hoàn tất đợt**, điểm danh và số buổi bị khóa. Nếu phát hiện ghi nhầm sau đó, cán bộ lập phiếu điều chỉnh.
 
 > **Ví dụ DEMO.** An có đi lao động nhưng bị ghi nhầm là Vắng. Hôm sau An báo lại, cán bộ biết sai nhưng đợt đã khóa nên An mất 1 buổi.
 

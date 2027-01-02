@@ -1,5 +1,6 @@
 import { fillDateTime } from "./date-time";
 import { expect, test, type Page } from "@playwright/test";
+import { openSection } from "./open-section";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -29,7 +30,7 @@ async function login(page: Page, username: string) {
   expect(response.ok()).toBeTruthy();
   const session = await response.json();
   await expect(page.getByRole("heading", { name: "Tổng quan", exact: true })).toBeVisible();
-  await page.getByRole("navigation").getByRole("link", { name: "Trợ lý AI", exact: true }).click();
+  await openSection(page, "Trợ lý AI");
   return session.accessToken as string;
 }
 async function conversation(page: Page) {
@@ -74,7 +75,7 @@ test("Live recommendations rank a real eligible activity and require UI confirma
   const beforeProfile = await (await request.get(apiUrl + "/api/students/me", { headers })).json();
   const before = await request.get(historyUrl, { headers });
   expect((await before.json()).items.filter((row: { activityId: string }) => row.activityId === activityId)).toHaveLength(0);
-  await page.getByRole("navigation").getByRole("link", { name: "Gợi ý phù hợp", exact: true }).click();
+  await openSection(page, "Gợi ý phù hợp");
   const local = (utc: string) => new Date(new Date(utc).getTime() + 7 * 3600000).toISOString().slice(0, 16);
   await fillDateTime(page, "availableFrom", local(activity.startAt));
   await fillDateTime(page, "availableTo", local(activity.endAt));
