@@ -23,8 +23,12 @@ public sealed class LoginAttemptGuard : ILoginAttemptGuard
         lock (state)
         {
             if (state.LockedUntil is { } until && until > now)
+            {
+                var retryAfterSeconds = Math.Max(1, (int)Math.Ceiling((until - now).TotalSeconds));
                 throw new AppException("TOO_MANY_LOGIN_ATTEMPTS",
-                    "Tài khoản tạm thời bị giới hạn đăng nhập do nhập sai nhiều lần. Vui lòng thử lại sau.", 429);
+                    $"Bạn đã nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau {retryAfterSeconds} giây.",
+                    429, retryAfterSeconds: retryAfterSeconds);
+            }
         }
     }
 

@@ -28,6 +28,10 @@ public sealed class LoginAttemptGuardTests
         var locked = Assert.Throws<AppException>(() => guard.EnsureAllowed("demo.student.1", now));
         Assert.Equal("TOO_MANY_LOGIN_ATTEMPTS", locked.Code);
         Assert.Equal(429, locked.Status);
+        Assert.Equal(60, locked.RetryAfterSeconds);
+
+        var laterLocked = Assert.Throws<AppException>(() => guard.EnsureAllowed("demo.student.1", now.AddSeconds(25)));
+        Assert.Equal(35, laterLocked.RetryAfterSeconds);
 
         // Other accounts remain unaffected.
         guard.EnsureAllowed("demo.student.2", now);

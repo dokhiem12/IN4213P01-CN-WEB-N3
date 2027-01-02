@@ -12,10 +12,10 @@ public sealed class StudentFeedbackController(FeedbackService service) : Authent
         service.MineAsync(UserId, replied, page, ct);
 
     [HttpPost]
-    public async Task<IActionResult> Submit(FeedbackInput input, CancellationToken ct)
+    public async Task<ActionResult<FeedbackItem>> Submit(FeedbackInput input, CancellationToken ct)
     {
-        await service.SubmitAsync(UserId, input, ct);
-        return NoContent();
+        var created = await service.SubmitAsync(UserId, input, ct);
+        return StatusCode(StatusCodes.Status201Created, created);
     }
 }
 

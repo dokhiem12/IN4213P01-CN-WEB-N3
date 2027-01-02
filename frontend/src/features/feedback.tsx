@@ -30,7 +30,7 @@ const inbox = "admin/feedback";
 
 type EditorProps = {
   session: Session;
-  onDone: () => void;
+  onDone: (created?: FeedbackItem) => void;
   onClose?: () => void;
 } & ({ mode: "review"; activityId: string; registrationId: string } | { mode: "reply"; id: string } | { mode: "suggest" });
 
@@ -58,9 +58,11 @@ function FeedbackEditor(props: EditorProps) {
       const body = reply ? { reply: message } : review
         ? { rating, comment: message || null }
         : { message };
-      await api(path, props.session, "POST", body);
+      const created = props.mode === "suggest"
+        ? await api<FeedbackItem>(path, props.session, "POST", body)
+        : (await api(path, props.session, "POST", body), undefined);
       setText("");
-      props.onDone();
+      props.onDone(created);
     } catch (failure) {
       setError(failure instanceof ApiError
         ? Object.values(failure.fieldErrors).flat()[0] ?? failure.message
@@ -146,8 +148,9 @@ export function FeedbackPanel({ session }: { session: Session }) {
   const [filter, setFilter] = useState("");
   const [responding, setResponding] = useState<string | null>(null);
   const [success, setSuccess] = useState("");
+  const [optimisticItems, setOptimisticItems] = useState<FeedbackItem[]>([]);
   const path = (admin ? inbox : mine) + "?page=" + page + (filter ? "&replied=" + filter : "");
-  const { data, error, reload } = useData<Page<FeedbackItem>>(path, session);
+  const { data, error, reloading, reload } = useData<Page<FeedbackItem>>(path, session);
 
   function changePage(value: number, status = filter) {
     setPage(value);
@@ -156,13 +159,28 @@ export function FeedbackPanel({ session }: { session: Session }) {
     setSuccess("");
   }
 
-  function sent() {
-    if (!admin) changePage(1, "");
-    else if (filter === "false" && page > 1 && data?.items.length === 1) changePage(page - 1);
+  function sent(created?: FeedbackItem) {
+    if (!admin) {
+      if (created) {
+        setOptimisticItems((prev) => [created, ...prev.filter((item) => item.id !== created.id)]);
+      }
+      setPage(1);
+      setFilter("");
+    } else if (filter === "false" && page > 1 && data?.items.length === 1) {
+      setPage(page - 1);
+    }
     setResponding(null);
     setSuccess(admin ? "Đã gửi phản hồi cho sinh viên." : "Đã gửi góp ý đến cán bộ phụ trách.");
     reload();
   }
+
+  const serverItems = data?.items ?? [];
+  const mergedItems = !admin && page === 1 && !filter
+    ? [
+      ...optimisticItems.filter((item) => !serverItems.some((existing) => existing.id === item.id)),
+      ...serverItems,
+    ]
+    : serverItems;
 
   return (
     <>
@@ -186,10 +204,12 @@ export function FeedbackPanel({ session }: { session: Session }) {
             </select>
           </div>
           {success && <p className="success" role="status">{success}</p>}
-          {error ? <p className="error" role="alert">{error}</p> : !data ? <p role="status">Đang tải ý kiến…</p>
-            : !data.items.length ? <EmptyState icon={MessagesSquare}>
-              {filter ? "Không có ý kiến ở trạng thái này." : admin ? "Chưa có ý kiến từ sinh viên." : "Bạn chưa gửi góp ý nào."}
-            </EmptyState> : data.items.map(item => (
+          {error ? <p className="error" role="alert">{error}</p>
+            : (!data && mergedItems.length === 0) || (reloading && mergedItems.length === 0)
+              ? <p role="status">Đang tải ý kiến…</p>
+              : !mergedItems.length ? <EmptyState icon={MessagesSquare}>
+                {filter ? "Không có ý kiến ở trạng thái này." : admin ? "Chưa có ý kiến từ sinh viên." : "Bạn chưa gửi góp ý nào."}
+              </EmptyState> : mergedItems.map(item => (
               <article className="card feedback-item" key={item.id}>
                 <div className="row between">
                   <span className="feedback-meta">{admin && <strong>{item.studentId

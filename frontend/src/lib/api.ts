@@ -461,18 +461,41 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code: string | undefined,
     public readonly fieldErrors: Record<string, string[]> = {},
+    public readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "ApiError";
   }
 }
+
+function parseRetryAfterSeconds(
+  response: Response,
+  problem: Record<string, unknown> | null,
+): number | undefined {
+  const fromBody = problem?.retryAfterSeconds;
+  if (typeof fromBody === "number" && Number.isFinite(fromBody) && fromBody > 0) {
+    return Math.ceil(fromBody);
+  }
+  const header = response.headers.get("Retry-After");
+  if (!header) return undefined;
+  const numeric = Number(header.trim());
+  if (Number.isFinite(numeric) && numeric > 0) return Math.ceil(numeric);
+  const parsedDate = Date.parse(header);
+  if (!Number.isNaN(parsedDate)) {
+    const diff = Math.ceil((parsedDate - Date.now()) / 1000);
+    if (diff > 0) return diff;
+  }
+  return undefined;
+}
+
 export async function api<T>(
   path: string,
   session: Session | null,
   method = "GET",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const response = await apiRequest(path, session, method, body);
+  const response = await apiRequest(path, session, method, body, signal);
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
@@ -604,6 +627,7 @@ async function apiUpload<T>(path: string, file: File, session: Session): Promise
       response.status,
       problem?.code,
       problem?.fieldErrors ?? {},
+      parseRetryAfterSeconds(response, problem),
     );
   }
   return response.json();
@@ -729,6 +753,7 @@ export async function apiRequest(
       response.status,
       problem?.code,
       problem?.fieldErrors ?? {},
+      parseRetryAfterSeconds(response, problem),
     );
   }
   return response;

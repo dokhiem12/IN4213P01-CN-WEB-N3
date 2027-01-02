@@ -87,7 +87,17 @@ public sealed class FeedbackTests(ApiTestFixture fixture) : IClassFixture<ApiTes
         foreach (var message in new[] { " ", new string('x', 1001), "a\0b" })
             Assert.Equal(HttpStatusCode.BadRequest, (await Send(Student, Mine, new { message })).StatusCode);
         foreach (var message in new[] { "Góp ý DEMO", "Góp ý khác" })
-            Assert.Equal(HttpStatusCode.NoContent, (await Send(Student, Mine, new { message })).StatusCode);
+        {
+            using var createdRes = await Send(Student, Mine, new { message });
+            Assert.Equal(HttpStatusCode.Created, createdRes.StatusCode);
+            var created = (await createdRes.Content.ReadFromJsonAsync<FeedbackItem>())!;
+            Assert.NotEqual(Guid.Empty, created.Id);
+            Assert.Equal(message, created.Message);
+            Assert.Null(created.Reply);
+        }
+        var myList = await Read<Page<FeedbackItem>>(Student, Mine);
+        Assert.Contains(myList.Items, x => x.Message == "Góp ý DEMO");
+        Assert.Contains(myList.Items, x => x.Message == "Góp ý khác");
 
         var pending = await Read<Page<FeedbackItem>>("admin", Inbox + "?replied=false");
         var item = pending.Items.Single(x => x.Message == "Góp ý DEMO");

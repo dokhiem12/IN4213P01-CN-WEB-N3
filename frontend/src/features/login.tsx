@@ -2,13 +2,22 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, CircleHelp, Eye, EyeOff, Lock, User, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowRight, CircleHelp, Clock, Eye, EyeOff, Lock, User, X } from "lucide-react";
 import { CampusSkyline } from "@/components/campus-skyline";
 import { Button } from "@/components/ui/button";
 import { apiRequest, ApiError, type Session } from "@/lib/api";
 import { PasswordRecovery } from "./password-recovery";
 import { useSession } from "./auth-context";
+
+function formatCountdown(seconds: number): string {
+  if (seconds >= 60) {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${seconds} giây`;
+}
 
 export function Login() {
   const router = useRouter();
@@ -16,6 +25,7 @@ export function Login() {
   const dialog = useRef<HTMLDialogElement>(null);
   const request = useRef<AbortController | null>(null);
   const [error, setError] = useState("");
+  const [lockoutSeconds, setLockoutSeconds] = useState(0);
   const [busy, setBusy] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [username, setUsername] = useState("");
@@ -36,15 +46,30 @@ export function Login() {
     modal.querySelector("input")?.focus({ preventScroll: true });
   }, [recovering]);
 
+  useEffect(() => {
+    if (lockoutSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setLockoutSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockoutSeconds]);
+
   function dismiss() {
     request.current?.abort();
     if (window.history.state?.campusLogin) router.back();
     else router.replace("/", { scroll: false });
   }
 
+  function openRecovery() {
+    setError("");
+    setLockoutSeconds(0);
+    setShowPassword(false);
+    setRecovering(true);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || lockoutSeconds > 0) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -63,7 +88,13 @@ export function Login() {
       if (!pathname.startsWith("/" + role + "/")) router.replace("/" + role + "/" + destination);
     } catch (failure) {
       if (!controller.signal.aborted) {
-        setError(failure instanceof ApiError ? failure.message : "Không thể kết nối. Vui lòng thử lại.");
+        if (failure instanceof ApiError && failure.status === 429) {
+          const wait = failure.retryAfterSeconds && failure.retryAfterSeconds > 0 ? failure.retryAfterSeconds : 60;
+          setLockoutSeconds(wait);
+          setError(failure.message);
+        } else {
+          setError(failure instanceof ApiError ? failure.message : "Không thể kết nối. Vui lòng thử lại.");
+        }
       }
     } finally {
       if (!controller.signal.aborted) setBusy(false);
@@ -106,16 +137,58 @@ export function Login() {
               </button>
             </div>
           </div>
-          {error && <p className="error" role="alert">{error}</p>}
-          <Button disabled={busy}>
-            {busy ? "Đang đăng nhập…" : "Đăng nhập"}
-            {!busy && <ArrowRight size={18} aria-hidden="true" />}
+          {lockoutSeconds > 0 ? (
+            <div
+              role="alert"
+              style={{
+                padding: "12px 14px",
+                borderRadius: "10px",
+                background: "var(--danger-bg)",
+                border: "1px solid var(--danger-border)",
+                color: "var(--danger)",
+                fontSize: "13px",
+                lineHeight: 1.5,
+                display: "grid",
+                gap: "6px",
+              }}
+            >
+              <strong style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <Clock size={15} aria-hidden="true" />
+                {`Tạm khóa đăng nhập (HTTP 429) — thử lại sau ${formatCountdown(lockoutSeconds)}`}
+              </strong>
+              <span>
+                Bạn đã nhập sai mật khẩu quá số lần cho phép. Vui lòng chờ hết thời gian khóa hoặc{" "}
+                <button
+                  type="button"
+                  onClick={openRecovery}
+                  style={{
+                    background: "none",
+                    border: 0,
+                    padding: 0,
+                    color: "inherit",
+                    fontWeight: 650,
+                    textDecoration: "underline",
+                  }}
+                >
+                  dùng Quên mật khẩu?
+                </button>{" "}
+                để đặt lại mật khẩu.
+              </span>
+            </div>
+          ) : (
+            error && <p className="error" role="alert">{error}</p>
+          )}
+          <Button disabled={busy || lockoutSeconds > 0}>
+            {busy
+              ? "Đang đăng nhập…"
+              : lockoutSeconds > 0
+                ? `Tạm khóa (${formatCountdown(lockoutSeconds)})`
+                : "Đăng nhập"}
+            {!busy && lockoutSeconds === 0 && <ArrowRight size={18} aria-hidden="true" />}
           </Button>
-          <p className="auth-switch"><button type="button" disabled={busy} onClick={() => {
-            setError("");
-            setShowPassword(false);
-            setRecovering(true);
-          }}>Quên mật khẩu?</button></p>
+          <p className="auth-switch">
+            <button type="button" disabled={busy} onClick={openRecovery}>Quên mật khẩu?</button>
+          </p>
         </form>
         )}
         <footer className="login-card-foot">

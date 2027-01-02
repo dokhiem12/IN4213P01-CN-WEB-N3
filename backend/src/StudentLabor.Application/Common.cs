@@ -1,11 +1,12 @@
 namespace StudentLabor.Application;
 
 public sealed class AppException(string code, string message, int status = 409,
-    IReadOnlyDictionary<string, string[]>? fieldErrors = null) : Exception(message)
+    IReadOnlyDictionary<string, string[]>? fieldErrors = null, int? retryAfterSeconds = null) : Exception(message)
 {
     public string Code { get; } = code;
     public int Status { get; } = status;
     public IReadOnlyDictionary<string, string[]>? FieldErrors { get; } = fieldErrors;
+    public int? RetryAfterSeconds { get; } = retryAfterSeconds;
 
     public static AppException Invalid(Dictionary<string, string[]> errors) =>
         new("VALIDATION_ERROR", "Vui lòng kiểm tra dữ liệu đã nhập.", 400, errors);
