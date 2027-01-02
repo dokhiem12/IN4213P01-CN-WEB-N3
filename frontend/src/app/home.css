@@ -5,9 +5,10 @@
   display:flex; align-items:center;
 }
 .welcome-head > div { min-height:80px; justify-content:space-between; gap:18px }
-.welcome-head .btn { min-height:44px; padding-inline:21px; gap:12px }
-.welcome-head nav { gap:clamp(20px,3vw,48px); margin-right:5% }
-.welcome-head nav a { font-weight:550; color:#465953; padding:12px 0 }
+.welcome-head .campus-brand { flex-shrink:0 }
+.welcome-head .btn { min-height:44px; padding-inline:21px; gap:12px; white-space:nowrap; flex-shrink:0 }
+.welcome-head nav { gap:clamp(16px,2.4vw,42px); margin-right:2% }
+.welcome-head nav a { font-weight:550; color:#465953; padding:12px 0; white-space:nowrap }
 .welcome-head nav a[aria-current], .welcome-head nav a:hover { color:var(--accent) }
 .welcome-head nav a { position:relative }
 .welcome-head nav a::after {
@@ -19,7 +20,7 @@
   transform:scaleX(0);
   transition:transform .25s;
 }
-.welcome-head nav a[aria-current]::after, .welcome-head nav a:hover::after { transform:scaleX(1) }
+.welcome-head nav a[aria-current="location"]::after { transform:scaleX(1) }
 .welcome-main { max-width:none; padding:0 }
 .welcome-head .btn, .hero-actions .btn { border-radius:40px }
 .campus-hero {
@@ -167,18 +168,21 @@ body:has(.quick-guide[open]) { overflow:hidden }
 .guest-info details[open] svg { transform:rotate(180deg) }
 
 
-@media(max-width:1000px) {
-  .welcome-head nav { margin:0 }
+@media(max-width:1080px) {
+  .welcome-head nav { margin:0; gap:18px }
   .welcome-wrap { width:94% }
   .service-grid { gap:12px }
   .service-tile p { font-size:13px }
   .service-art { bottom:5% }
   .hero-copy p { font-size:15px }
 }
-@media(max-width:840px) {
-  .welcome-head > div { flex-wrap:wrap; gap:0; padding-top:14px }
-  .welcome-head nav { order:3; width:100%; justify-content:space-around; font-size:13px; gap:6px; margin-top:5px }
-  .welcome-head .btn { min-height:38px; padding-inline:13px }
+@media(max-width:960px) {
+  .welcome-head > div { flex-wrap:wrap; row-gap:4px; column-gap:12px; padding-top:12px; padding-bottom:4px }
+  .welcome-head nav { order:3; width:100%; justify-content:space-around; font-size:13.5px; gap:8px; border-top:1px solid #eef3f0; padding-top:2px }
+  .welcome-head nav a { padding:8px 2px }
+  .welcome-head .btn { min-height:38px; padding-inline:14px }
+  .welcome section[id], .guest-info > div { scroll-margin-top:136px }
+  .hero-inner { padding:26px 0 37px }
   .service-tile h3 { max-width:80% }
   .service-tile { padding:16px }
   .hero-actions { gap:15px }
@@ -228,6 +232,7 @@ body:has(.quick-guide[open]) { overflow:hidden }
   .scene-flowers { bottom:0 }
 }
 @media(max-width:365px) {
+  .welcome-head nav { gap:4px; font-size:12px }
   .welcome-head nav a { text-align:center }
   .hero-copy h1 { font-size:9vw }
   .hero-actions { gap:8px }

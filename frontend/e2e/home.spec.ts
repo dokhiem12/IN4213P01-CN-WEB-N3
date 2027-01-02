@@ -9,13 +9,16 @@ test("Khách xem hướng dẫn và hỏi đáp mà không gọi API riêng tư"
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  for (const width of [320, 390, 768, 1280]) {
+  for (const width of [320, 390, 768, 845, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   }
   await page.getByRole("link", { name: "Hỏi đáp", exact: true }).click();
+  await expect(page.locator('.welcome-head nav a[aria-current="location"]')).toHaveCount(1);
   await page.getByText("Tôi có thể hủy đăng ký khi nào?").click();
   await expect(page.locator("#hoi-dap").getByText(/ít nhất 24 giờ/)).toBeVisible();
+  await page.locator(".welcome-head .campus-brand").click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(10);
   expect(apiRequests).toEqual([]);
 });
 

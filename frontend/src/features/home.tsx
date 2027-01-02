@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { CampusScene } from "@/components/campus-scene";
 import { AccessLink } from "@/components/access-link";
 import { ArrowRight, ArrowUpRight, BookOpen, ChevronDown, CircleHelp, Leaf, Play, X } from "lucide-react";
@@ -42,31 +42,98 @@ const anchors = [
   ["trang-chu", "Trang chủ"], ["tien-ich", "Tiện ích"], ["thong-bao", "Thông báo"], ["huong-dan", "Hướng dẫn"], ["hoi-dap", "Hỏi đáp"],
 ] as const;
 
+function prefersReducedMotion() {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function scrollToHomeSection(id: string) {
+  const behavior: ScrollBehavior = prefersReducedMotion() ? "auto" : "smooth";
+  if (id === "trang-chu") {
+    window.scrollTo({ top: 0, behavior });
+    return true;
+  }
+  const target = document.getElementById(id);
+  if (!target) return false;
+  target.scrollIntoView({ behavior, block: "start" });
+  return true;
+}
+
 function HomeNav() {
   const [current, setCurrent] = useState<string>("trang-chu");
+  const preferredRef = useRef<string | null>(null);
+
   useEffect(() => {
-    const sections = anchors.map(([id]) => document.getElementById(id)!);
+    const sections = anchors
+      .map(([id]) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null);
+
     function update() {
-      const visible = sections.filter(section => section.getBoundingClientRect().top <= 145);
-      const requested = visible.find(section => "#" + section.id === window.location.hash);
-      const last = visible.at(-1);
-      // The guide and FAQ share a row on desktop.
-      setCurrent(requested && last && requested.offsetTop === last.offsetTop ? requested.id : last?.id ?? "trang-chu");
+      if (window.scrollY < 40) {
+        if (!window.location.hash || window.location.hash === "#trang-chu") {
+          preferredRef.current = null;
+          setCurrent("trang-chu");
+          return;
+        }
+      }
+      const headerHeight = document.querySelector(".welcome-head")?.getBoundingClientRect().height ?? 80;
+      const threshold = headerHeight + 48;
+      const visible = sections.filter(section => section.getBoundingClientRect().top <= threshold);
+      const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
+      const hashId = window.location.hash.replace(/^#/, "");
+      const last = nearBottom ? sections.at(-1) : visible.at(-1);
+      if (!last) {
+        setCurrent("trang-chu");
+        return;
+      }
+      // The guide and FAQ share a row on desktop; prefer the explicitly chosen/hashed sibling when on that row.
+      const preferredId = preferredRef.current ?? (hashId || null);
+      const preferred = preferredId ? sections.find(section => section.id === preferredId) : null;
+      if (preferred && Math.abs(preferred.offsetTop - last.offsetTop) <= 8) {
+        setCurrent(preferred.id);
+      } else {
+        setCurrent(last.id);
+      }
     }
+
+    function onHashChange() {
+      const hashId = window.location.hash.replace(/^#/, "");
+      preferredRef.current = hashId || null;
+      update();
+    }
+
     update();
-    window.addEventListener("hashchange", update);
+    window.addEventListener("hashchange", onHashChange);
     window.addEventListener("scroll", update, { passive: true });
     window.addEventListener("resize", update);
     return () => {
-      window.removeEventListener("hashchange", update);
+      window.removeEventListener("hashchange", onHashChange);
       window.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
     };
   }, []);
+
+  function handleNavClick(event: MouseEvent<HTMLAnchorElement>, id: string) {
+    event.preventDefault();
+    preferredRef.current = id === "trang-chu" ? null : id;
+    setCurrent(id);
+    const nextUrl = id === "trang-chu" ? "/" : "/#" + id;
+    if (window.location.pathname + window.location.hash !== nextUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+    scrollToHomeSection(id);
+  }
+
   return (
     <nav aria-label="Điều hướng trang chủ">
       {anchors.map(([id, title]) => (
-        <a key={id} href={"#" + id} aria-current={current === id ? "location" : undefined}>{title}</a>
+        <a
+          key={id}
+          href={id === "trang-chu" ? "/" : "#" + id}
+          aria-current={current === id ? "location" : undefined}
+          onClick={(event) => handleNavClick(event, id)}
+        >
+          {title}
+        </a>
       ))}
     </nav>
   );
@@ -119,6 +186,45 @@ export function Home({ loginOpen = false }: { loginOpen?: boolean }) {
   const admin = session?.account.role === "Admin";
   const activities = admin ? "/admin/activities" : session ? "/student/activities" : "/login?next=activities";
   const dashboard = session ? "/" + session.account.role.toLowerCase() + "/dashboard" : "/login";
+
+  useEffect(() => {
+    if (loginOpen) return;
+    let rafId = 0;
+    let followUpTimer = 0;
+
+    function scrollToCurrentHash() {
+      const hashId = window.location.hash.replace(/^#/, "");
+      if (!hashId) return;
+      if (!anchors.some(([id]) => id === hashId)) return;
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(followUpTimer);
+      rafId = requestAnimationFrame(() => {
+        scrollToHomeSection(hashId);
+        // Re-align once after async public notices settle so the target stays cleanly below the sticky header.
+        followUpTimer = window.setTimeout(() => {
+          if (window.location.hash.replace(/^#/, "") === hashId) {
+            const el = document.getElementById(hashId);
+            const headerHeight = document.querySelector(".welcome-head")?.getBoundingClientRect().height ?? 80;
+            if (el) {
+              const rect = el.getBoundingClientRect();
+              if (rect.top < headerHeight || rect.top > window.innerHeight * 0.75) {
+                scrollToHomeSection(hashId);
+              }
+            }
+          }
+        }, 350);
+      });
+    }
+
+    scrollToCurrentHash();
+    window.addEventListener("hashchange", scrollToCurrentHash);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(followUpTimer);
+      window.removeEventListener("hashchange", scrollToCurrentHash);
+    };
+  }, [loginOpen]);
+
   return (
     <>
     <div className="welcome" id="trang-chu" aria-hidden={loginOpen || undefined}>
