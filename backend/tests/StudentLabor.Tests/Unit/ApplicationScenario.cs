@@ -175,7 +175,28 @@ internal sealed class MemoryPorts : IIdentityRepository, IAcademicCatalogReposit
     public Task<UserAccount?> FindTrackedAccountAsync(Guid id, CancellationToken ct) => FindAccountAsync(id, ct);
     public Task<Student?> FindStudentByUserAsync(Guid userId, CancellationToken ct) => Task.FromResult(userId == Student.UserId ? Student : null);
     public Task<Student?> FindStudentAsync(Guid id, CancellationToken ct) => Task.FromResult(id == Student.Id ? Student : null);
-    public Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct) => throw Unused();
+    public Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct,
+        string? faculty = null, string? className = null)
+    {
+        IEnumerable<Student> query = ExtraStudents.Prepend(Student);
+        if (!string.IsNullOrEmpty(search))
+            query = query.Where(s => s.StudentCode.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                s.FullName.Contains(search, StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrEmpty(faculty))
+            query = query.Where(s => string.Equals(s.Faculty, faculty, StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrEmpty(className))
+            query = query.Where(s => string.Equals(s.ClassName, className, StringComparison.OrdinalIgnoreCase));
+
+        var ordered = query.OrderBy(s => s.StudentCode).ToList();
+        var totalCount = ordered.Count;
+        var rows = ordered
+            .Skip(Page<StudentDto>.Offset(page))
+            .Take(Page<StudentDto>.Size + 1)
+            .Select(s => new StudentDto(s.Id, s.StudentCode, s.FullName, s.ClassName, s.Faculty, 0m, 0m,
+                s.Major, s.Cohort, null, null, null, null, null, null, false, s.Gender, null, s.LockedAt, s.LockReason))
+            .ToList();
+        return Task.FromResult(Page<StudentDto>.From(rows, page, totalCount));
+    }
     public Task AddStudentAsync(UserAccount account, Student student, CancellationToken ct) => throw Unused();
     public Task SaveStudentAsync(CancellationToken ct) => Task.CompletedTask;
     private readonly HashSet<Guid> removedActivities = [];

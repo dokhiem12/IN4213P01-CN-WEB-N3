@@ -106,7 +106,8 @@ public sealed class ChangePasswordTests
         public Task<UserAccount?> FindTrackedAccountAsync(Guid id, CancellationToken ct) => FindAccountAsync(id, ct);
         public Task<Student?> FindStudentByUserAsync(Guid userId, CancellationToken ct) => Task.FromResult(userId == student.UserId ? student : null);
         public Task<Student?> FindStudentAsync(Guid id, CancellationToken ct) => Task.FromResult<Student?>(null);
-        public Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct,
+            string? faculty = null, string? className = null) => throw new NotSupportedException();
         public Task AddStudentAsync(UserAccount a, Student s, CancellationToken ct) => throw new NotSupportedException();
         public Task SaveStudentAsync(CancellationToken ct)
         {

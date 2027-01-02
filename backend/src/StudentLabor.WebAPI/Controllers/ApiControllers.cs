@@ -230,8 +230,9 @@ public sealed class PasswordResetsController(PasswordResetService service) : Aut
 public sealed class StudentsAdminController(IdentityService service, RegistrationService registrations) : AuthenticatedController
 {
     [HttpGet]
-    public Task<StudentLabor.Application.Page<StudentDto>> List(string? search, int page = 1, CancellationToken ct = default) =>
-        service.ListAsync(search, page, ct);
+    public Task<StudentLabor.Application.Page<StudentDto>> List(string? search, int page = 1,
+        string? faculty = null, string? className = null, CancellationToken ct = default) =>
+        service.ListAsync(search, page, ct, faculty, className);
     [HttpGet("{id:guid}")] public Task<StudentDto> Get(Guid id, CancellationToken ct) => service.FindAsync(id, ct);
     [HttpGet("{id:guid}/registrations")]
     public Task<AdminStudentHistory> Registrations(Guid id, RegistrationStatus? status,

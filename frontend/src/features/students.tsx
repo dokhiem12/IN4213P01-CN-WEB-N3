@@ -4,19 +4,28 @@ import { studentName, facultyName } from "@/lib/display-labels";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Building2, FileSpreadsheet, Search, UserPlus, Users, KeyRound } from "lucide-react";
+import { Building2, FileSpreadsheet, Search, UserPlus, Users, KeyRound, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeading } from "@/components/ui/page-heading";
 import { StudentImportModal } from "@/features/student-import";
 import { AcademicCatalogModal } from "@/features/academic-catalog";
 import { useData } from "@/lib/use-data";
-import { laborCreditLabel, type Session, type Page, type Student } from "@/lib/api";
+import {
+  laborCreditLabel,
+  type AcademicClass,
+  type AcademicFaculty,
+  type Page,
+  type Session,
+  type Student,
+} from "@/lib/api";
 import { Feedback, Pagination } from "@/features/portal-shared";
 
-export function studentListQuery(search: string, page: number) {
+export function studentListQuery(search: string, page: number, faculty = "", className = "") {
   const params = new URLSearchParams();
   if (search) params.set("search", search);
+  if (faculty) params.set("faculty", faculty);
+  if (className) params.set("className", className);
   if (Number.isInteger(page) && page > 1 && page <= 5000) params.set("page", String(page));
   return params.size ? "?" + params : "";
 }
@@ -24,23 +33,90 @@ export function studentListQuery(search: string, page: number) {
 export function Students({ session }: { session: Session }) {
   const params = useSearchParams();
   const query = params.get("search") ?? "";
+  const faculty = params.get("faculty") ?? "";
+  const className = params.get("className") ?? "";
   const [search, setSearch] = useState(query);
   const page = Number(params.get("page")) || 1;
-  const listQuery = studentListQuery(query, page);
+  const listQuery = studentListQuery(query, page, faculty, className);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  function showList(term: string, nextPage: number) {
-    window.history.replaceState(null, "", "/admin/students" + studentListQuery(term, nextPage));
+
+  const facultiesRes = useData<AcademicFaculty[]>("admin/catalog/faculties", session);
+  const classesRes = useData<AcademicClass[]>("admin/catalog/classes", session);
+  const faculties = Array.isArray(facultiesRes.data) ? facultiesRes.data : [];
+  const allClasses = Array.isArray(classesRes.data) ? classesRes.data : [];
+
+  const selectedFacultyObj = faculty
+    ? faculties.find((f) => f.name.toLowerCase() === faculty.toLowerCase()) ?? null
+    : null;
+
+  const visibleClasses = !faculty
+    ? allClasses
+    : selectedFacultyObj
+      ? allClasses.filter((c) => c.facultyId === selectedFacultyObj.id)
+      : allClasses.filter((c) => c.facultyName.toLowerCase() === faculty.toLowerCase());
+
+  const hasLegacyFaculty = Boolean(
+    faculty && !faculties.some((f) => f.name.toLowerCase() === faculty.toLowerCase()),
+  );
+  const hasLegacyClass = Boolean(
+    className && !visibleClasses.some((c) => c.name.toLowerCase() === className.toLowerCase()),
+  );
+  const hasActiveFilter = Boolean(search.trim() || query.trim() || faculty || className);
+
+  function showList(term: string, nextPage: number, nextFaculty = faculty, nextClass = className) {
+    window.history.replaceState(
+      null,
+      "",
+      "/admin/students" + studentListQuery(term, nextPage, nextFaculty, nextClass),
+    );
   }
+
   useEffect(() => {
     if (search === query) return;
-    const timer = window.setTimeout(() => showList(search, 1), 300);
+    const timer = window.setTimeout(() => showList(search, 1, faculty, className), 300);
     return () => window.clearTimeout(timer);
-  }, [search, query]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, query, faculty, className]);
+
+  const apiParams = new URLSearchParams();
+  apiParams.set("page", String(page));
+  if (query.trim()) apiParams.set("search", query.trim());
+  if (faculty.trim()) apiParams.set("faculty", faculty.trim());
+  if (className.trim()) apiParams.set("className", className.trim());
+
   const { data, error, reload } = useData<Page<Student>>(
-    "admin/students?page=" + page + (query.trim() ? "&search=" + encodeURIComponent(query.trim()) : ""),
+    "admin/students?" + apiParams.toString(),
     session,
   );
+
+  function handleFacultyChange(nextFaculty: string) {
+    let nextClass = className;
+    if (nextFaculty && nextClass) {
+      const targetFac = faculties.find((f) => f.name.toLowerCase() === nextFaculty.toLowerCase());
+      const validInNext = allClasses.some(
+        (c) =>
+          (targetFac
+            ? c.facultyId === targetFac.id
+            : c.facultyName.toLowerCase() === nextFaculty.toLowerCase()) &&
+          c.name.toLowerCase() === nextClass.toLowerCase(),
+      );
+      if (!validInNext) nextClass = "";
+    }
+    showList(search, 1, nextFaculty, nextClass);
+  }
+
+  function handleClassChange(nextClass: string) {
+    showList(search, 1, faculty, nextClass);
+  }
+
+  function handleClearFilters() {
+    setSearch("");
+    showList("", 1, "", "");
+  }
+
+  const totalCount = data ? (data.totalCount ?? data.items.length) : null;
+
   return (
     <>
       <PageHeading title="Sinh viên" icon={Users}
@@ -61,33 +137,79 @@ export function Students({ session }: { session: Session }) {
           </>
         }
       />
-      {catalogOpen && <AcademicCatalogModal session={session} onClose={() => setCatalogOpen(false)} />}
+      {catalogOpen && (
+        <AcademicCatalogModal
+          session={session}
+          onClose={() => {
+            setCatalogOpen(false);
+            facultiesRes.reload();
+            classesRes.reload();
+          }}
+        />
+      )}
       {importOpen && <StudentImportModal session={session} onClose={() => setImportOpen(false)} onImported={reload} />}
       <div className="filter-card">
         <form
           className="filter student-search"
           onSubmit={(e) => {
             e.preventDefault();
-            showList(search, 1);
+            showList(search, 1, faculty, className);
           }}
         >
-          <div className="input-icon">
+          <div className="input-icon student-search-input">
             <Search size={17} aria-hidden="true" />
             <input
               type="search"
               aria-label="Tìm sinh viên"
-              placeholder="Tìm theo mã sinh viên, họ tên hoặc lớp"
+              placeholder="Tìm theo mã sinh viên hoặc họ tên"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <Button>Tìm kiếm</Button>
+          <select
+            aria-label="Lọc theo khoa"
+            value={faculty}
+            onChange={(e) => handleFacultyChange(e.target.value)}
+          >
+            <option value="">Tất cả khoa</option>
+            {hasLegacyFaculty && <option value={faculty}>{faculty}</option>}
+            {faculties.map((f) => (
+              <option key={f.id} value={f.name}>
+                {facultyName(f.name)}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Lọc theo lớp"
+            value={className}
+            onChange={(e) => handleClassChange(e.target.value)}
+          >
+            <option value="">Tất cả lớp</option>
+            {hasLegacyClass && <option value={className}>{className}</option>}
+            {visibleClasses.map((c) => (
+              <option key={c.id} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <Button type="submit">Tìm kiếm</Button>
+          {hasActiveFilter && (
+            <Button type="button" variant="outline" onClick={handleClearFilters}>
+              <RotateCcw size={15} aria-hidden="true" /> Xóa lọc
+            </Button>
+          )}
         </form>
+        {totalCount !== null && (
+          <p className="student-filter-summary" role="status">
+            Tìm thấy <strong>{totalCount.toLocaleString("vi-VN")}</strong> sinh viên
+            {(page > 1 || data?.hasMore) && ` (trang ${page})`}
+          </p>
+        )}
       </div>
       <Feedback error={error} loading={!data} />
       {data && data.items.length === 0 && (
         <EmptyState icon={Users}>
-          {query.trim() ? "Không tìm thấy sinh viên phù hợp." : "Chưa có sinh viên."}
+          {query.trim() || faculty || className ? "Không tìm thấy sinh viên phù hợp." : "Chưa có sinh viên."}
         </EmptyState>
       )}
       {data && data.items.length > 0 && (
@@ -146,7 +268,7 @@ export function Students({ session }: { session: Session }) {
         </div>
       )}
       {data && (page > 1 || data.hasMore) && (
-        <Pagination page={page} hasMore={data.hasMore} onChange={next => showList(query, next)} />
+        <Pagination page={page} hasMore={data.hasMore} onChange={next => showList(query, next, faculty, className)} />
       )}
     </>
   );

@@ -413,8 +413,20 @@ a.code-chip:hover, a.cell-title:hover { text-decoration:underline }
 }
 .activity-card-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); gap: 8px; margin-top: 12px }
 .activity-card-actions .btn { margin-top: 0; padding-inline: 8px }
-.filter.student-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin-bottom: 0 }
-.student-search .input-icon, .filter.student-search input { min-width: 0; width: 100% }
+.filter.student-search {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(160px, 1fr) minmax(150px, 1fr) auto auto;
+  align-items: center;
+  margin-bottom: 0;
+}
+.student-search .input-icon,
+.filter.student-search input,
+.filter.student-search select { min-width: 0; width: 100% }
+.student-filter-summary {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ink-muted, #4f645c);
+}
 .history-filter > label { display: grid; grid-template-columns: auto minmax(0, 320px); align-items: center; gap: 12px }
 .audit-filters, .filter.report-filters {
   display: grid;
@@ -445,6 +457,14 @@ a.code-chip:hover, a.cell-title:hover { text-decoration:underline }
   .audit-filters, .filter.report-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .report-filters .btn { white-space: normal; padding-inline: 6px }
   .history-filter > label { grid-template-columns: 1fr; gap: 6px }
+}
+@media (max-width: 860px) {
+  .filter.student-search {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filter.student-search .student-search-input {
+    grid-column: 1 / -1;
+  }
 }
 @media (max-width: 480px) {
   .filter.student-search { grid-template-columns: 1fr }

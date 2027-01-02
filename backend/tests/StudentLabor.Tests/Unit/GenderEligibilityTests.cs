@@ -163,7 +163,8 @@ public sealed class GenderEligibilityTests
         public Task<Student?> FindStudentByUserAsync(Guid userId, CancellationToken ct) =>
             Task.FromResult(students.Values.FirstOrDefault(x => x.UserId == userId));
         public Task<Student?> FindStudentAsync(Guid id, CancellationToken ct) => Task.FromResult(students.GetValueOrDefault(id));
-        public Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct) =>
+        public Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct,
+            string? faculty = null, string? className = null) =>
             throw new NotSupportedException();
         public Task AddStudentAsync(UserAccount account, Student student, CancellationToken ct)
         {
