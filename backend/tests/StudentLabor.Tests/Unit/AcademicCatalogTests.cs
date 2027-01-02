@@ -165,4 +165,175 @@ public sealed class AcademicCatalogTests
         Assert.Equal("VALIDATION_ERROR", badCtrl.Code);
         Assert.Contains("faculty", badCtrl.FieldErrors!.Keys);
     }
+
+    [Fact]
+    public async Task DeleteFacultyAndClassSucceedsWhenUnusedAndRejectsWith409WhenReferenced()
+    {
+        var scenario = new ApplicationScenario();
+        var fac = await scenario.Catalog.CreateFacultyAsync(new("Khoa Xóa Thử"), default);
+        var clsUnused = await scenario.Catalog.CreateClassAsync(new(fac.Id, "LOPTRONG"), default);
+        var clsStudent = await scenario.Catalog.CreateClassAsync(new(fac.Id, "LOPSV"), default);
+        var clsPriority = await scenario.Catalog.CreateClassAsync(new(fac.Id, "LOPUUTIEN"), default);
+        var clsRequest = await scenario.Catalog.CreateClassAsync(new(fac.Id, "LOPYEUCAU"), default);
+        var clsNotice = await scenario.Catalog.CreateClassAsync(new(fac.Id, "LOPTHONGBAO"), default);
+
+        // Faculty with child classes cannot be deleted.
+        var facHasChildren = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Catalog.DeleteFacultyAsync(fac.Id, default));
+        Assert.Equal(409, facHasChildren.Status);
+        Assert.Equal("FACULTY_IN_USE", facHasChildren.Code);
+        Assert.Contains("lớp trực thuộc", facHasChildren.Message);
+
+        // Unused class can be deleted cleanly.
+        var deletedLabel = await scenario.Catalog.DeleteClassAsync(clsUnused.Id, default);
+        Assert.Equal("LOPTRONG · Khoa Xóa Thử", deletedLabel);
+        Assert.DoesNotContain(scenario.Store.AcademicClasses, x => x.Id == clsUnused.Id);
+
+        // Referenced by student -> 409 CLASS_IN_USE.
+        scenario.Store.ExtraStudents.Add(new Student
+        {
+            UserId = Guid.NewGuid(), StudentCode = "REF01", FullName = "SV Tham Chiếu",
+            Faculty = "Khoa Xóa Thử", ClassName = "LOPSV"
+        });
+        var studentRefErr = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Catalog.DeleteClassAsync(clsStudent.Id, default));
+        Assert.Equal(409, studentRefErr.Status);
+        Assert.Equal("CLASS_IN_USE", studentRefErr.Code);
+        Assert.Contains("1 sinh viên", studentRefErr.Message);
+
+        // Referenced by activity PriorityClassName -> 409 CLASS_IN_USE.
+        scenario.Store.ExtraActivities.Add(new LaborActivity
+        {
+            Title = "Đợt ưu tiên", Description = "Mô tả", Location = "Sân A",
+            StartAt = scenario.Clock.GetUtcNow().AddDays(2), EndAt = scenario.Clock.GetUtcNow().AddDays(2).AddHours(2),
+            Capacity = 10, CreditSessions = 1, PriorityClassName = "LOPUUTIEN"
+        });
+        var prioRefErr = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Catalog.DeleteClassAsync(clsPriority.Id, default));
+        Assert.Equal(409, prioRefErr.Status);
+        Assert.Equal("CLASS_IN_USE", prioRefErr.Code);
+        Assert.Contains("1 đợt lao động", prioRefErr.Message);
+
+        // Referenced by ClassRegistrationRequest -> 409 CLASS_IN_USE.
+        scenario.Store.ClassRequests.Add(new ClassRegistrationRequest
+        {
+            RepresentativeStudentId = Guid.NewGuid(),
+            Faculty = "Khoa Xóa Thử",
+            ClassName = "LOPYEUCAU",
+            Title = "Yêu cầu lớp",
+            PreferredDate = new DateOnly(2030, 5, 1),
+            PreferredSession = ClassRequestSession.Morning
+        });
+        var reqRefErr = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Catalog.DeleteClassAsync(clsRequest.Id, default));
+        Assert.Equal(409, reqRefErr.Status);
+        Assert.Equal("CLASS_IN_USE", reqRefErr.Code);
+        Assert.Contains("1 yêu cầu theo lớp", reqRefErr.Message);
+
+        // Referenced by ActivityAnnouncement -> 409 CLASS_IN_USE.
+        scenario.Store.Announcements.Add(new ActivityAnnouncement
+        {
+            ActivityId = scenario.Store.Activity.Id,
+            Kind = AnnouncementKind.Invitation,
+            Faculty = "Khoa Xóa Thử",
+            ClassName = "LOPTHONGBAO",
+            RecipientCount = 5,
+            SentBy = Guid.NewGuid(),
+            SentAt = scenario.Clock.GetUtcNow()
+        });
+        var annRefErr = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Catalog.DeleteClassAsync(clsNotice.Id, default));
+        Assert.Equal(409, annRefErr.Status);
+        Assert.Equal("CLASS_IN_USE", annRefErr.Code);
+        Assert.Contains("1 thông báo đợt", annRefErr.Message);
+
+        // Completely unused faculty can be deleted cleanly.
+        var emptyFac = await scenario.Catalog.CreateFacultyAsync(new("Khoa Trống Hoàn Toàn"), default);
+        var deletedFacName = await scenario.Catalog.DeleteFacultyAsync(emptyFac.Id, default);
+        Assert.Equal("Khoa Trống Hoàn Toàn", deletedFacName);
+        Assert.DoesNotContain(scenario.Store.Faculties, x => x.Id == emptyFac.Id);
+    }
+
+    [Fact]
+    public async Task DeactivateAndReactivatePreservesUnchangedEditsBlocksNewAssignmentsAndAvoidsFalseMismatches()
+    {
+        var scenario = new ApplicationScenario();
+        var fac = await scenario.Catalog.CreateFacultyAsync(new("Khoa Lưu Trữ"), default);
+        var cls1 = await scenario.Catalog.CreateClassAsync(new(fac.Id, "DHARCH01"), default);
+        var cls2 = await scenario.Catalog.CreateClassAsync(new(fac.Id, "DHARCH02"), default);
+
+        // Move unit student to (Khoa Lưu Trữ, DHARCH01) while active.
+        await scenario.Identity.UpdateAsync(scenario.Store.Student.Id,
+            new("Sinh viên Lưu Trữ", "DHARCH01", "Khoa Lưu Trữ"), default);
+
+        // Create activity targeting (Khoa Lưu Trữ, DHARCH01) while active.
+        var start = scenario.Clock.GetUtcNow().AddDays(3);
+        var act = await scenario.Activities.CreateAsync(Guid.NewGuid(), new ActivityInput(
+            "Đợt Lưu Trữ", "Mô tả ban đầu", "Khu A", start, start.AddHours(2), 1, 10,
+            EligibleFaculty: "Khoa Lưu Trữ", EligibleClassName: "DHARCH01"), default);
+
+        // Deactivate cls1.
+        var deactivatedCls = await scenario.Catalog.SetClassStatusAsync(cls1.Id, false, default);
+        Assert.False(deactivatedCls.IsActive);
+        Assert.DoesNotContain(await scenario.Catalog.ListClassesAsync(fac.Id, includeInactive: false, default), x => x.Id == cls1.Id);
+        Assert.Contains(await scenario.Catalog.ListClassesAsync(fac.Id, includeInactive: true, default), x => x.Id == cls1.Id && !x.IsActive);
+
+        // Duplicate creation against inactive class returns 409 with reactivation guidance.
+        var dupInactiveCls = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Catalog.CreateClassAsync(new(fac.Id, "dharch01"), default));
+        Assert.Equal(409, dupInactiveCls.Status);
+        Assert.Equal("CLASS_EXISTS", dupInactiveCls.Code);
+        Assert.Contains("Kích hoạt lại", dupInactiveCls.Message);
+
+        // Unrelated edit on student keeping deactivated (Khoa Lưu Trữ, DHARCH01) succeeds.
+        var editedStudent = await scenario.Identity.UpdateAsync(scenario.Store.Student.Id,
+            new("Sinh viên Lưu Trữ (đã đổi tên)", "DHARCH01", "Khoa Lưu Trữ", Phone: "0901234567"), default);
+        Assert.Equal("0901234567", editedStudent.Phone);
+        Assert.Equal("DHARCH01", editedStudent.ClassName);
+
+        // Unrelated edit on activity keeping deactivated audience succeeds.
+        var editedAct = await scenario.Activities.UpdateAsync(act.Id, new ActivityInput(
+            "Đợt Lưu Trữ (đã cập nhật)", "Mô tả mới", "Khu B", start, start.AddHours(2), 1, 15,
+            EligibleFaculty: "Khoa Lưu Trữ", EligibleClassName: "DHARCH01"), default);
+        Assert.Equal("Khu B", editedAct.Location);
+        Assert.Equal("DHARCH01", editedAct.EligibleClassName);
+
+        // Creating a NEW student or NEW activity in deactivated class fails 400.
+        var newStudentErr = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Identity.CreateAsync(new StudentInput(
+                "ARCHNEW1", "SV Mới", "DHARCH01", "Khoa Lưu Trữ", "arch.new1", "SafePass123"), default));
+        Assert.Equal("VALIDATION_ERROR", newStudentErr.Code);
+
+        var newActErr = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Activities.CreateAsync(Guid.NewGuid(), new ActivityInput(
+                "Đợt Mới", "Mô tả", "Khu A", start, start.AddHours(2), 1, 10,
+                EligibleFaculty: "Khoa Lưu Trữ", EligibleClassName: "DHARCH01"), default));
+        Assert.Equal("VALIDATION_ERROR", newActErr.Code);
+
+        // Deactivated catalog item is NOT flagged as a legacy mismatch.
+        var mismatches = await scenario.Catalog.GetMismatchesAsync(default);
+        Assert.DoesNotContain(mismatches, x => x.Faculty == "Khoa Lưu Trữ" || x.ClassName == "DHARCH01");
+
+        // Deactivate parent faculty: hides cls2 without overwriting cls2.IsActive; blocks reactivating cls1.
+        await scenario.Catalog.SetFacultyStatusAsync(fac.Id, false, default);
+        Assert.Empty(await scenario.Catalog.ListClassesAsync(fac.Id, includeInactive: false, default));
+        var dupInactiveFac = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Catalog.CreateFacultyAsync(new("khoa lưu trữ"), default));
+        Assert.Equal(409, dupInactiveFac.Status);
+        Assert.Contains("Kích hoạt lại", dupInactiveFac.Message);
+
+        var reactivateUnderInactiveFac = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Catalog.SetClassStatusAsync(cls1.Id, true, default));
+        Assert.Equal(409, reactivateUnderInactiveFac.Status);
+        Assert.Equal("FACULTY_INACTIVE", reactivateUnderInactiveFac.Code);
+
+        // Reactivating parent faculty restores cls2 automatically while keeping cls1 inactive until explicitly reactivated.
+        await scenario.Catalog.SetFacultyStatusAsync(fac.Id, true, default);
+        var activeAfterRestore = await scenario.Catalog.ListClassesAsync(fac.Id, includeInactive: false, default);
+        var restoredOnly = Assert.Single(activeAfterRestore);
+        Assert.Equal(cls2.Id, restoredOnly.Id);
+
+        var reactivatedCls = await scenario.Catalog.SetClassStatusAsync(cls1.Id, true, default);
+        Assert.True(reactivatedCls.IsActive);
+    }
 }

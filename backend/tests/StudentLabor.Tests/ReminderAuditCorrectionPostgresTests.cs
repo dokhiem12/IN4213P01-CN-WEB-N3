@@ -170,6 +170,57 @@ public sealed class ReminderAuditCorrectionPostgresTests(ApiTestFixture fixture)
         Assert.Equal($"{className} · {facultyName}", clsLog.Target);
     }
 
+    [Fact]
+    public async Task CatalogStatusToggleAndHardDeleteAreAuditedWithPreservedNames()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var facultyName = $"Khoa Audit {suffix}";
+        var className = $"LOPAU{suffix}";
+
+        (await Post("admin", "/api/admin/catalog/faculties", new { name = facultyName })).EnsureSuccessStatusCode();
+        var facultyId = await Database.Use<LaborDbContext, Guid>(db =>
+            db.Faculties.Where(x => x.Name == facultyName).Select(x => x.Id).SingleAsync());
+
+        (await Post("admin", "/api/admin/catalog/classes", new { facultyId, name = className })).EnsureSuccessStatusCode();
+        var classId = await Database.Use<LaborDbContext, Guid>(db =>
+            db.AcademicClasses.Where(x => x.FacultyId == facultyId && x.Name == className).Select(x => x.Id).SingleAsync());
+
+        (await Send(HttpMethod.Put, "admin", $"/api/admin/catalog/classes/{classId}/status", new { isActive = false }))
+            .EnsureSuccessStatusCode();
+        (await Send(HttpMethod.Put, "admin", $"/api/admin/catalog/classes/{classId}/status", new { isActive = true }))
+            .EnsureSuccessStatusCode();
+        (await Send(HttpMethod.Delete, "admin", $"/api/admin/catalog/classes/{classId}"))
+            .EnsureSuccessStatusCode();
+
+        (await Send(HttpMethod.Put, "admin", $"/api/admin/catalog/faculties/{facultyId}/status", new { isActive = false }))
+            .EnsureSuccessStatusCode();
+        (await Send(HttpMethod.Put, "admin", $"/api/admin/catalog/faculties/{facultyId}/status", new { isActive = true }))
+            .EnsureSuccessStatusCode();
+        (await Send(HttpMethod.Delete, "admin", $"/api/admin/catalog/faculties/{facultyId}"))
+            .EnsureSuccessStatusCode();
+
+        var logs = await Database.Use<AuditService, Page<AuditRow>>(s =>
+            s.ListAsync(new AuditFilter(Category: "Danh mục"), default));
+
+        var clsStatusLogs = logs.Items.Where(x => x.TargetId == classId && x.Action == "Đổi trạng thái lớp").ToList();
+        Assert.Equal(2, clsStatusLogs.Count);
+        Assert.Contains(clsStatusLogs, x => x.Reason == $"Ngừng sử dụng lớp: {className} · {facultyName}");
+        Assert.Contains(clsStatusLogs, x => x.Reason == $"Kích hoạt lại lớp: {className} · {facultyName}");
+
+        var clsDeleteLog = Assert.Single(logs.Items, x => x.TargetId == classId && x.Action == "Xóa lớp");
+        Assert.Null(clsDeleteLog.Target);
+        Assert.Equal($"Lớp: {className} · {facultyName}", clsDeleteLog.Reason);
+
+        var facStatusLogs = logs.Items.Where(x => x.TargetId == facultyId && x.Action == "Đổi trạng thái khoa").ToList();
+        Assert.Equal(2, facStatusLogs.Count);
+        Assert.Contains(facStatusLogs, x => x.Reason == $"Ngừng sử dụng khoa: {facultyName}");
+        Assert.Contains(facStatusLogs, x => x.Reason == $"Kích hoạt lại khoa: {facultyName}");
+
+        var facDeleteLog = Assert.Single(logs.Items, x => x.TargetId == facultyId && x.Action == "Xóa khoa");
+        Assert.Null(facDeleteLog.Target);
+        Assert.Equal($"Khoa: {facultyName}", facDeleteLog.Reason);
+    }
+
     private async Task<HttpResponseMessage> Send(HttpMethod method, string username, string path, object? body = null)
     {
         var login = await fixture.LoginAsync(username);

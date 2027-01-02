@@ -324,22 +324,62 @@ public sealed class StudentsAdminController(IdentityService service, Registratio
 public sealed class CatalogAdminController(AcademicCatalogService service) : AuthenticatedController
 {
     [HttpGet("faculties")]
-    public Task<IReadOnlyList<AcademicFacultyDto>> Faculties(CancellationToken ct) =>
-        service.ListFacultiesAsync(ct);
+    public Task<IReadOnlyList<AcademicFacultyDto>> Faculties(bool includeInactive = false, CancellationToken ct = default) =>
+        service.ListFacultiesAsync(includeInactive, ct);
 
     [HttpPost("faculties")]
     [Audit("Danh mục", "Tạo khoa", "faculty")]
     public Task<AcademicFacultyDto> CreateFaculty(CreateFacultyInput input, CancellationToken ct) =>
         service.CreateFacultyAsync(input, ct);
 
+    [HttpPut("faculties/{id:guid}/status")]
+    [Audit("Danh mục", "Đổi trạng thái khoa", "faculty")]
+    public async Task<AcademicFacultyDto> SetFacultyStatus(Guid id, SetCatalogStatusInput input, CancellationToken ct)
+    {
+        var updated = await service.SetFacultyStatusAsync(id, input.IsActive, ct);
+        HttpContext.Items[AuditAttribute.NoteKey] = updated.IsActive
+            ? $"Kích hoạt lại khoa: {updated.Name}"
+            : $"Ngừng sử dụng khoa: {updated.Name}";
+        return updated;
+    }
+
+    [HttpDelete("faculties/{id:guid}")]
+    [Audit("Danh mục", "Xóa khoa", "faculty")]
+    public async Task<IActionResult> DeleteFaculty(Guid id, CancellationToken ct)
+    {
+        HttpContext.Items[AuditAttribute.NoteKey] = "Khoa: " + await service.DeleteFacultyAsync(id, ct);
+        return NoContent();
+    }
+
     [HttpGet("classes")]
-    public Task<IReadOnlyList<AcademicClassDto>> Classes(Guid? facultyId = null, CancellationToken ct = default) =>
-        service.ListClassesAsync(facultyId, ct);
+    public Task<IReadOnlyList<AcademicClassDto>> Classes(Guid? facultyId = null, bool includeInactive = false,
+        CancellationToken ct = default) =>
+        service.ListClassesAsync(facultyId, includeInactive, ct);
 
     [HttpPost("classes")]
     [Audit("Danh mục", "Tạo lớp", "class")]
     public Task<AcademicClassDto> CreateClass(CreateClassInput input, CancellationToken ct) =>
         service.CreateClassAsync(input, ct);
+
+    [HttpPut("classes/{id:guid}/status")]
+    [Audit("Danh mục", "Đổi trạng thái lớp", "class")]
+    public async Task<AcademicClassDto> SetClassStatus(Guid id, SetCatalogStatusInput input, CancellationToken ct)
+    {
+        var updated = await service.SetClassStatusAsync(id, input.IsActive, ct);
+        var label = $"{updated.Name} · {updated.FacultyName}";
+        HttpContext.Items[AuditAttribute.NoteKey] = updated.IsActive
+            ? $"Kích hoạt lại lớp: {label}"
+            : $"Ngừng sử dụng lớp: {label}";
+        return updated;
+    }
+
+    [HttpDelete("classes/{id:guid}")]
+    [Audit("Danh mục", "Xóa lớp", "class")]
+    public async Task<IActionResult> DeleteClass(Guid id, CancellationToken ct)
+    {
+        HttpContext.Items[AuditAttribute.NoteKey] = "Lớp: " + await service.DeleteClassAsync(id, ct);
+        return NoContent();
+    }
 
     [HttpGet("mismatches")]
     public Task<IReadOnlyList<CatalogMismatchDto>> Mismatches(CancellationToken ct) =>

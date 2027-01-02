@@ -41,8 +41,8 @@ export function Students({ session }: { session: Session }) {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
 
-  const facultiesRes = useData<AcademicFaculty[]>("admin/catalog/faculties", session);
-  const classesRes = useData<AcademicClass[]>("admin/catalog/classes", session);
+  const facultiesRes = useData<AcademicFaculty[]>("admin/catalog/faculties?includeInactive=true", session);
+  const classesRes = useData<AcademicClass[]>("admin/catalog/classes?includeInactive=true", session);
   const faculties = Array.isArray(facultiesRes.data) ? facultiesRes.data : [];
   const allClasses = Array.isArray(classesRes.data) ? classesRes.data : [];
 
@@ -175,7 +175,7 @@ export function Students({ session }: { session: Session }) {
             {hasLegacyFaculty && <option value={faculty}>{faculty}</option>}
             {faculties.map((f) => (
               <option key={f.id} value={f.name}>
-                {facultyName(f.name)}
+                {f.isActive === false ? `${facultyName(f.name)} (Ngừng sử dụng)` : facultyName(f.name)}
               </option>
             ))}
           </select>
@@ -188,7 +188,7 @@ export function Students({ session }: { session: Session }) {
             {hasLegacyClass && <option value={className}>{className}</option>}
             {visibleClasses.map((c) => (
               <option key={c.id} value={c.name}>
-                {c.name}
+                {c.isActive === false || c.facultyIsActive === false ? `${c.name} (Ngừng sử dụng)` : c.name}
               </option>
             ))}
           </select>
