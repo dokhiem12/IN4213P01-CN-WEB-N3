@@ -54,7 +54,9 @@ public sealed record StudentImportConfirmDto(
     int CreatedCount,
     IReadOnlyList<StudentImportCredentialDto> Credentials);
 
-public sealed record StudentImportSettings(string? DefaultInitialPassword = null);
+public sealed record StudentImportSettings(
+    string? DefaultInitialPassword = null,
+    string? DefaultUsernameDomain = null);
 
 public interface IStudentExcelCodec
 {
@@ -215,6 +217,7 @@ public sealed class StudentImportService(
                 g => g.Key,
                 g => g.ToDictionary(c => c.Name.ToLowerInvariant(), c => c, StringComparer.Ordinal));
 
+        var defaultDomain = ResolveDefaultDomain();
         var normalizedCodes = new List<string>(rawRows.Count);
         var normalizedUsernames = new List<string>(rawRows.Count);
         var codeCounts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -227,9 +230,13 @@ public sealed class StudentImportService(
             {
                 normalizedCodes.Add(code);
                 codeCounts[code] = codeCounts.GetValueOrDefault(code) + 1;
-                var username = code.ToLowerInvariant();
-                normalizedUsernames.Add(username);
-                usernameCounts[username] = usernameCounts.GetValueOrDefault(username) + 1;
+            }
+
+            var (candidateUsername, _) = ResolveCandidateUsername(code, row.SchoolEmail, defaultDomain);
+            if (candidateUsername.Length is > 0 and <= 100)
+            {
+                normalizedUsernames.Add(candidateUsername);
+                usernameCounts[candidateUsername] = usernameCounts.GetValueOrDefault(candidateUsername) + 1;
             }
         }
 
@@ -251,21 +258,23 @@ public sealed class StudentImportService(
             void AddErr(string field, string reason) => rowErrors.Add(new(row.RowNumber, field, reason));
 
             var code = row.StudentCode.Trim().ToUpperInvariant();
-            var username = code.ToLowerInvariant();
+            var codeValid = true;
             if (code.Length is 0 or > 40)
+            {
+                codeValid = false;
                 AddErr("MaSinhVien", "Mã sinh viên bắt buộc, từ 1 đến 40 ký tự.");
+            }
             else if (code.Any(char.IsControl) || code.Any(char.IsWhiteSpace))
+            {
+                codeValid = false;
                 AddErr("MaSinhVien", "Mã sinh viên không được chứa khoảng trắng hoặc ký tự điều khiển.");
+            }
             else
             {
                 if (codeCounts.GetValueOrDefault(code) > 1)
                     AddErr("MaSinhVien", $"Mã sinh viên \"{code}\" bị trùng trong tệp Excel.");
                 if (existingCodes.Contains(code))
                     AddErr("MaSinhVien", $"Mã sinh viên \"{code}\" đã tồn tại trong hệ thống.");
-                if (usernameCounts.GetValueOrDefault(username) > 1 && codeCounts.GetValueOrDefault(code) <= 1)
-                    AddErr("MaSinhVien", $"Tên đăng nhập \"{username}\" bị trùng trong tệp Excel.");
-                if (existingUsernames.Contains(username))
-                    AddErr("MaSinhVien", $"Tên đăng nhập \"{username}\" đã tồn tại trong hệ thống.");
             }
 
             var fullName = row.FullName.Trim();
@@ -315,6 +324,36 @@ public sealed class StudentImportService(
             var gender = ParseGender(row.Gender, AddErr);
             var email = ValidateEmail(row.SchoolEmail, AddErr);
             var phone = ValidatePhone(row.Phone, AddErr);
+
+            var hasRawEmail = !string.IsNullOrWhiteSpace(row.SchoolEmail);
+            var usernameFromEmail = email is not null;
+            var username = usernameFromEmail
+                ? email!.ToLowerInvariant()
+                : !hasRawEmail && codeValid
+                    ? $"{code.ToLowerInvariant()}@{defaultDomain}"
+                    : "";
+
+            if (username.Length > 100)
+            {
+                AddErr(
+                    usernameFromEmail ? "EmailTruong" : "MaSinhVien",
+                    usernameFromEmail
+                        ? "Email trường dùng làm tên đăng nhập tối đa 100 ký tự."
+                        : "Tên đăng nhập sinh từ mã sinh viên vượt quá 100 ký tự.");
+            }
+            else if (username.Length > 0)
+            {
+                var usernameField = usernameFromEmail ? "EmailTruong" : "MaSinhVien";
+                if (usernameCounts.GetValueOrDefault(username) > 1 &&
+                    (usernameFromEmail || codeCounts.GetValueOrDefault(code) <= 1))
+                {
+                    AddErr(usernameField, $"Tên đăng nhập \"{username}\" bị trùng trong tệp Excel.");
+                }
+                if (existingUsernames.Contains(username))
+                {
+                    AddErr(usernameField, $"Tên đăng nhập \"{username}\" đã tồn tại trong hệ thống.");
+                }
+            }
 
             var isValid = rowErrors.Count == 0;
             if (!isValid)
@@ -377,12 +416,43 @@ public sealed class StudentImportService(
         }
     }
 
+    private string ResolveDefaultDomain()
+    {
+        var raw = settings?.DefaultUsernameDomain?.Trim().TrimStart('@');
+        return string.IsNullOrWhiteSpace(raw) ? "student.dthu.edu.vn" : raw.ToLowerInvariant();
+    }
+
+    private static (string Username, bool FromEmail) ResolveCandidateUsername(
+        string normalizedCode, string? rawEmail, string defaultDomain)
+    {
+        if (!string.IsNullOrWhiteSpace(rawEmail))
+        {
+            var trimmed = rawEmail.Trim();
+            if (trimmed.Length <= 254 && !trimmed.Any(char.IsControl) && IsValidEmailAddress(trimmed))
+                return (trimmed.ToLowerInvariant(), true);
+            return ("", true);
+        }
+
+        if (normalizedCode.Length is > 0 and <= 40 &&
+            !normalizedCode.Any(char.IsControl) && !normalizedCode.Any(char.IsWhiteSpace))
+        {
+            return ($"{normalizedCode.ToLowerInvariant()}@{defaultDomain}", false);
+        }
+
+        return ("", false);
+    }
+
+    private static bool IsValidEmailAddress(string email) =>
+        MailAddress.TryCreate(email, out var parsed) &&
+        parsed.Address == email &&
+        parsed.Host.Contains('.') &&
+        !email.Any(char.IsWhiteSpace);
+
     private static string? ValidateEmail(string? raw, Action<string, string> addError)
     {
         var email = OptionalText(raw, 254, "EmailTruong", addError);
         if (email is null) return null;
-        if (!MailAddress.TryCreate(email, out var parsed) ||
-            parsed.Address != email || !parsed.Host.Contains('.') || email.Any(char.IsWhiteSpace))
+        if (!IsValidEmailAddress(email))
         {
             addError("EmailTruong", "Địa chỉ email không hợp lệ.");
             return null;

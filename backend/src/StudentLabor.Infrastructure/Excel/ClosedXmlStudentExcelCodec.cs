@@ -51,7 +51,7 @@ public sealed class ClosedXmlStudentExcelCodec : IStudentExcelCodec
         {
             ("Cột bắt buộc", "MaSinhVien, HoTen, Khoa, Lop"),
             ("Cột tùy chọn", "NganhHoc, KhoaHoc, GioiTinh, EmailTruong, SoDienThoai"),
-            ("Tên đăng nhập", "Hệ thống tự dùng MaSinhVien (chữ thường) làm tên đăng nhập và kiểm tra trùng cả mã sinh viên lẫn tên đăng nhập."),
+            ("Tên đăng nhập", "Hệ thống dùng EmailTruong (chữ thường) nếu có nhập, hoặc tự tạo dạng {MaSinhVien}@student.dthu.edu.vn (chữ thường) và kiểm tra trùng cả mã sinh viên lẫn tên đăng nhập."),
             ("Khoa & Lớp", "Phải khớp chính xác với danh mục Khoa/Lớp đang hoạt động trong hệ thống."),
             ("Giới tính", "Để trống hoặc nhập 'Nam' / 'Nữ'."),
             ("Email trường", "Email nhập từ Excel được lưu ở trạng thái CHƯA xác minh."),

@@ -74,8 +74,13 @@ public static class DependencyInjection
         services.AddScoped<IIdentityRepository, IdentityRepository>();
         services.AddScoped<IStudentImportRepository, StudentImportRepository>();
         services.AddSingleton<IStudentExcelCodec, ClosedXmlStudentExcelCodec>();
-        services.AddSingleton(sp => new StudentImportSettings(
-            sp.GetRequiredService<IConfiguration>()["StudentImport:DefaultInitialPassword"]));
+        services.AddSingleton(sp =>
+        {
+            var cfg = sp.GetRequiredService<IConfiguration>();
+            return new StudentImportSettings(
+                cfg["StudentImport:DefaultInitialPassword"],
+                cfg["StudentImport:DefaultUsernameDomain"]);
+        });
         services.AddScoped<StudentImportService>();
         services.AddScoped<IAcademicCatalogRepository, AcademicCatalogRepository>();
         services.AddScoped<AcademicCatalogService>();

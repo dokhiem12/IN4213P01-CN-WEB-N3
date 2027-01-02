@@ -132,6 +132,7 @@ public sealed class StudentImportPostgresTests(ApiTestFixture fixture) : IClassF
         Assert.Equal(40, confirmed.Credentials.Count);
 
         var firstCred = confirmed.Credentials[0];
+        Assert.Equal("excel.demo.1@example.edu.vn", firstCred.Username);
         var loginRes = await fixture.Client.PostAsJsonAsync("/api/auth/login", new LoginInput(firstCred.Username, firstCred.InitialPassword));
         loginRes.EnsureSuccessStatusCode();
 
