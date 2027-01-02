@@ -240,6 +240,13 @@ public sealed class StudentsAdminController(IdentityService service, Registratio
         registrations.AdminHistoryAsync(id, status, page, ct, reviewedOnly);
     [HttpPost] [Audit("Sinh viên", "Tạo hồ sơ", "student")] public Task<StudentDto> Create(StudentInput input, CancellationToken ct) => service.CreateAsync(input, ct);
     [HttpPut("{id:guid}")] [Audit("Sinh viên", "Sửa hồ sơ", "student")] public Task<StudentDto> Update(Guid id, StudentUpdate input, CancellationToken ct) => service.UpdateAsync(id, input, ct);
+    [HttpDelete("{id:guid}")]
+    [Audit("Sinh viên", "Xóa hồ sơ", "student")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        HttpContext.Items[AuditAttribute.NoteKey] = "Sinh viên: " + await service.DeleteAsync(id, ct);
+        return NoContent();
+    }
     [HttpPost("{id:guid}/verify-school-email")]
     [Audit("Sinh viên", "Xác minh email trường", "student")]
     public Task<StudentDto> VerifySchoolEmail(Guid id, CancellationToken ct) =>

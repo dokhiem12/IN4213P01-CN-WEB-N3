@@ -221,6 +221,64 @@ public sealed class ReminderAuditCorrectionPostgresTests(ApiTestFixture fixture)
         Assert.Equal($"Khoa: {facultyName}", facDeleteLog.Reason);
     }
 
+    [Fact]
+    public async Task DeleteStudentRemovesUnusedAccountAuditsNameAndBlocksWhenOperationalDataExists()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var unusedCode = $"DELOK{suffix}";
+        var unusedName = $"SV Nhập Nhầm {suffix}";
+
+        var createUnused = await Post("admin", "/api/admin/students", new
+        {
+            studentCode = unusedCode,
+            fullName = unusedName,
+            className = "DEMO01",
+            faculty = "CNTT (DEMO)",
+            username = unusedCode.ToLowerInvariant(),
+            initialPassword = "SafePassword123"
+        });
+        createUnused.EnsureSuccessStatusCode();
+        var unusedStudentId = await Database.Use<LaborDbContext, Guid>(db =>
+            db.Students.Where(x => x.StudentCode == unusedCode).Select(x => x.Id).SingleAsync());
+        var unusedUserId = await Database.Use<LaborDbContext, Guid>(db =>
+            db.Students.Where(x => x.Id == unusedStudentId).Select(x => x.UserId).SingleAsync());
+
+        // Delete unused student -> 204, both Student and UserAccount are removed.
+        var delUnused = await Send(HttpMethod.Delete, "admin", $"/api/admin/students/{unusedStudentId}");
+        Assert.Equal(HttpStatusCode.NoContent, delUnused.StatusCode);
+
+        var existsAfter = await Database.Use<LaborDbContext, bool>(async db =>
+            await db.Students.AnyAsync(x => x.Id == unusedStudentId) ||
+            await db.Users.AnyAsync(x => x.Id == unusedUserId));
+        Assert.False(existsAfter);
+
+        // Audit log records deletion and preserves code + full name in Reason.
+        var studentLogs = await Database.Use<AuditService, Page<AuditRow>>(s =>
+            s.ListAsync(new AuditFilter(Category: "Sinh viên"), default));
+        var deleteLog = Assert.Single(studentLogs.Items, x => x.TargetId == unusedStudentId && x.Action == "Xóa hồ sơ");
+        Assert.Null(deleteLog.Target);
+        Assert.Equal($"Sinh viên: {unusedCode} · {unusedName}", deleteLog.Reason);
+
+        // Missing student -> 404.
+        var missingRes = await Send(HttpMethod.Delete, "admin", $"/api/admin/students/{Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.NotFound, missingRes.StatusCode);
+
+        // Student with a registration -> 409 STUDENT_IN_USE and record remains intact.
+        var activeStudent = await Database.CreateStudent();
+        var activity = await Database.CreateActivity();
+        await Register(activeStudent, activity.Id);
+
+        var blockedRes = await Send(HttpMethod.Delete, "admin", $"/api/admin/students/{activeStudent.Id}");
+        Assert.Equal(HttpStatusCode.Conflict, blockedRes.StatusCode);
+        var blockedBody = await blockedRes.Content.ReadAsStringAsync();
+        Assert.Contains("STUDENT_IN_USE", blockedBody);
+        Assert.Contains("Khóa tài khoản", blockedBody);
+
+        var stillExists = await Database.Use<LaborDbContext, bool>(db =>
+            db.Students.AnyAsync(x => x.Id == activeStudent.Id));
+        Assert.True(stillExists);
+    }
+
     private async Task<HttpResponseMessage> Send(HttpMethod method, string username, string path, object? body = null)
     {
         var login = await fixture.LoginAsync(username);

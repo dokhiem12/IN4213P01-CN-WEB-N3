@@ -4,7 +4,7 @@ import { studentName, facultyName } from "@/lib/display-labels";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Building2, FileSpreadsheet, Search, UserPlus, Users, KeyRound, RotateCcw } from "lucide-react";
+import { Building2, FileSpreadsheet, Search, Trash2, UserPlus, Users, KeyRound, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeading } from "@/components/ui/page-heading";
@@ -12,6 +12,8 @@ import { StudentImportModal } from "@/features/student-import";
 import { AcademicCatalogModal } from "@/features/academic-catalog";
 import { useData } from "@/lib/use-data";
 import {
+  ApiError,
+  deleteStudent,
   laborCreditLabel,
   type AcademicClass,
   type AcademicFaculty,
@@ -40,6 +42,9 @@ export function Students({ session }: { session: Session }) {
   const listQuery = studentListQuery(query, page, faculty, className);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
+  const [actionMessage, setActionMessage] = useState("");
 
   const facultiesRes = useData<AcademicFaculty[]>("admin/catalog/faculties?includeInactive=true", session);
   const classesRes = useData<AcademicClass[]>("admin/catalog/classes?includeInactive=true", session);
@@ -113,6 +118,31 @@ export function Students({ session }: { session: Session }) {
   function handleClearFilters() {
     setSearch("");
     showList("", 1, "", "");
+  }
+
+  async function handleDeleteStudent(student: Student) {
+    if (deletingId) return;
+    const confirmed = window.confirm(
+      `Xóa vĩnh viễn hồ sơ sinh viên "${student.studentCode} — ${student.fullName}" và tài khoản đăng nhập? Thao tác này không thể hoàn tác.`,
+    );
+    if (!confirmed) return;
+
+    setDeletingId(student.id);
+    setActionError("");
+    setActionMessage("");
+    try {
+      await deleteStudent(student.id, session);
+      setActionMessage(`Đã xóa hồ sơ sinh viên "${student.studentCode} — ${student.fullName}".`);
+      reload();
+    } catch (failure) {
+      setActionError(
+        failure instanceof ApiError
+          ? failure.message
+          : "Không thể xóa sinh viên. Vui lòng thử lại.",
+      );
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   const totalCount = data ? (data.totalCount ?? data.items.length) : null;
@@ -206,6 +236,16 @@ export function Students({ session }: { session: Session }) {
           </p>
         )}
       </div>
+      {actionError && (
+        <p className="error" role="alert" style={{ marginBottom: 12 }}>
+          {actionError}
+        </p>
+      )}
+      {actionMessage && (
+        <p className="success" role="status" style={{ marginBottom: 12 }}>
+          {actionMessage}
+        </p>
+      )}
       <Feedback error={error} loading={!data} />
       {data && data.items.length === 0 && (
         <EmptyState icon={Users}>
@@ -254,12 +294,25 @@ export function Students({ session }: { session: Session }) {
                     </span>
                   </td>
                   <td role="cell" className="record-actions">
-                    <Link
-                      className="btn sm"
-                      href={"/admin/students/" + x.id + "/edit"}
-                    >
-                      Sửa
-                    </Link>
+                    <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                      <Link
+                        className="btn sm"
+                        href={"/admin/students/" + x.id + "/edit"}
+                      >
+                        Sửa
+                      </Link>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="sm danger-outline"
+                        disabled={deletingId !== null}
+                        aria-label={`Xóa sinh viên ${x.studentCode}`}
+                        onClick={() => void handleDeleteStudent(x)}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                        {deletingId === x.id ? "Đang xóa…" : "Xóa"}
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}

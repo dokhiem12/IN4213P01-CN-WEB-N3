@@ -114,6 +114,10 @@ public sealed class ChangePasswordTests
             SaveCount++;
             return Task.CompletedTask;
         }
+        public Task<StudentReferenceUsage> GetStudentUsageAsync(Guid studentId, Guid userId, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task RemoveStudentAndAccountAsync(Guid studentId, Guid userId, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FakeResultsReader : ILaborResultsReader
@@ -131,8 +135,8 @@ public sealed class ChangePasswordTests
 
     private sealed class FakeTokenIssuer : ITokenIssuer
     {
-        public LoginDto Issue(UserAccount account) =>
+        public LoginDto Issue(UserAccount account, string? fullName = null) =>
             new($"token:v{account.SessionVersion}", DateTimeOffset.UtcNow.AddMinutes(30),
-                new(account.Id, account.Username, account.Role));
+                new(account.Id, account.Username, account.Role, fullName));
     }
 }

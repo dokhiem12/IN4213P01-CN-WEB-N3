@@ -2,6 +2,7 @@ export type Account = {
   id: string;
   username: string;
   role: "Student" | "Admin";
+  fullName?: string | null;
 };
 export type Session = {
   accessToken: string;
@@ -625,6 +626,10 @@ export function setCatalogClassStatus(
 
 export function deleteCatalogClass(id: string, session: Session): Promise<void> {
   return api<void>(`admin/catalog/classes/${id}`, session, "DELETE");
+}
+
+export function deleteStudent(id: string, session: Session): Promise<void> {
+  return api<void>(`admin/students/${id}`, session, "DELETE");
 }
 
 export function listCatalogMismatches(session: Session): Promise<CatalogMismatch[]> {

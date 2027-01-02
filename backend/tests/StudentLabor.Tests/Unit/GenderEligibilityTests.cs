@@ -173,6 +173,14 @@ public sealed class GenderEligibilityTests
             return Task.CompletedTask;
         }
         public Task SaveStudentAsync(CancellationToken ct) => Task.CompletedTask;
+        public Task<StudentReferenceUsage> GetStudentUsageAsync(Guid studentId, Guid userId, CancellationToken ct) =>
+            Task.FromResult(new StudentReferenceUsage(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+        public Task RemoveStudentAndAccountAsync(Guid studentId, Guid userId, CancellationToken ct)
+        {
+            students.Remove(studentId);
+            accounts.Remove(userId);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakePasswords : IPasswordAdapter
@@ -183,6 +191,7 @@ public sealed class GenderEligibilityTests
 
     private sealed class FakeTokens : ITokenIssuer
     {
-        public LoginDto Issue(UserAccount account) => new("token", DateTimeOffset.UtcNow.AddHours(1), new(account.Id, account.Username, account.Role));
+        public LoginDto Issue(UserAccount account, string? fullName = null) =>
+            new("token", DateTimeOffset.UtcNow.AddHours(1), new(account.Id, account.Username, account.Role, fullName));
     }
 }
