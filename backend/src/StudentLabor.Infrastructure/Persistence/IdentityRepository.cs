@@ -26,10 +26,15 @@ public sealed class IdentityRepository(LaborDbContext db) : IIdentityRepository
     public Task<Student?> FindStudentAsync(Guid id, CancellationToken ct) =>
         db.Students.SingleOrDefaultAsync(x => x.Id == id, ct);
 
-    public async Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct)
+    public async Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct,
+        string? faculty = null, string? className = null)
     {
         if (search?.Length > 150)
             throw AppException.Invalid(new() { ["search"] = ["Tìm kiếm tối đa 150 ký tự."] });
+        if (faculty?.Length > 120)
+            throw AppException.Invalid(new() { ["faculty"] = ["Tên khoa tối đa 120 ký tự."] });
+        if (className?.Length > 100)
+            throw AppException.Invalid(new() { ["className"] = ["Tên lớp tối đa 100 ký tự."] });
         var query = db.Students.AsNoTracking();
         if (!string.IsNullOrEmpty(search))
         {
@@ -37,6 +42,17 @@ public sealed class IdentityRepository(LaborDbContext db) : IIdentityRepository
             query = query.Where(x => EF.Functions.ILike(x.StudentCode, pattern, "\\") ||
                 EF.Functions.ILike(x.FullName, pattern, "\\"));
         }
+        if (!string.IsNullOrEmpty(faculty))
+        {
+            var facultyLower = faculty.ToLowerInvariant();
+            query = query.Where(x => x.Faculty.ToLower() == facultyLower);
+        }
+        if (!string.IsNullOrEmpty(className))
+        {
+            var classLower = className.ToLowerInvariant();
+            query = query.Where(x => x.ClassName.ToLower() == classLower);
+        }
+        var totalCount = await query.CountAsync(ct);
         var rows = await (from student in query
                           orderby student.StudentCode
                           select new StudentDto(student.Id, student.StudentCode, student.FullName,
@@ -50,7 +66,7 @@ public sealed class IdentityRepository(LaborDbContext db) : IIdentityRepository
                               student.Major, student.Cohort, null, null, null, null, null, null, false, student.Gender,
                               null, student.LockedAt, student.LockReason))
             .Skip(Page<StudentDto>.Offset(page)).Take(Page<StudentDto>.Size + 1).ToListAsync(ct);
-        return Page<StudentDto>.From(rows, page);
+        return Page<StudentDto>.From(rows, page, totalCount);
     }
 
     public async Task AddStudentAsync(UserAccount account, Student student, CancellationToken ct)

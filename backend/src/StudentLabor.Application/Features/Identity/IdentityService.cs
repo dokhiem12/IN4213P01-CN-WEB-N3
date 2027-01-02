@@ -29,7 +29,8 @@ public interface IIdentityRepository
     Task<UserAccount?> FindTrackedAccountAsync(Guid id, CancellationToken ct);
     Task<Student?> FindStudentByUserAsync(Guid userId, CancellationToken ct);
     Task<Student?> FindStudentAsync(Guid id, CancellationToken ct);
-    Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct);
+    Task<Page<StudentDto>> ListStudentsAsync(string? search, int page, CancellationToken ct,
+        string? faculty = null, string? className = null);
     Task AddStudentAsync(UserAccount account, Student student, CancellationToken ct);
     Task SaveStudentAsync(CancellationToken ct);
 }
@@ -138,8 +139,39 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
             : throw new AppException("ACCOUNT_LOCKED", "Tài khoản đã bị khóa. Vui lòng liên hệ cán bộ phụ trách.", 403);
     }
 
-    public Task<Page<StudentDto>> ListAsync(string? search, int page, CancellationToken ct) =>
-        repository.ListStudentsAsync(search?.Trim(), page, ct);
+    public Task<Page<StudentDto>> ListAsync(string? search, int page, CancellationToken ct,
+        string? faculty = null, string? className = null)
+    {
+        var normalizedSearch = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        var normalizedFaculty = string.IsNullOrWhiteSpace(faculty) ? null : faculty.Trim();
+        var normalizedClass = string.IsNullOrWhiteSpace(className) ? null : className.Trim();
+
+        var validation = new InputValidation();
+        if (normalizedSearch is not null)
+        {
+            if (normalizedSearch.Length > 150)
+                validation.Add("search", "Tìm kiếm tối đa 150 ký tự.");
+            if (normalizedSearch.Any(char.IsControl))
+                validation.Add("search", "Tìm kiếm chứa ký tự không hợp lệ.");
+        }
+        if (normalizedFaculty is not null)
+        {
+            if (normalizedFaculty.Length > 120)
+                validation.Add("faculty", "Tên khoa tối đa 120 ký tự.");
+            if (normalizedFaculty.Any(char.IsControl))
+                validation.Add("faculty", "Tên khoa chứa ký tự không hợp lệ.");
+        }
+        if (normalizedClass is not null)
+        {
+            if (normalizedClass.Length > 100)
+                validation.Add("className", "Tên lớp tối đa 100 ký tự.");
+            if (normalizedClass.Any(char.IsControl))
+                validation.Add("className", "Tên lớp chứa ký tự không hợp lệ.");
+        }
+        validation.Check();
+
+        return repository.ListStudentsAsync(normalizedSearch, page, ct, normalizedFaculty, normalizedClass);
+    }
 
     public async Task<StudentDto> FindAsync(Guid id, CancellationToken ct) =>
         await ToDtoAsync(await RequireByIdAsync(id, ct), ct);

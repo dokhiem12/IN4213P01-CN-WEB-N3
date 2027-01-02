@@ -14,7 +14,7 @@ public sealed class AppException(string code, string message, int status = 409,
     public static AppException Forbidden() => new("FORBIDDEN", "Bạn không có quyền thực hiện thao tác này.", 403);
 }
 
-public sealed record Page<T>(IReadOnlyList<T> Items, int PageNumber, bool HasMore)
+public sealed record Page<T>(IReadOnlyList<T> Items, int PageNumber, bool HasMore, int? TotalCount = null)
 {
     public const int Size = 20;
 
@@ -25,8 +25,8 @@ public sealed record Page<T>(IReadOnlyList<T> Items, int PageNumber, bool HasMor
         return (page - 1) * Size;
     }
 
-    public static Page<T> From(List<T> rows, int page) =>
-        new(rows.Take(Size).ToArray(), page, rows.Count > Size);
+    public static Page<T> From(List<T> rows, int page, int? totalCount = null) =>
+        new(rows.Take(Size).ToArray(), page, rows.Count > Size, totalCount);
 }
 
 public static class VietnamTime

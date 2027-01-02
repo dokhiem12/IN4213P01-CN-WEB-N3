@@ -183,7 +183,12 @@ function SchoolEmailVerificationToggle({
 
 export function StudentDetail({ session, studentId }: { session: Session; studentId: string }) {
   const params = useSearchParams();
-  const listQuery = studentListQuery(params.get("search") ?? "", Number(params.get("page")));
+  const listQuery = studentListQuery(
+    params.get("search") ?? "",
+    Number(params.get("page")),
+    params.get("faculty") ?? "",
+    params.get("className") ?? "",
+  );
   const [activeTab, setActiveTab] = useState(0);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState("");

@@ -77,4 +77,73 @@ public sealed class AcademicCatalogPostgresTests(ApiTestFixture fixture) : IClas
         Assert.Contains(mismatches, x => x.SourceType == "Student" && x.ClassName == "DHCNTT23A " && x.AffectedCount == 1);
         Assert.Contains(mismatches, x => x.SourceType == "Student" && x.ClassName == "DHCNTT23-A" && x.AffectedCount == 1);
     }
+
+    [Fact]
+    public async Task AdminStudentsListFiltersByFacultyClassSearchAndReturnsTotalCount()
+    {
+        var facA = "Khoa Lọc A " + Guid.NewGuid().ToString("N")[..6];
+        var facB = "Khoa Lọc B " + Guid.NewGuid().ToString("N")[..6];
+        var fARes = await Send(HttpMethod.Post, "/api/admin/catalog/faculties", body: new CreateFacultyInput(facA));
+        fARes.EnsureSuccessStatusCode();
+        var fA = (await fARes.Content.ReadFromJsonAsync<AcademicFacultyDto>(JsonOptions))!;
+
+        var fBRes = await Send(HttpMethod.Post, "/api/admin/catalog/faculties", body: new CreateFacultyInput(facB));
+        fBRes.EnsureSuccessStatusCode();
+        var fB = (await fBRes.Content.ReadFromJsonAsync<AcademicFacultyDto>(JsonOptions))!;
+
+        (await Send(HttpMethod.Post, "/api/admin/catalog/classes", body: new CreateClassInput(fA.Id, "FLTA01"))).EnsureSuccessStatusCode();
+        (await Send(HttpMethod.Post, "/api/admin/catalog/classes", body: new CreateClassInput(fA.Id, "FLTA02"))).EnsureSuccessStatusCode();
+        (await Send(HttpMethod.Post, "/api/admin/catalog/classes", body: new CreateClassInput(fB.Id, "FLTB01"))).EnsureSuccessStatusCode();
+
+        // Create 3 students in facA (2 in FLTA01, 1 in FLTA02) and 1 in facB (FLTB01).
+        var prefix = "FLT" + Guid.NewGuid().ToString("N")[..4].ToUpperInvariant();
+        async Task CreateSv(string code, string name, string cls, string fac)
+        {
+            var res = await Send(HttpMethod.Post, "/api/admin/students", body: new StudentInput(
+                code, name, cls, fac, code.ToLowerInvariant(), "test-only-password"));
+            res.EnsureSuccessStatusCode();
+        }
+        await CreateSv(prefix + "01", "Nguyễn Văn An", "FLTA01", facA);
+        await CreateSv(prefix + "02", "Trần Thị Bình", "FLTA01", facA);
+        await CreateSv(prefix + "03", "Nguyễn Văn Cường", "FLTA02", facA);
+        await CreateSv(prefix + "04", "Nguyễn Văn An", "FLTB01", facB);
+
+        async Task<StudentLabor.Application.Page<StudentDto>> GetList(string qs)
+        {
+            var res = await Send(HttpMethod.Get, "/api/admin/students" + qs);
+            res.EnsureSuccessStatusCode();
+            return (await res.Content.ReadFromJsonAsync<StudentLabor.Application.Page<StudentDto>>(JsonOptions))!;
+        }
+
+        // 1. Faculty-only (case-insensitive)
+        var byFac = await GetList("?faculty=" + Uri.EscapeDataString(facA.ToLowerInvariant()));
+        Assert.Equal(3, byFac.TotalCount);
+        Assert.Equal(3, byFac.Items.Count);
+        Assert.All(byFac.Items, s => Assert.Equal(facA, s.Faculty));
+
+        // 2. Class-only (case-insensitive)
+        var byClass = await GetList("?className=flta01");
+        Assert.Equal(2, byClass.TotalCount);
+        Assert.All(byClass.Items, s => Assert.Equal("FLTA01", s.ClassName));
+
+        // 3. Combined search + faculty + className (AND)
+        var combined = await GetList(
+            "?search=" + Uri.EscapeDataString("Nguyễn Văn") +
+            "&faculty=" + Uri.EscapeDataString(facA) +
+            "&className=FLTA01");
+        Assert.Equal(1, combined.TotalCount);
+        var only = Assert.Single(combined.Items);
+        Assert.Equal(prefix + "01", only.StudentCode);
+
+        // 4. Legacy / non-catalog filter value returns 200 with 0 results (never 400)
+        var legacy = await GetList("?faculty=" + Uri.EscapeDataString("Khoa Cũ Không Có") + "&className=LOPCU99");
+        Assert.Equal(0, legacy.TotalCount);
+        Assert.Empty(legacy.Items);
+
+        // 5. Overly long faculty or className returns 400 BadRequest
+        var tooLongFac = await Send(HttpMethod.Get, "/api/admin/students?faculty=" + new string('A', 121));
+        Assert.Equal(HttpStatusCode.BadRequest, tooLongFac.StatusCode);
+        var tooLongCls = await Send(HttpMethod.Get, "/api/admin/students?className=" + new string('B', 101));
+        Assert.Equal(HttpStatusCode.BadRequest, tooLongCls.StatusCode);
+    }
 }

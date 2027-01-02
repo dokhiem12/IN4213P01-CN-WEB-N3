@@ -25,6 +25,7 @@ async function openDashboard(page: Page, role: "Admin" | "Student") {
       registrationCount: 0, completedCount: 0, upcomingCount: 0, upcoming: [] } });
     if (path.endsWith("/completion")) return route.fulfill({ json: progress });
     if (path === "admin/students") return list([student]);
+    if (path === "admin/catalog/faculties" || path === "admin/catalog/classes") return route.fulfill({ json: [] });
     if (path === "admin/students/sv1" || path === "students/me") return route.fulfill({ json: student });
     const participant = { studentId: student.id, studentCode: student.studentCode, fullName: student.fullName };
     if (path === "admin/activities/a2") return route.fulfill({ json: { ...activity, id: "a2", status: "Completed" } });

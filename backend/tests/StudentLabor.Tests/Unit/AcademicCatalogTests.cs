@@ -113,4 +113,56 @@ public sealed class AcademicCatalogTests
         Assert.Equal("DHCNTT23A ", scenario.Store.ExtraStudents[0].ClassName);
         Assert.Equal("DHCNTT23-A", scenario.Store.ExtraStudents[1].ClassName);
     }
+
+    [Fact]
+    public async Task ListStudentsFiltersByFacultyClassAndSearchWithTotalCountAndInputValidation()
+    {
+        var scenario = new ApplicationScenario();
+        scenario.Store.ExtraStudents.AddRange([
+            new Student { UserId = Guid.NewGuid(), StudentCode = "SV101", FullName = "Nguyễn Văn An", Faculty = "Công nghệ thông tin", ClassName = "DHCNTT23A" },
+            new Student { UserId = Guid.NewGuid(), StudentCode = "SV102", FullName = "Trần Thị Bình", Faculty = "Công nghệ thông tin", ClassName = "DHCNTT23A" },
+            new Student { UserId = Guid.NewGuid(), StudentCode = "SV103", FullName = "Nguyễn Văn Cường", Faculty = "Công nghệ thông tin", ClassName = "DHCNTT23B" },
+            new Student { UserId = Guid.NewGuid(), StudentCode = "SV201", FullName = "Nguyễn Văn An", Faculty = "Kinh tế", ClassName = "DHKT23A" },
+            new Student { UserId = Guid.NewGuid(), StudentCode = "SV999", FullName = "SV Cũ", Faculty = "Khoa Cũ", ClassName = "LOPCU" }
+        ]);
+
+        // Faculty only (case-insensitive, trimmed)
+        var byFac = await scenario.Identity.ListAsync(null, 1, default, faculty: "  công nghệ thông tin  ");
+        Assert.Equal(3, byFac.TotalCount);
+        Assert.Equal(3, byFac.Items.Count);
+
+        // Class only
+        var byCls = await scenario.Identity.ListAsync(null, 1, default, className: "dhcntt23a");
+        Assert.Equal(2, byCls.TotalCount);
+
+        // Combined search + faculty + className (AND)
+        var combined = await scenario.Identity.ListAsync("Nguyễn Văn", 1, default, "Công nghệ thông tin", "DHCNTT23A");
+        Assert.Equal(1, combined.TotalCount);
+        Assert.Equal("SV101", Assert.Single(combined.Items).StudentCode);
+
+        // Legacy non-catalog faculty/class filter succeeds without 400
+        var legacy = await scenario.Identity.ListAsync(null, 1, default, "Khoa Cũ", "LOPCU");
+        Assert.Equal(1, legacy.TotalCount);
+        Assert.Equal("SV999", Assert.Single(legacy.Items).StudentCode);
+
+        var unknown = await scenario.Identity.ListAsync(null, 1, default, "Không Tồn Tại");
+        Assert.Equal(0, unknown.TotalCount);
+        Assert.Empty(unknown.Items);
+
+        // Overly long or control-character filters fail with 400 VALIDATION_ERROR
+        var longFac = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Identity.ListAsync(null, 1, default, faculty: new string('A', 121)));
+        Assert.Equal("VALIDATION_ERROR", longFac.Code);
+        Assert.Contains("faculty", longFac.FieldErrors!.Keys);
+
+        var longCls = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Identity.ListAsync(null, 1, default, className: new string('B', 101)));
+        Assert.Equal("VALIDATION_ERROR", longCls.Code);
+        Assert.Contains("className", longCls.FieldErrors!.Keys);
+
+        var badCtrl = await Assert.ThrowsAsync<AppException>(() =>
+            scenario.Identity.ListAsync(null, 1, default, faculty: "CNTT\0"));
+        Assert.Equal("VALIDATION_ERROR", badCtrl.Code);
+        Assert.Contains("faculty", badCtrl.FieldErrors!.Keys);
+    }
 }

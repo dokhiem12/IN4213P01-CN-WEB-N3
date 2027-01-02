@@ -8,7 +8,7 @@ export type Session = {
   expiresAt: string;
   account: Account;
 };
-export type Page<T> = { items: T[]; pageNumber: number; hasMore: boolean };
+export type Page<T> = { items: T[]; pageNumber: number; hasMore: boolean; totalCount?: number | null };
 export const enrollmentModes = {
   SelfRegistration: "Sinh viên tự đăng ký",
   Assigned: "Cán bộ gán danh sách",
