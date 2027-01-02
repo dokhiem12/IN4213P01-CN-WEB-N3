@@ -126,7 +126,7 @@ export function Corrections({ session }: { session: Session }) {
                   <span className="cell-title">{row.studentCode} · {row.fullName}</span>
                   <div className="cell-sub"><Link href={`/admin/activities/${row.activityId}/registrations`}>{row.activityTitle}</Link></div>
                 </td>
-                <td data-label="Thay đổi">{attendanceLabels[row.newAttendance]}: {row.oldSessions} → {row.newSessions} buổi</td>
+                <td data-label="Thay đổi">{`${attendanceLabels[row.newAttendance]}: ${row.oldSessions} → ${row.newSessions} buổi`}</td>
                 <td data-label="Lý do">{row.reason}
                   <div className="cell-sub">{row.createdByName} · {time(row.createdAt)}</div>
                 </td>

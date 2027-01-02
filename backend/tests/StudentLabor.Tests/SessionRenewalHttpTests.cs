@@ -92,6 +92,28 @@ public sealed class SessionRenewalHttpTests(ApiTestFixture fixture) : IClassFixt
         Assert.Equal("VALIDATION_ERROR", body.GetProperty("code").GetString());
     }
 
+    [Fact]
+    public async Task SixthFailedLoginReturns429WithRetryAfterHeaderAndJsonSeconds()
+    {
+        var username = "lockout.demo." + Guid.NewGuid().ToString("N")[..8];
+        for (var i = 0; i < 5; i++)
+        {
+            using var attempt = await fixture.Client.PostAsJsonAsync("/api/auth/login",
+                new { username, password = "wrong-password-123" });
+            Assert.Equal(HttpStatusCode.Unauthorized, attempt.StatusCode);
+        }
+
+        using var blocked = await fixture.Client.PostAsJsonAsync("/api/auth/login",
+            new { username, password = "wrong-password-123" });
+        Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+        Assert.True(blocked.Headers.TryGetValues("Retry-After", out var retryHeaders));
+        Assert.True(int.TryParse(retryHeaders.Single(), out var headerSeconds) && headerSeconds > 0);
+
+        var body = await blocked.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("TOO_MANY_LOGIN_ATTEMPTS", body.GetProperty("code").GetString());
+        Assert.True(body.GetProperty("retryAfterSeconds").GetInt32() > 0);
+    }
+
     // A real token signed by the fixture's key, as if the user had logged in some minutes ago.
     private async Task<string> TokenAsync(string username, int ageMinutes, int versionOffset = 0)
     {

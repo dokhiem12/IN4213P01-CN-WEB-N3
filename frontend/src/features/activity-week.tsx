@@ -55,8 +55,8 @@ function WeekSummary({ data, progress }: { data: WeekData; progress: LaborProgre
       </div>
       {total != null && (
         <div className="week-credits">
-          <div><strong>{formatSessions(total)} buổi đã công nhận</strong>
-            {required != null && <span>Mục tiêu {formatSessions(required)} buổi</span>}
+          <div><strong>{`${formatSessions(total)} buổi đã công nhận`}</strong>{" "}
+            {required != null && <span>{`Mục tiêu ${formatSessions(required)} buổi`}</span>}
           </div>
           {required != null && required > 0 && (
             <div className="week-meter" aria-hidden="true">
@@ -198,7 +198,7 @@ function WeekGrid({ start, today, items, session, onResult }: RegistrationProps 
         })}
       </div>
       <div className="week-key">
-        <span>Có thể đăng ký</span><span>Đã đăng ký</span><span>Không thể đăng ký</span>
+        <span>Có thể đăng ký</span>{" "}<span>Đã đăng ký</span>{" "}<span>Không thể đăng ký</span>
       </div>
       {!items.length && <p role="status">Không có đợt phù hợp trong 7 ngày này.</p>}
       <div ref={panel} aria-live="polite">
@@ -262,8 +262,8 @@ function SelectedActivity({ item, session, onResult }: RegistrationProps & { ite
         <h3>{activityTitle(a.title)}</h3>
         <span><MapPin size={15} aria-hidden="true" /> {activityLocation(a.location)}</span>
       </div>
-      <div><strong>{laborCreditLabel(a.creditSessions)}</strong><small>Mức công nhận</small></div>
-      <div><strong>{a.remainingSlots} chỗ</strong><small>còn lại trên {a.capacity}</small></div>
+      <div><strong>{laborCreditLabel(a.creditSessions)}</strong>{" "}<small>Mức công nhận</small></div>
+      <div><strong>{`${a.remainingSlots} chỗ`}</strong>{" "}<small>{`còn lại trên ${a.capacity}`}</small></div>
       <div className="week-actions">
         {item.available ? (
           <button className="btn" disabled={busy} onClick={register}>{busy ? "Đang đăng ký…" : "Đăng ký đợt này"}</button>

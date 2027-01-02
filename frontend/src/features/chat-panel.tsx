@@ -122,7 +122,9 @@ export function ChatPanel({ session }: { session: Session }) {
     { label: "Giấy xác nhận", question: "Khi đủ buổi thì nhận giấy xác nhận thế nào?" },
     { label: "Hỏi được gì?", question: "Bạn có thể giúp tôi những gì?" },
   ];
+  const aiUnavailable = Boolean(status && !status.configured);
   async function startWithPrompt(prompt: string) {
+    if (aiUnavailable || !status?.configured) return;
     setMessage(prompt);
     if (selected) composerInput.current?.focus();
     else await create();
@@ -160,7 +162,7 @@ export function ChatPanel({ session }: { session: Session }) {
               </option>
             ))}
           </select>
-          <Button variant="outline" disabled={busy} onClick={create}>
+          <Button variant="outline" disabled={busy || aiUnavailable} onClick={create}>
             <Plus size={15} strokeWidth={2} aria-hidden="true" />
             Hội thoại mới
           </Button>
@@ -355,7 +357,7 @@ export function ChatPanel({ session }: { session: Session }) {
                 key={question}
                 type="button"
                 className="prompt-chip"
-                disabled={busy || (!selected && !conversations && !error)}
+                disabled={busy || aiUnavailable || !status?.configured || (!selected && !conversations && !error)}
                 onClick={() => startWithPrompt(question)}
               >
                 <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -363,16 +365,25 @@ export function ChatPanel({ session }: { session: Session }) {
               </button>
             ))}
           </div>
+          {aiUnavailable && (
+            <p className="note-box" role="status" style={{ margin: "10px 0 0", fontSize: "13px" }}>
+              Trợ lý AI chưa được cấu hình nên tạm thời không thể gửi câu hỏi. Bạn vẫn có thể tra cứu và đăng ký tại{" "}
+              <Link href="/student/activities" className="underline">Đợt lao động</Link>.
+            </p>
+          )}
           {selected && (
             <form className="chat-composer" onSubmit={send}>
               <input
                 ref={composerInput}
                 aria-label="Câu hỏi"
                 value={message}
+                disabled={busy || aiUnavailable || !status?.configured}
                 onChange={(e) => setMessage(e.target.value)}
                 required
                 maxLength={4000}
-                placeholder="Nhập câu hỏi về đợt lao động, lịch cá nhân hoặc quy trình…"
+                placeholder={aiUnavailable
+                  ? "Trợ lý AI tạm ngưng do chưa được cấu hình."
+                  : "Nhập câu hỏi về đợt lao động, lịch cá nhân hoặc quy trình…"}
               />
               <Button disabled={busy || !status?.configured}>
                 <Send size={15} strokeWidth={2} aria-hidden="true" />

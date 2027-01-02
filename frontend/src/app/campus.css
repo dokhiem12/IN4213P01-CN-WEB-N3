@@ -354,7 +354,7 @@ a.code-chip:hover, a.cell-title:hover { text-decoration:underline }
   background: radial-gradient(circle at 102% -15%, #80e4aa29 0 20%, transparent 20.4% 28%, #70e4bc19 28.4% 40%, transparent 40.4%),
     linear-gradient(120deg, #093a34, #0a634d);
 }
-.profile-hours .hours { letter-spacing: -.025em; font-size: clamp(21px, 2vw, 29px) }
+.profile-hours .hours { letter-spacing: -0.01em; font-size: clamp(21px, 2vw, 29px) }
 
 .activity-detail-layout, .profile-layout { align-items: stretch }
 .profile-layout { margin-bottom: 20px }

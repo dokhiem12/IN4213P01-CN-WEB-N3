@@ -64,11 +64,11 @@ function StudentProfile({ session }: { session: Session }) {
             <section className="card profile-hours">
               <h2><Clock size={21} aria-hidden="true" /> Kết quả lao động</h2>
               <div className="credit-summary">
-                <strong className="hours">{laborCreditLabel(total)} đã công nhận</strong>
+                <strong className="hours">{`${laborCreditLabel(total)} đã công nhận`}</strong>
                 {required != null && required > 0 && total != null && (
                   <>
                     <progress aria-label="Tiến độ lao động" max={required} value={Math.min(total, required)} />
-                    <span>Mức cần đạt{progress.data?.isReduced ? " sau giảm" : ""} · {formatSessions(required)} buổi</span>
+                    <span>{`Mức cần đạt${progress.data?.isReduced ? " sau giảm" : ""} · ${formatSessions(required)} buổi`}</span>
                   </>
                 )}
                 {progress.data && <p>{completionStatuses[progress.data.status]}</p>}

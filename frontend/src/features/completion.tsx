@@ -36,12 +36,15 @@ function askRevokeReason(certificate: Certificate) {
 }
 
 function Requirement({ progress }: { progress: LaborProgress }) {
-  if (progress.requiredSessions == null) return <>{formatSessions(progress.totalRecognizedSessions)} buổi</>;
+  if (progress.requiredSessions == null) {
+    return <>{`${formatSessions(progress.totalRecognizedSessions)} buổi`}</>;
+  }
+  const reducedNote = progress.isReduced && progress.standardRequiredSessions != null
+    ? ` (đã giảm từ ${progress.standardRequiredSessions})`
+    : "";
   return (
     <>
-      {formatSessions(progress.totalRecognizedSessions)}/{progress.requiredSessions} buổi
-      {progress.isReduced && progress.standardRequiredSessions != null &&
-        ` (đã giảm từ ${progress.standardRequiredSessions})`}
+      {`${formatSessions(progress.totalRecognizedSessions)}/${progress.requiredSessions} buổi${reducedNote}`}
     </>
   );
 }
@@ -450,11 +453,10 @@ export function CertificatePrintView({ session, id }: { session: Session; id: st
               <dt>Nam</dt>
               <dd data-testid="certificate-male-count">{maleCount}</dd>
               <dt>Số buổi đã công nhận</dt>
-              <dd>{formatSessions(data.certificate.totalSessions)} buổi</dd>
+              <dd>{`${formatSessions(data.certificate.totalSessions)} buổi`}</dd>
               <dt>Mốc áp dụng tại thời điểm cấp</dt>
               <dd>
-                {data.certificate.requiredSessions} buổi
-                {data.isReduced ? " (áp dụng mức giảm lao động)" : ""}
+                {`${data.certificate.requiredSessions} buổi${data.isReduced ? " (áp dụng mức giảm lao động)" : ""}`}
               </dd>
             </dl>
 

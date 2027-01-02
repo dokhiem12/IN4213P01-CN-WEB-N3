@@ -93,9 +93,12 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = 429;
     options.OnRejected = (context, _) =>
     {
-        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
-            context.HttpContext.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
-                .ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+            : 60;
+        context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds
+            .ToString(System.Globalization.CultureInfo.InvariantCulture);
+        context.HttpContext.Items["RetryAfterSeconds"] = retryAfterSeconds;
         return ValueTask.CompletedTask;
     };
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
@@ -179,6 +182,8 @@ app.Use(async (context, next) =>
             known = new("VALIDATION_ERROR", "Dữ liệu chứa ký tự không hợp lệ.", 400);
         if (known is null) app.Logger.LogError("Unhandled request failure {TraceId} {ErrorType}", context.TraceIdentifier, error.GetType().Name);
         context.Response.StatusCode = known?.Status ?? 500;
+        if (known?.RetryAfterSeconds is { } retryAfter && retryAfter > 0)
+            context.Response.Headers.RetryAfter = retryAfter.ToString(System.Globalization.CultureInfo.InvariantCulture);
         await context.Response.WriteAsJsonAsync(new
         {
             type = "about:blank",
@@ -187,7 +192,8 @@ app.Use(async (context, next) =>
             code = known?.Code ?? "INTERNAL_ERROR",
             message = known?.Message ?? "Có lỗi hệ thống. Vui lòng thử lại.",
             traceId = context.TraceIdentifier,
-            fieldErrors = known?.FieldErrors
+            fieldErrors = known?.FieldErrors,
+            retryAfterSeconds = known?.RetryAfterSeconds
         });
     }
 });
@@ -195,6 +201,9 @@ app.UseCors();
 app.UseStatusCodePages(async context =>
 {
     var status = context.HttpContext.Response.StatusCode;
+    int? retryAfterSeconds = status == 429 && context.HttpContext.Items["RetryAfterSeconds"] is int seconds
+        ? seconds
+        : null;
     await context.HttpContext.Response.WriteAsJsonAsync(new {
         code = status switch
         {
@@ -209,10 +218,13 @@ app.UseStatusCodePages(async context =>
             401 => "Vui lòng đăng nhập.",
             403 => "Bạn không có quyền truy cập.",
             413 => "Dữ liệu gửi lên vượt quá dung lượng cho phép.",
-            429 => "Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.",
+            429 => retryAfterSeconds is > 0
+                ? $"Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau {retryAfterSeconds} giây."
+                : "Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.",
             _ => "Yêu cầu chưa thể xử lý."
         },
-        traceId = context.HttpContext.TraceIdentifier
+        traceId = context.HttpContext.TraceIdentifier,
+        retryAfterSeconds
     });
 });
 app.UseAuthentication();

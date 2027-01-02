@@ -27,11 +27,25 @@ public sealed class EmptyDashboardTests
             foreach (var field in new[] { "studentCount", "activityCount", "registrationCount", "completedCount" })
                 Assert.Equal(0, admin.GetProperty(field).GetInt32());
             Assert.Equal(0, admin.GetProperty("recentActivities").GetArrayLength());
+            Assert.Equal(0, admin.GetProperty("phaseCounts").GetProperty("open").GetInt32());
             using var created = await client.PostAsJsonAsync("/api/admin/students", new
             { studentCode = "EMPTY-DEMO", fullName = "Empty TEST DEMO", className = "DEMO01", faculty = "DEMO", username = "empty.demo", initialPassword = "Generated-test-password" });
             created.EnsureSuccessStatusCode();
+            // Create 8 open activities and verify system-wide phaseCounts.open == 8 while recentActivities stays capped at 6.
+            for (var i = 0; i < 8; i++)
+            {
+                var start = database.Clock.GetUtcNow().AddDays(3 + i);
+                while (StudentLabor.Domain.LaborCalendar.OverlapsReservedTime(start, start.AddHours(2))) start = start.AddDays(1);
+                var act = await database.Use<StudentLabor.Application.Features.Activities.ActivityService, StudentLabor.Application.Features.Activities.ActivityDto>(
+                    s => s.CreateAsync(database.AdminId, new("Đợt Dashboard " + i, "Mô tả", "Khu A", start, start.AddHours(2), 1, 10), default));
+                await database.Use<StudentLabor.Application.Features.Activities.ActivityService, StudentLabor.Application.Features.Activities.ActivityDto>(
+                    s => s.TransitionAsync(act.Id, StudentLabor.Domain.ActivityStatus.Open, default));
+            }
             var changed = await client.GetFromJsonAsync<JsonElement>("/api/admin/dashboard");
             Assert.Equal(1, changed.GetProperty("studentCount").GetInt32());
+            Assert.Equal(8, changed.GetProperty("activityCount").GetInt32());
+            Assert.Equal(6, changed.GetProperty("recentActivities").GetArrayLength());
+            Assert.Equal(8, changed.GetProperty("phaseCounts").GetProperty("open").GetInt32());
             await HttpAcceptance.Login(client, "empty.demo", "Generated-test-password");
             var dashboard = await client.GetFromJsonAsync<JsonElement>("/api/students/me/dashboard");
             foreach (var field in new[] { "totalRecognizedSessions", "completedCount", "registrationCount", "upcomingCount" })

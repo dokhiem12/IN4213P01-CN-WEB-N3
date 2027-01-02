@@ -868,7 +868,7 @@ main {
 .detail-metrics strong {
   display: block;
   font-size: 21px;
-  letter-spacing: -.04em;
+  letter-spacing: -0.015em;
   color: var(--accent-deep);
 }
 

@@ -41,6 +41,40 @@ public sealed class LaborReportTests
         Assert.Null(report.AbsenceRate);
         Assert.Null(report.CancellationRate);
     }
+
+    [Fact]
+    public async Task FutureYearBeyondClockCurrentYearIsRejected()
+    {
+        var clock = new ControlledClock { Now = new DateTimeOffset(2027, 1, 2, 2, 0, 0, TimeSpan.Zero) };
+        var repo = new StubLaborReportRepository();
+        var service = new LaborReportService(repo, new LaborProgressPolicy(18), clock);
+
+        var futureError = await Assert.ThrowsAsync<AppException>(() =>
+            service.GetAsync(null, null, null, 2099, 1, default));
+        Assert.Equal("VALIDATION_ERROR", futureError.Code);
+        Assert.Equal(400, futureError.Status);
+        Assert.Contains("year", futureError.FieldErrors!.Keys);
+
+        var nextYearError = await Assert.ThrowsAsync<AppException>(() =>
+            service.GetAsync(null, null, null, 2028, 1, default));
+        Assert.Equal("VALIDATION_ERROR", nextYearError.Code);
+
+        var ok = await service.GetAsync(null, null, null, 2027, 1, default);
+        Assert.Equal(2027, ok.Year);
+    }
+
+    private sealed class StubLaborReportRepository : ILaborReportRepository
+    {
+        public Task<LaborReport> ReadAsync(LaborReportFilter filter, int? defaultRequiredSessions,
+            DateTimeOffset fromInclusive, DateTimeOffset toExclusive, CancellationToken ct) =>
+            Task.FromResult(new LaborReport(
+                filter.Year,
+                new LaborReportSummary(0, 0, 0, 0),
+                [], [], [], [],
+                new LaborOutcomeSummary(0, 0, 0, 0),
+                new Page<StudentShortfall>([], 1, false),
+                new LaborReportOptions([], [], [])));
+    }
 }
 
 [Trait("Category", "Postgres")]

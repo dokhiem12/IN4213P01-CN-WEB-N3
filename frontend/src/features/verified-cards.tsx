@@ -16,17 +16,19 @@ export function VerifiedCards({ json }: { json: string }) {
       {cards.filter((card) => card.kind !== "hours").map((card, index) =>
         card.kind === "laborTotals" ? (
           <p key={index}>
-            <strong>{laborCreditLabel(Number(card.data.totalRecognizedSessions))}</strong> ·{" "}
-            {String(card.data.completedCount)} đợt hoàn thành
+            <strong>{laborCreditLabel(Number(card.data.totalRecognizedSessions))}</strong>
+            {` · ${String(card.data.completedCount)} đợt hoàn thành`}
             {typeof card.data.requiredSessions === "number" && typeof card.data.remainingSessions === "number" && (
               <>
                 <br />
-                Mốc tham khảo {card.data.requiredSessions} buổi · {card.data.remainingSessions === 0
-                  ? "Đã đủ buổi"
-                  : `Còn thiếu ${formatSessions(card.data.remainingSessions)} buổi`}
+                {`Mốc tham khảo ${card.data.requiredSessions} buổi · ${
+                  card.data.remainingSessions === 0
+                    ? "Đã đủ buổi"
+                    : `Còn thiếu ${formatSessions(card.data.remainingSessions)} buổi`
+                }`}
               </>
             )}
-            {card.data.requiredSessions === null && <> · Chưa cấu hình mốc cần đạt</>}
+            {card.data.requiredSessions === null && " · Chưa cấu hình mốc cần đạt"}
           </p>
         ) : (
           <div key={index}>
@@ -52,7 +54,7 @@ export function VerifiedCards({ json }: { json: string }) {
                 {item.remainingSlots !== undefined && (
                   <>
                     <br />
-                    {String(item.remainingSlots)} chỗ còn lại
+                    {`${String(item.remainingSlots)} chỗ còn lại`}
                   </>
                 )}
                 {typeof item.location === "string" && (

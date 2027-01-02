@@ -29,7 +29,7 @@ public sealed class FeedbackService(IFeedbackRepository repository, IdentityServ
     public Task<Page<FeedbackItem>> InboxAsync(bool? replied, int page, CancellationToken ct) =>
         repository.ListAsync(null, replied, page, ct);
 
-    public async Task SubmitAsync(Guid userId, FeedbackInput input, CancellationToken ct)
+    public async Task<FeedbackItem> SubmitAsync(Guid userId, FeedbackInput input, CancellationToken ct)
     {
         var student = await identity.RequireStudentAsync(userId, ct);
         var validation = new InputValidation();
@@ -50,6 +50,9 @@ public sealed class FeedbackService(IFeedbackRepository repository, IdentityServ
                 item.Id,
                 ct);
         }
+        return new FeedbackItem(
+            item.Id, student.StudentCode, student.FullName, null, null, null,
+            item.Message, item.SubmittedAt, null, null, null);
     }
 
     public async Task ReviewAsync(Guid adminId, Guid activityId, Guid registrationId, ReviewInput input, CancellationToken ct)

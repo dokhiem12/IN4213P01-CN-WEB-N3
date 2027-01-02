@@ -42,7 +42,18 @@ export function AdminOverview({ session }: { session: Session }) {
     ],
   ];
   const recentStages = data?.recentActivities.map(stage) ?? [];
-  const recentStatuses = Array.from(new Set(recentStages.map(item => item.title)), label => ({
+  const systemStatuses = data?.phaseCounts
+    ? [
+      { label: "Đang mở", count: data.phaseCounts.open },
+      { label: "Chốt danh sách", count: data.phaseCounts.rosterLocked },
+      { label: "Đang diễn ra", count: data.phaseCounts.inProgress },
+      { label: "Chờ xử lý kết quả", count: data.phaseCounts.awaitingResults },
+      { label: "Hoàn thành", count: data.phaseCounts.completed },
+      { label: "Bản nháp", count: data.phaseCounts.draft },
+      { label: "Đã hủy", count: data.phaseCounts.cancelled },
+    ].filter((item) => item.count > 0)
+    : null;
+  const statusBreakdown = systemStatuses ?? Array.from(new Set(recentStages.map(item => item.title)), label => ({
     label,
     count: recentStages.filter(item => item.title === label).length,
   }));
@@ -101,7 +112,10 @@ export function AdminOverview({ session }: { session: Session }) {
             <div className="dash-main">
               <section className="card">
                 <div className="panel-head">
-                  <h2>Đợt được tạo gần đây</h2>
+                  <div>
+                    <h2>Đợt được tạo gần đây</h2>
+                    <small className="stat-sub">Hiển thị tối đa 6 đợt mới nhất</small>
+                  </div>
                   <Link className="panel-link" href="/admin/activities">
                     Xem tất cả
                     <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
@@ -183,12 +197,16 @@ export function AdminOverview({ session }: { session: Session }) {
                   <h2>Tỷ lệ hoàn thành</h2>
                 </div>
                 <ProgressRing value={data.completedCount} total={data.registrationCount}>
-                  <strong>{data.completedCount} / {data.registrationCount}</strong>
+                  <strong>{`${data.completedCount} / ${data.registrationCount}`}</strong>
                   <small>lượt đăng ký đã hoàn thành</small>
                 </ProgressRing>
-                {recentStatuses.length > 0 && <p className="stat-sub">Giai đoạn của các đợt gần đây</p>}
+                {statusBreakdown.length > 0 && (
+                  <p className="stat-sub">
+                    {systemStatuses ? "Giai đoạn đợt lao động (toàn hệ thống)" : "Giai đoạn của 6 đợt gần đây"}
+                  </p>
+                )}
                 <div className="status-breakdown">
-                  {recentStatuses.map((item) => (
+                  {statusBreakdown.map((item) => (
                     <div className="breakdown-item" key={item.label}>
                       <span>{item.label}</span>
                       <strong>{item.count}</strong>

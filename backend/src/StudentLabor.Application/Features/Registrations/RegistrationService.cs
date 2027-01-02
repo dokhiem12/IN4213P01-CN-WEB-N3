@@ -76,8 +76,11 @@ public sealed record ActivityRegistration(Guid Id, string StudentCode, string Fu
 public sealed record StudentDashboard(decimal TotalRecognizedHours, int CompletedCount, int RegistrationCount,
     int UpcomingCount, IReadOnlyList<HistoryItem> Upcoming, decimal TotalRecognizedSessions,
     IReadOnlyList<HistoryItem>? CancelledActivities = null);
+public sealed record ActivityPhaseCounts(int Draft, int Open, int RosterLocked, int InProgress,
+    int AwaitingResults, int Completed, int Cancelled);
 public sealed record AdminDashboard(int StudentCount, int ActivityCount, int RegistrationCount, int CompletedCount,
-    IReadOnlyList<ActivityDto> RecentActivities, int AwaitingResultsCount = 0, int AwaitingCertificateCount = 0);
+    IReadOnlyList<ActivityDto> RecentActivities, int AwaitingResultsCount = 0, int AwaitingCertificateCount = 0,
+    ActivityPhaseCounts? PhaseCounts = null);
 public sealed record ResultsDto(decimal TotalRecognizedHours, int CompletedCount, Page<HistoryItem> Results,
     decimal TotalRecognizedSessions);
 public sealed record LaborProgressPolicy(int? DemoRequiredSessions);
