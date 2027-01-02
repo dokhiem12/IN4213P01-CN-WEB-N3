@@ -146,4 +146,104 @@ public sealed class AcademicCatalogPostgresTests(ApiTestFixture fixture) : IClas
         var tooLongCls = await Send(HttpMethod.Get, "/api/admin/students?className=" + new string('B', 101));
         Assert.Equal(HttpStatusCode.BadRequest, tooLongCls.StatusCode);
     }
+
+    [Fact]
+    public async Task CatalogHardDeleteAndDeactivateLifecycleRespectsReferencesAndHistory()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var facName = $"Khoa Quản Trị {suffix}";
+        var fRes = await Send(HttpMethod.Post, "/api/admin/catalog/faculties", body: new CreateFacultyInput(facName));
+        fRes.EnsureSuccessStatusCode();
+        var faculty = (await fRes.Content.ReadFromJsonAsync<AcademicFacultyDto>(JsonOptions))!;
+        Assert.True(faculty.CanDelete);
+
+        var unusedClsRes = await Send(HttpMethod.Post, "/api/admin/catalog/classes",
+            body: new CreateClassInput(faculty.Id, $"TMP{suffix}"));
+        unusedClsRes.EnsureSuccessStatusCode();
+        var unusedCls = (await unusedClsRes.Content.ReadFromJsonAsync<AcademicClassDto>(JsonOptions))!;
+        Assert.True(unusedCls.CanDelete);
+
+        var usedClsRes = await Send(HttpMethod.Post, "/api/admin/catalog/classes",
+            body: new CreateClassInput(faculty.Id, $"USE{suffix}"));
+        usedClsRes.EnsureSuccessStatusCode();
+        var usedCls = (await usedClsRes.Content.ReadFromJsonAsync<AcademicClassDto>(JsonOptions))!;
+
+        // Faculty cannot be deleted while it has child classes.
+        var delFacWithChildren = await Send(HttpMethod.Delete, $"/api/admin/catalog/faculties/{faculty.Id}");
+        Assert.Equal(HttpStatusCode.Conflict, delFacWithChildren.StatusCode);
+
+        // Unused class deletes cleanly with 204.
+        var delUnusedCls = await Send(HttpMethod.Delete, $"/api/admin/catalog/classes/{unusedCls.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, delUnusedCls.StatusCode);
+
+        // Attach a student to usedCls -> hard delete must fail 409.
+        var svCode = $"CATDEL{suffix}";
+        var svRes = await Send(HttpMethod.Post, "/api/admin/students", body: new StudentInput(
+            svCode, "SV Tham Chiếu PG", usedCls.Name, facName, svCode.ToLowerInvariant(), "test-only-password"));
+        svRes.EnsureSuccessStatusCode();
+        var createdSv = (await svRes.Content.ReadFromJsonAsync<StudentDto>(JsonOptions))!;
+
+        var delUsedCls = await Send(HttpMethod.Delete, $"/api/admin/catalog/classes/{usedCls.Id}");
+        Assert.Equal(HttpStatusCode.Conflict, delUsedCls.StatusCode);
+
+        // Deactivate usedCls -> excluded from active list, visible when includeInactive=true.
+        var deactivateClsRes = await Send(HttpMethod.Put, $"/api/admin/catalog/classes/{usedCls.Id}/status",
+            body: new SetCatalogStatusInput(false));
+        deactivateClsRes.EnsureSuccessStatusCode();
+        var deactivatedCls = (await deactivateClsRes.Content.ReadFromJsonAsync<AcademicClassDto>(JsonOptions))!;
+        Assert.False(deactivatedCls.IsActive);
+        Assert.False(deactivatedCls.CanDelete);
+        Assert.True(deactivatedCls.UsageCount >= 1);
+
+        var activeClasses = (await (await Send(HttpMethod.Get, $"/api/admin/catalog/classes?facultyId={faculty.Id}"))
+            .Content.ReadFromJsonAsync<List<AcademicClassDto>>(JsonOptions))!;
+        Assert.DoesNotContain(activeClasses, x => x.Id == usedCls.Id);
+
+        var allClasses = (await (await Send(HttpMethod.Get, $"/api/admin/catalog/classes?facultyId={faculty.Id}&includeInactive=true"))
+            .Content.ReadFromJsonAsync<List<AcademicClassDto>>(JsonOptions))!;
+        Assert.Contains(allClasses, x => x.Id == usedCls.Id && !x.IsActive);
+
+        // Recreating duplicate name of inactive class fails 409 with reactivation guidance.
+        var dupRes = await Send(HttpMethod.Post, "/api/admin/catalog/classes",
+            body: new CreateClassInput(faculty.Id, usedCls.Name.ToLowerInvariant()));
+        Assert.Equal(HttpStatusCode.Conflict, dupRes.StatusCode);
+        Assert.Contains("Kích hoạt lại", await dupRes.Content.ReadAsStringAsync());
+
+        // Student in deactivated class can still update phone/name without being blocked; new student in same class fails 400.
+        var editSvRes = await Send(HttpMethod.Put, $"/api/admin/students/{createdSv.Id}",
+            body: new StudentUpdate("SV Tham Chiếu PG (Đổi SĐT)", usedCls.Name, facName, Phone: "0912345678"));
+        editSvRes.EnsureSuccessStatusCode();
+        var editedSv = (await editSvRes.Content.ReadFromJsonAsync<StudentDto>(JsonOptions))!;
+        Assert.Equal("0912345678", editedSv.Phone);
+
+        var blockedNewSv = await Send(HttpMethod.Post, "/api/admin/students", body: new StudentInput(
+            $"CATBLK{suffix}", "SV Bị Chặn", usedCls.Name, facName, $"catblk{suffix.ToLowerInvariant()}", "test-only-password"));
+        Assert.Equal(HttpStatusCode.BadRequest, blockedNewSv.StatusCode);
+
+        // Mismatch report does NOT flag the deactivated catalog class.
+        var mismatches = (await (await Send(HttpMethod.Get, "/api/admin/catalog/mismatches"))
+            .Content.ReadFromJsonAsync<List<CatalogMismatchDto>>(JsonOptions))!;
+        Assert.DoesNotContain(mismatches, x => x.Faculty == facName && x.ClassName == usedCls.Name);
+
+        // Deactivate parent faculty -> reactivating class under inactive faculty fails 409.
+        (await Send(HttpMethod.Put, $"/api/admin/catalog/faculties/{faculty.Id}/status",
+            body: new SetCatalogStatusInput(false))).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await Send(HttpMethod.Put, $"/api/admin/catalog/classes/{usedCls.Id}/status",
+                body: new SetCatalogStatusInput(true))).StatusCode);
+
+        // Reactivate faculty then class -> succeeds.
+        (await Send(HttpMethod.Put, $"/api/admin/catalog/faculties/{faculty.Id}/status",
+            body: new SetCatalogStatusInput(true))).EnsureSuccessStatusCode();
+        (await Send(HttpMethod.Put, $"/api/admin/catalog/classes/{usedCls.Id}/status",
+            body: new SetCatalogStatusInput(true))).EnsureSuccessStatusCode();
+
+        // Unused faculty can be hard-deleted with 204.
+        var emptyFacRes = await Send(HttpMethod.Post, "/api/admin/catalog/faculties",
+            body: new CreateFacultyInput($"Khoa Trống {suffix}"));
+        emptyFacRes.EnsureSuccessStatusCode();
+        var emptyFac = (await emptyFacRes.Content.ReadFromJsonAsync<AcademicFacultyDto>(JsonOptions))!;
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await Send(HttpMethod.Delete, $"/api/admin/catalog/faculties/{emptyFac.Id}")).StatusCode);
+    }
 }

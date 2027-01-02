@@ -209,8 +209,18 @@ public sealed class ActivityService(IActivityRepository repository, ITransaction
             var eligibleClassName = data.EligibleClassName;
             if (catalog is not null && (!activity.IsPublished || now < activity.StartAt))
             {
-                (eligibleFaculty, eligibleClassName, _) =
-                    await catalog.ValidateActivityAudienceAsync(eligibleFaculty, eligibleClassName, null, token);
+                var facUnchanged = string.Equals(activity.EligibleFaculty, eligibleFaculty, StringComparison.OrdinalIgnoreCase);
+                var clsUnchanged = string.Equals(activity.EligibleClassName, eligibleClassName, StringComparison.OrdinalIgnoreCase);
+                if (facUnchanged && clsUnchanged)
+                {
+                    eligibleFaculty = activity.EligibleFaculty;
+                    eligibleClassName = activity.EligibleClassName;
+                }
+                else
+                {
+                    (eligibleFaculty, eligibleClassName, _) =
+                        await catalog.ValidateActivityAudienceAsync(eligibleFaculty, eligibleClassName, null, token);
+                }
             }
 
             activity.Title = data.Title!;

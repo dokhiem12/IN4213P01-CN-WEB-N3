@@ -225,10 +225,20 @@ public sealed class IdentityService(IIdentityRepository repository, ILaborResult
             validation.Add("gender", "Chọn giới tính hợp lệ.");
         validation.Check();
 
-        if (catalog is not null)
-            (faculty, className) = await catalog.RequireValidStudentPairAsync(faculty, className, ct);
-
         var student = await RequireByIdAsync(id, ct);
+        var facultyUnchanged = string.Equals(student.Faculty, faculty, StringComparison.OrdinalIgnoreCase);
+        var classUnchanged = string.Equals(student.ClassName, className, StringComparison.OrdinalIgnoreCase);
+        if (facultyUnchanged && classUnchanged)
+        {
+            // Preserve the student's existing (Faculty, ClassName) even if that catalog item was later deactivated.
+            faculty = student.Faculty;
+            className = student.ClassName;
+        }
+        else if (catalog is not null)
+        {
+            (faculty, className) = await catalog.RequireValidStudentPairAsync(faculty, className, ct);
+        }
+
         var previousEmail = student.SchoolEmail;
         ApplyDetails(student, input.Major, input.Cohort, input.SchoolEmail, input.Phone);
         // The representative role belongs to one class; moving to another class ends it.

@@ -89,6 +89,9 @@ export type AcademicFaculty = {
   name: string;
   isActive: boolean;
   createdAt: string;
+  classCount?: number;
+  usageCount?: number;
+  canDelete?: boolean;
 };
 export type AcademicClass = {
   id: string;
@@ -97,6 +100,9 @@ export type AcademicClass = {
   name: string;
   isActive: boolean;
   createdAt: string;
+  usageCount?: number;
+  canDelete?: boolean;
+  facultyIsActive?: boolean;
 };
 export type CatalogMismatch = {
   sourceType: "Student" | "ActivityEligible" | "ActivityPriority" | string;
@@ -565,16 +571,39 @@ function readCookie(name: string): string | null {
   return null;
 }
 
-export function listCatalogFaculties(session: Session): Promise<AcademicFaculty[]> {
-  return api<AcademicFaculty[]>("admin/catalog/faculties", session);
+export function listCatalogFaculties(
+  session: Session,
+  includeInactive = false,
+): Promise<AcademicFaculty[]> {
+  const query = includeInactive ? "?includeInactive=true" : "";
+  return api<AcademicFaculty[]>(`admin/catalog/faculties${query}`, session);
 }
 
 export function createCatalogFaculty(name: string, session: Session): Promise<AcademicFaculty> {
   return api<AcademicFaculty>("admin/catalog/faculties", session, "POST", { name });
 }
 
-export function listCatalogClasses(session: Session, facultyId?: string): Promise<AcademicClass[]> {
-  const query = facultyId ? `?facultyId=${encodeURIComponent(facultyId)}` : "";
+export function setCatalogFacultyStatus(
+  id: string,
+  isActive: boolean,
+  session: Session,
+): Promise<AcademicFaculty> {
+  return api<AcademicFaculty>(`admin/catalog/faculties/${id}/status`, session, "PUT", { isActive });
+}
+
+export function deleteCatalogFaculty(id: string, session: Session): Promise<void> {
+  return api<void>(`admin/catalog/faculties/${id}`, session, "DELETE");
+}
+
+export function listCatalogClasses(
+  session: Session,
+  facultyId?: string,
+  includeInactive = false,
+): Promise<AcademicClass[]> {
+  const params = new URLSearchParams();
+  if (facultyId) params.set("facultyId", facultyId);
+  if (includeInactive) params.set("includeInactive", "true");
+  const query = params.size ? `?${params.toString()}` : "";
   return api<AcademicClass[]>(`admin/catalog/classes${query}`, session);
 }
 
@@ -584,6 +613,18 @@ export function createCatalogClass(
   session: Session,
 ): Promise<AcademicClass> {
   return api<AcademicClass>("admin/catalog/classes", session, "POST", { facultyId, name });
+}
+
+export function setCatalogClassStatus(
+  id: string,
+  isActive: boolean,
+  session: Session,
+): Promise<AcademicClass> {
+  return api<AcademicClass>(`admin/catalog/classes/${id}/status`, session, "PUT", { isActive });
+}
+
+export function deleteCatalogClass(id: string, session: Session): Promise<void> {
+  return api<void>(`admin/catalog/classes/${id}`, session, "DELETE");
 }
 
 export function listCatalogMismatches(session: Session): Promise<CatalogMismatch[]> {

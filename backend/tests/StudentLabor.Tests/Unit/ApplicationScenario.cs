@@ -34,7 +34,7 @@ internal sealed class ApplicationScenario
 
     public ApplicationScenario(int? demoRequiredSessions = null)
     {
-        Catalog = new(Store, Clock);
+        Catalog = new(Store, Clock, Store);
         Identity = new(Store, Store, new UnusedIdentityAdapter(), new UnusedIdentityAdapter(), Clock, Catalog);
         Activities = new(Store, Store, Clock, catalog: Catalog);
         Completion = new(Store, Store, Identity, Store, Clock, new(demoRequiredSessions));
@@ -70,6 +70,9 @@ internal sealed class MemoryPorts : IIdentityRepository, IAcademicCatalogReposit
 
     public List<AcademicFaculty> Faculties { get; } = [];
     public List<AcademicClass> AcademicClasses { get; } = [];
+    public List<ClassRegistrationRequest> ClassRequests { get; } = [];
+    public List<ActivityAnnouncement> Announcements { get; } = [];
+    public List<StudentSignup> Signups { get; } = [];
 
     public MemoryPorts()
     {
@@ -92,19 +95,69 @@ internal sealed class MemoryPorts : IIdentityRepository, IAcademicCatalogReposit
         }
     }
 
+    private CatalogReferenceUsage ComputeFacultyUsage(AcademicFaculty faculty)
+    {
+        var facLower = faculty.Name.ToLowerInvariant();
+        var childClasses = AcademicClasses.Count(x => x.FacultyId == faculty.Id);
+        var students = ExtraStudents.Prepend(Student).Count(x => x.Faculty.ToLowerInvariant() == facLower);
+        var activities = ExtraActivities.Prepend(Activity).Concat(AddedActivities)
+            .Count(x => x.EligibleFaculty != null && x.EligibleFaculty.ToLowerInvariant() == facLower);
+        var requests = ClassRequests.Count(x => x.Faculty.ToLowerInvariant() == facLower);
+        var announcements = Announcements.Count(x => x.Faculty != null && x.Faculty.ToLowerInvariant() == facLower);
+        var signups = Signups.Count(x => x.Faculty.ToLowerInvariant() == facLower);
+        return new CatalogReferenceUsage(childClasses, students, activities, requests, announcements, signups);
+    }
+
+    private CatalogReferenceUsage ComputeClassUsage(AcademicClass academicClass, string facultyName)
+    {
+        var facLower = facultyName.ToLowerInvariant();
+        var clsLower = academicClass.Name.ToLowerInvariant();
+        var students = ExtraStudents.Prepend(Student)
+            .Count(x => x.Faculty.ToLowerInvariant() == facLower && x.ClassName.ToLowerInvariant() == clsLower);
+        var activities = ExtraActivities.Prepend(Activity).Concat(AddedActivities)
+            .Count(x =>
+                (x.EligibleClassName != null && x.EligibleClassName.ToLowerInvariant() == clsLower &&
+                 (x.EligibleFaculty is null || x.EligibleFaculty.ToLowerInvariant() == facLower)) ||
+                (x.PriorityClassName != null && x.PriorityClassName.ToLowerInvariant() == clsLower));
+        var requests = ClassRequests
+            .Count(x => x.Faculty.ToLowerInvariant() == facLower && x.ClassName.ToLowerInvariant() == clsLower);
+        var announcements = Announcements
+            .Count(x => x.ClassName != null && x.ClassName.ToLowerInvariant() == clsLower &&
+                        (x.Faculty is null || x.Faculty.ToLowerInvariant() == facLower));
+        var signups = Signups
+            .Count(x => x.Faculty.ToLowerInvariant() == facLower && x.ClassName.ToLowerInvariant() == clsLower);
+        return new CatalogReferenceUsage(0, students, activities, requests, announcements, signups);
+    }
+
     public Task<IReadOnlyList<AcademicFacultyDto>> ListFacultiesAsync(bool activeOnly, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<AcademicFacultyDto>>(Faculties.Where(x => !activeOnly || x.IsActive)
-            .OrderBy(x => x.Name).Select(x => new AcademicFacultyDto(x.Id, x.Name, x.IsActive, x.CreatedAt)).ToArray());
+            .OrderBy(x => x.Name).Select(x =>
+            {
+                var usage = ComputeFacultyUsage(x);
+                return new AcademicFacultyDto(x.Id, x.Name, x.IsActive, x.CreatedAt,
+                    usage.ChildClasses, usage.ReferenceTotal, usage.IsUnused);
+            }).ToArray());
 
     public Task<IReadOnlyList<AcademicClassDto>> ListClassesAsync(Guid? facultyId, bool activeOnly, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<AcademicClassDto>>((from c in AcademicClasses
             join f in Faculties on c.FacultyId equals f.Id
             where (!activeOnly || (c.IsActive && f.IsActive)) && (!facultyId.HasValue || c.FacultyId == facultyId.Value)
             orderby f.Name, c.Name
-            select new AcademicClassDto(c.Id, c.FacultyId, f.Name, c.Name, c.IsActive, c.CreatedAt)).ToArray());
+            let usage = ComputeClassUsage(c, f.Name)
+            select new AcademicClassDto(c.Id, c.FacultyId, f.Name, c.Name, c.IsActive, c.CreatedAt,
+                usage.ReferenceTotal, usage.IsUnused, f.IsActive)).ToArray());
 
     public Task<AcademicFaculty?> FindFacultyByIdAsync(Guid id, CancellationToken ct) =>
         Task.FromResult(Faculties.SingleOrDefault(x => x.Id == id));
+
+    public Task<AcademicFaculty?> FindTrackedFacultyByIdAsync(Guid id, CancellationToken ct) =>
+        FindFacultyByIdAsync(id, ct);
+
+    public Task<AcademicClass?> FindClassByIdAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(AcademicClasses.SingleOrDefault(x => x.Id == id));
+
+    public Task<AcademicClass?> FindTrackedClassByIdAsync(Guid id, CancellationToken ct) =>
+        FindClassByIdAsync(id, ct);
 
     public Task<AcademicFaculty?> FindFacultyByNameAsync(string name, CancellationToken ct) =>
         Task.FromResult(Faculties.SingleOrDefault(x => string.Equals(x.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)));
@@ -119,21 +172,35 @@ internal sealed class MemoryPorts : IIdentityRepository, IAcademicCatalogReposit
             where c.IsActive && f.IsActive && string.Equals(c.Name, className.Trim(), StringComparison.OrdinalIgnoreCase)
             select c).FirstOrDefault());
 
+    public Task<CatalogReferenceUsage> GetFacultyUsageAsync(AcademicFaculty faculty, CancellationToken ct) =>
+        Task.FromResult(ComputeFacultyUsage(faculty));
+
+    public Task<CatalogReferenceUsage> GetClassUsageAsync(AcademicClass academicClass, string facultyName, CancellationToken ct) =>
+        Task.FromResult(ComputeClassUsage(academicClass, facultyName));
+
     public Task AddFacultyAsync(AcademicFaculty faculty, CancellationToken ct)
     { Faculties.Add(faculty); return Task.CompletedTask; }
 
     public Task AddClassAsync(AcademicClass academicClass, CancellationToken ct)
     { AcademicClasses.Add(academicClass); return Task.CompletedTask; }
 
+    public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
+
+    public Task RemoveFacultyAsync(AcademicFaculty faculty, CancellationToken ct)
+    { Faculties.Remove(faculty); return Task.CompletedTask; }
+
+    public Task RemoveClassAsync(AcademicClass academicClass, CancellationToken ct)
+    { AcademicClasses.Remove(academicClass); return Task.CompletedTask; }
+
     public Task<IReadOnlyList<CatalogMismatchDto>> ListMismatchesAsync(CancellationToken ct)
     {
-        var activeFaculties = Faculties.Where(x => x.IsActive).ToDictionary(x => x.Id, x => x.Name);
-        var facultyNames = new HashSet<string>(activeFaculties.Values, StringComparer.Ordinal);
+        var allFaculties = Faculties.ToDictionary(x => x.Id, x => x.Name);
+        var facultyNames = new HashSet<string>(allFaculties.Values, StringComparer.Ordinal);
         var validPairs = new HashSet<(string, string)>();
         var validClassNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var c in AcademicClasses.Where(x => x.IsActive))
+        foreach (var c in AcademicClasses)
         {
-            if (activeFaculties.TryGetValue(c.FacultyId, out var fn))
+            if (allFaculties.TryGetValue(c.FacultyId, out var fn))
             {
                 validPairs.Add((fn, c.Name));
                 validClassNames.Add(c.Name);
