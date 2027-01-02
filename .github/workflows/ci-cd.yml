@@ -86,6 +86,7 @@ jobs:
       - name: Run Postgres integration tests
         env:
           ConnectionStrings__DefaultConnection: Host=127.0.0.1;Port=55432;Database=student_labor_test;Username=student_labor;Password=test_only_postgres_password
+          Jwt__SigningKey: test-only-ci-jwt-signing-key-at-least-32-bytes-long
         run: dotnet test StudentLaborManagement.slnx --no-build -c Release --filter "Category=Postgres&Suite!=LiveAI&Suite!=Browser"
 
   frontend-ci:
